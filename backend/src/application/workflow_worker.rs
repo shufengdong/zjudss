@@ -29,7 +29,6 @@ use super::execution_input_tree::{
 };
 use super::execution_results::inspect_engine_outputs;
 use super::script_contract::ScriptContractInspector;
-use super::workflow_result_contract::{validate_non_null_values, validate_schema};
 use super::{
     ArtifactError, ArtifactMetadata, ArtifactService, LockedStudyContract, RunScheduler,
     SessionCancellationRegistry, WorkflowInputSnapshot, now_ms,

@@ -1,0 +1,9 @@
+#!/bin/sh
+# 真实 HELICS 发行旅程；依赖缺失时直接失败，不回退测试替身。
+set -eu
+: "${PSA_HELICS_BIN:?必须配置真实 PSA HELICS 二进制}"
+: "${SPARROWZZ_DIR:?必须配置实际 sparrowzz 资源树}"
+repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+cd "$repo_root/backend"
+# real_engine_projects_validates_and_runs_one_microgrid
+exec cargo test --locked --offline --features release-test --test helics_process_engine -- --test-threads=1 --nocapture

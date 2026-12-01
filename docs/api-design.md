@@ -410,6 +410,7 @@ Z5 新增受控多网络研究配置路由；所有请求按当前用户与会�
 |---|---|---|
 | `GET` | `/api/cosim-studies/templates` | 当前 HELICS snapshot 中的 QSTS 模板、网络/PCC 默认值 |
 | `POST` | `/api/cosim-studies` | 以 `sessionId`、`templateCaseId`、`intent` 创建 draft |
+| `GET` | `/api/cosim-studies?sessionId=` | 恢复当前用户会话最近的非 cancelled 配置；无配置返回 null，跨用户/不存在会话统一 404 |
 | `GET` | `/api/cosim-studies/{id}` | 读取配置、revision、状态与失效诊断 |
 | `PUT` | `/api/cosim-studies/{id}` | 整体更新配置；过期 revision 返回 409 `cosim_revision_stale` |
 | `DELETE` | `/api/cosim-studies/{id}?expectedRevision=` | 取消未确认配置 |
@@ -421,3 +422,17 @@ Z5 新增受控多网络研究配置路由；所有请求按当前用户与会�
 `bus_voltage`、`pcc_exchange`、`coupling_status`、`summary`。确认前缺少模型版本返回
 422；已确认/取消配置不可编辑。未配置 `PSA_HELICS_BIN` 时路由返回 503
 `helics_unavailable`。
+
+保存与确认都要求 `study.time` 使用 `psa-helics.input.study_time/1`，且只有
+`study=qsts`、有限正 `step_s` 和有限非负 `end_s`，时间网格必须与所选模板一致。
+Data 的 `contentHash` 对应规范 Parquet artifact 的 SHA-256，独立于 `schemaHash`；
+服务端同时验证实际 Parquet 的列顺序、类型、空值约束、单位、主键、tick 覆盖和微电网外键。
+Data 若已声明 `schemaRef` 则必须匹配绑定类型；未声明时仍可按完整物理合同校验后绑定。
+Arrow 字段允许可空标记，但必填列实际出现空值仍被拒绝；单位元数据缺失时由输入注册表
+解释，若文件显式声明了冲突单位则拒绝，不做隐式单位换算。
+当前引擎拒绝非空事件表；倍率与微电网身份必须属于当前模板。PCC 两侧母线必须在
+各自所选模型版本的真实 `bus.id` 中。单张配置输入扫描上限为一百万行。
+结果仅支持 `bus_voltage`、`pcc_exchange`、`coupling_status`、`event`、`summary`；
+暂不接受没有物理输出能力的支路电流与设备状态。取消的 revision、可编辑状态检查和
+状态更新在同一即时事务内执行，不能覆盖并发保存或确认。确认只冻结配置，
+不创建 workflow/run、不启动引擎，也不代表结果已经发布。

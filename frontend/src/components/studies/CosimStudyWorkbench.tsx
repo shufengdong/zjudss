@@ -1,7 +1,7 @@
 import {useEffect, useMemo, useState} from 'react'
 import type {CosimStudyConfig, CosimStudyView, CosimTemplate, DataResourceView, ModelVersion} from '../../types'
 import {COSIM_RESULTS} from '../../types'
-import {cancelCosimStudy,confirmCosimStudy,createCosimStudy,getCosimStudy,listCosimTemplates,listDataResources,listVersions,updateCosimStudy} from '../../api/client'
+import {cancelCosimStudy,confirmCosimStudy,createCosimStudy,getCosimStudy,getLatestCosimStudy,listCosimTemplates,listDataResources,listVersions,updateCosimStudy} from '../../api/client'
 
 const DATA_INPUTS = [
   {name:'scenario.distribution_load_multiplier',label:'配网负荷倍率'},
@@ -16,7 +16,9 @@ export default function CosimStudyWorkbench({sessionId,studyId,onClose,notify}:{
   useEffect(()=>{let live=true;void Promise.all([listCosimTemplates(),listVersions(sessionId),listDataResources(sessionId,{limit:100})]).then(([tpl,ver,page])=>{if(!live)return
     setTemplates(tpl);setVersions(ver);setResources(page.resources);setTemplate(current=>current||tpl[0]?.caseId||'')
   }).catch(cause=>{if(live)setError(cause instanceof Error?cause.message:'加载 HELICS 模板失败')});return()=>{live=false}},[sessionId])
-  useEffect(()=>{if(studyId===undefined)return;let live=true;setBusy(true);void getCosimStudy(studyId).then(value=>{if(live){setStudy(value);setConfig(value.config);setTemplate(value.templateCaseId)}}).catch(cause=>{if(live)setError(cause instanceof Error?cause.message:'读取研究配置失败')}).finally(()=>{if(live)setBusy(false)});return()=>{live=false}},[studyId])
+  useEffect(()=>{let live=true;setStudy(null);setConfig(null);setError(null);setBusy(true)
+    void (studyId===undefined?getLatestCosimStudy(sessionId):getCosimStudy(studyId)).then(value=>{if(live&&value){setStudy(value);setConfig(value.config);setTemplate(value.templateCaseId)}}).catch(cause=>{if(live)setError(cause instanceof Error?cause.message:'读取研究配置失败')}).finally(()=>{if(live)setBusy(false)});return()=>{live=false}},[sessionId,studyId])
+  const mutable=study!==null&&['draft','ready_to_confirm'].includes(study.status)
   const activeVersions=useMemo(()=>versions,[versions])
   const create=async()=>{if(!template)return;setBusy(true);setError(null);try{const value=await createCosimStudy(sessionId,template,{text:`使用模板 ${template} 创建联合仿真`});setStudy(value);setConfig(value.config);notify('联合仿真研究已创建')}catch(cause){setError(cause instanceof Error?cause.message:'创建失败')}finally{setBusy(false)}}
   const persist=async():Promise<CosimStudyView|null>=>{if(!study||!config)return null;setBusy(true);setError(null);try{const value=await updateCosimStudy(study.id,study.revision,config);setStudy(value);setConfig(value.config);notify('研究配置已保存');return value}catch(cause){setError(cause instanceof Error?cause.message:'保存失败');return null}finally{setBusy(false)}}
@@ -31,6 +33,7 @@ export default function CosimStudyWorkbench({sessionId,studyId,onClose,notify}:{
       <header className="flex items-center gap-2 border-b px-4 py-3">
         <h2 className="text-sm font-semibold">HELICS 联合仿真研究</h2>
         {study&&<span className="rounded bg-slate-100 px-2 py-0.5 text-xs">{study.status} · r{study.revision}</span>}
+        {study&&<button type="button" disabled={busy} onClick={()=>{setStudy(null);setConfig(null);setError(null)}} className="rounded border px-2 py-1 text-xs">新建研究配置</button>}
         <button type="button" onClick={onClose} aria-label="关闭联合仿真" className="ml-auto rounded border px-2 py-1 text-xs">关闭</button>
       </header>
       <div className="flex-1 space-y-4 overflow-y-auto p-4 text-xs">
@@ -41,7 +44,8 @@ export default function CosimStudyWorkbench({sessionId,studyId,onClose,notify}:{
             {templates.map(value=><option key={value.caseId} value={value.caseId}>{value.caseId} · {value.networks.join('/')} · {value.tickCount??'?'} tick</option>)}
           </select>
           <button type="button" disabled={busy||!template} onClick={()=>void create()} className="rounded bg-brand-500 px-3 py-1.5 text-white disabled:opacity-40">创建研究配置</button>
-        </section>:config&&<>
+        </section>:config&&<fieldset disabled={busy||!mutable} className="space-y-4">
+          {study.status==='confirmed'&&<p>研究配置已冻结。当前功能仅保存配置，尚未启动联合仿真。</p>}
           <section>
             <h3 className="font-semibold">网络模型</h3>
             <div className="mt-2 space-y-2">
@@ -84,11 +88,11 @@ export default function CosimStudyWorkbench({sessionId,studyId,onClose,notify}:{
           </section>
           {study.validationErrors?.length?<div role="alert" className="rounded border border-amber-200 bg-amber-50 p-2 text-amber-800">{study.validationErrors.join('；')}</div>:null}
           <div className="flex flex-wrap gap-2 border-t pt-3">
-            <button type="button" disabled={busy} onClick={()=>void persist()} className="rounded bg-brand-500 px-3 py-1.5 text-white disabled:opacity-40">保存</button>
-            <button type="button" disabled={busy||study.status==='confirmed'} onClick={()=>void confirm()} className="rounded bg-emerald-600 px-3 py-1.5 text-white disabled:opacity-40">确认冻结</button>
-            <button type="button" disabled={busy||study.status==='confirmed'} onClick={()=>void cancel()} className="rounded border px-3 py-1.5 disabled:opacity-40">取消研究</button>
+            <button type="button" disabled={busy||!mutable} onClick={()=>void persist()} className="rounded bg-brand-500 px-3 py-1.5 text-white disabled:opacity-40">保存</button>
+            <button type="button" disabled={busy||!mutable} onClick={()=>void confirm()} className="rounded bg-emerald-600 px-3 py-1.5 text-white disabled:opacity-40">确认冻结</button>
+            <button type="button" disabled={busy||!mutable} onClick={()=>void cancel()} className="rounded border px-3 py-1.5 disabled:opacity-40">取消研究</button>
           </div>
-        </>}
+        </fieldset>}
       </div>
     </div>
   </div>

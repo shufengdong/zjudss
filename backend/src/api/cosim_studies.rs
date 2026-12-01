@@ -22,6 +22,19 @@ pub struct CancelQuery {
     pub expected_revision: i64,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SessionQuery {
+    pub session_id: i32,
+}
+
+/// `GET /api/cosim-studies?sessionId=`：恢复当前用户会话最近保存的配置。
+pub async fn latest(
+    State(state): State<AppState>, user: CurrentUser, Query(query): Query<SessionQuery>,
+) -> Result<Json<Option<CosimStudyView>>, ApiError> {
+    Ok(Json(service(&state)?.latest(&user.id, query.session_id).await?))
+}
+
 fn service(state: &AppState) -> Result<&CosimStudyService, ApiError> {
     state.cosim_study_service.as_ref().ok_or_else(|| {
         ApiError::public(

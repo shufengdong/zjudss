@@ -10,9 +10,9 @@ fn production_router_and_manifest_share_one_declaration() {
         .map(|route| (route.method, route.path))
         .collect::<HashSet<_>>();
 
-    // Z5 adds five method/path pairs for multi-network HELICS studies.
-    assert_eq!(routes.len(), 88);
-    assert_eq!(unique.len(), 88);
+    // 联合仿真配置包含按用户会话恢复入口。
+    assert_eq!(routes.len(), 89);
+    assert_eq!(unique.len(), 89);
     assert!(unique.contains(&("GET", "/health")));
     assert!(unique.contains(&("POST", "/api/auth/login")));
     assert!(unique.contains(&("POST", "/api/auth/logout")));
@@ -25,6 +25,7 @@ fn production_router_and_manifest_share_one_declaration() {
     assert!(unique.contains(&("POST", "/api/data-resources/{id}/replacement-batches")));
     for route in [
         ("POST", "/api/cosim-studies"),
+        ("GET", "/api/cosim-studies"),
         ("GET", "/api/cosim-studies/templates"),
         ("GET", "/api/cosim-studies/{id}"),
         ("PUT", "/api/cosim-studies/{id}"),

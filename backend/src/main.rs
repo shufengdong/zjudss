@@ -52,7 +52,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     };
     let helics_resources = match cosim_engine.as_ref() {
         Some(engine) => {
-            let snapshot = zjudss::engine_resources::HelicsResourceSnapshot::load(
+            let mut snapshot = zjudss::engine_resources::HelicsResourceSnapshot::load(
                 &runtime.sparrowzz_dir,
                 engine.capabilities(),
             )?;

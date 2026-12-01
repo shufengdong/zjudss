@@ -39,7 +39,7 @@ pub use chart_view::{
     PublishedChartView,
 };
 pub use comparison::ComparisonRepo;
-pub use cosim_study::{CosimStudyAggregate, CosimStudyRepo, NewCosimStudy};
+pub use cosim_study::{CosimStudyAggregate, CosimStudyRepo, CosimStudyRevisionUpdate, NewCosimStudy};
 pub use data_resource::{
     DataResourceRepo, DeletedResource, DeletionImpactRow, DeletionPreviewInput,
     PromoteDatasetInput, ResourcePageRow, StructuredPreviewConfirmation, StructuredPreviewInput,

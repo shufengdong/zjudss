@@ -46,7 +46,7 @@ pub(super) fn normalize_script_output(output: &str) -> String {
 }
 
 pub fn build_argument_signature(aliases: &[String]) -> String {
-    aliases.iter().cloned().collect::<Vec<_>>().join(", ")
+    aliases.join(", ")
 }
 
 pub fn build_result_binding(_result_names: &[String]) -> String {

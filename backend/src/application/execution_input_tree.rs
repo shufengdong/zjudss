@@ -185,7 +185,7 @@ fn enforce_para_line_model_exact(path: &Path) -> Result<(), ExecutionInputError>
     }
 
     let file = std::fs::File::create(path).map_err(ExecutionInputError::Io)?;
-    let mut writer = ArrowWriter::try_new(file, schema.into(), None)
+    let mut writer = ArrowWriter::try_new(file, schema, None)
         .map_err(|e| ExecutionInputError::Invalid("para_rewrite_error", e.to_string()))?;
     for batch in &new_batches {
         writer

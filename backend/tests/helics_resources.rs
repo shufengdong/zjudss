@@ -102,13 +102,22 @@ impl Fixture {
     fn write_case(&self, case_id: &str, study: &str) {
         let case = self.helics().join(case_id);
         fs::create_dir_all(case.join("configs")).unwrap();
-        fs::write(case.join("case.toml"), "case_id = \"x\"\n").unwrap();
+        fs::write(case.join("case.toml"), "case_id = \"x\"\nvariant = \"one_mg\"\n").unwrap();
+        fs::create_dir_all(case.join("assets")).unwrap();
+        fs::write(case.join("assets/manifest.json"), serde_json::to_vec(&json!({
+            "scenario": {"tick_count":61,"step_s":60.0,"microgrids":[
+                {"id":"mg1","pcc_bus":"824","pcc_low_bus":"pcc_mg1","interface_zb_r":0.01,"interface_zb_x":0.03},
+                {"id":"mg2","pcc_bus":"834","pcc_low_bus":"pcc_mg2","interface_zb_r":0.01,"interface_zb_x":0.03},
+                {"id":"mg3","pcc_bus":"848","pcc_low_bus":"pcc_mg3","interface_zb_r":0.01,"interface_zb_x":0.03}]},
+            "variants":[{"id":"one_mg","partition":[{"id":"dn"},{"id":"mg1"}]}]
+        })).unwrap()).unwrap();
         fs::write(case.join("provenance.json"), "{\"source\":\"test\"}\n").unwrap();
         fs::write(case.join("configs/role.toml"), "schema_version = 1\n").unwrap();
         let files = vec![
             case_file(&case, "case.toml"),
             case_file(&case, "provenance.json"),
             case_file(&case, "configs/role.toml"),
+            case_file(&case, "assets/manifest.json"),
         ];
         let manifest = json!({
             "schema_id":"psa-helics.case",
@@ -207,7 +216,7 @@ fn case_file(root: &Path, relative: &str) -> Value {
 #[test]
 fn loads_docs_cases_searches_and_publishes() {
     let fixture = Fixture::new("load");
-    let snapshot =
+    let mut snapshot =
         HelicsResourceSnapshot::load(&fixture.sparrowzz(), &fixture.capabilities).expect("load");
     assert_eq!(snapshot.cases.len(), 1);
     assert_eq!(snapshot.cases[0].case_id, "case_a");
@@ -226,6 +235,133 @@ fn loads_docs_cases_searches_and_publishes() {
     let again =
         HelicsResourceSnapshot::load(&fixture.sparrowzz(), &fixture.capabilities).expect("reload");
     assert_eq!(again.id, snapshot.id);
+}
+
+#[test]
+fn selected_variant_excludes_unselected_microgrid_pccs() {
+    let fixture = Fixture::new("variant");
+    let snapshot = HelicsResourceSnapshot::load(&fixture.sparrowzz(), &fixture.capabilities).unwrap();
+    let case = &snapshot.cases[0];
+    assert_eq!(case.networks, ["dn", "mg1"]);
+    assert_eq!(case.microgrids, ["mg1"], "全局场景中的其他变体不能混入模板");
+    assert_eq!(case.pcc_defaults.len(), 1);
+    assert_eq!(case.pcc_defaults[0].microgrid, "mg1");
+}
+
+#[test]
+fn published_snapshot_survives_source_removal() {
+    let fixture = Fixture::new("immutable");
+    let mut snapshot = HelicsResourceSnapshot::load(&fixture.sparrowzz(), &fixture.capabilities).unwrap();
+    let data = fixture.root.join("data");
+    let identity = snapshot.id.clone();
+    let path = snapshot.publish(&data).unwrap();
+    fs::remove_dir_all(fixture.sparrowzz()).unwrap();
+    assert!(path.is_file());
+    assert!(snapshot.root.starts_with(&data), "发布后必须使用冻结副本");
+    assert!(snapshot.cases[0].root.join("case.toml").is_file());
+    assert!(snapshot.docs_root.join("catalog/engine.json").is_file());
+    assert_eq!(snapshot.id, identity);
+    assert!(snapshot.read("api.capabilities", 1024).unwrap().1.contains("输出引擎能力"));
+    let frozen_sparrowzz = snapshot.root.parent().unwrap().parent().unwrap();
+    let restored = HelicsResourceSnapshot::load(frozen_sparrowzz, &fixture.capabilities).unwrap();
+    assert_eq!(restored.id, identity);
+    assert_eq!(restored.cases, snapshot.cases);
+    assert_eq!(restored.sections, snapshot.sections);
+}
+
+#[test]
+fn changed_source_cannot_be_published_under_old_identity() {
+    let fixture = Fixture::new("source-changed");
+    let mut snapshot = HelicsResourceSnapshot::load(&fixture.sparrowzz(), &fixture.capabilities).unwrap();
+    fs::write(snapshot.cases[0].root.join("configs/role.toml"), "changed = true\n").unwrap();
+    assert!(snapshot.publish(&fixture.root.join("data")).is_err(), "旧身份不能发布变化后的内容");
+}
+
+#[test]
+fn unknown_variant_fails_instead_of_using_first_variant() {
+    let fixture = Fixture::new("unknown-variant");
+    let case = fixture.helics().join("case_a");
+    fs::write(case.join("case.toml"), "variant = \"missing\"\n").unwrap();
+    let path = case.join("manifest.json");
+    let mut manifest: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    manifest["files"][0] = case_file(&case, "case.toml");
+    fs::write(path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+    fixture.write_catalog(&["case_a"]);
+    let error = HelicsResourceSnapshot::load(&fixture.sparrowzz(), &fixture.capabilities)
+        .expect_err("未知变体不能回退到首个变体");
+    assert_eq!(error.code(), "helics_case_invalid");
+}
+
+#[test]
+fn published_snapshot_reuse_verifies_bytes_and_path_closure() {
+    let fixture = Fixture::new("reuse");
+    let data = fixture.root.join("data");
+    let mut first = HelicsResourceSnapshot::load(&fixture.sparrowzz(), &fixture.capabilities).unwrap();
+    let path = first.publish(&data).unwrap();
+    let mut second = HelicsResourceSnapshot::load(&fixture.sparrowzz(), &fixture.capabilities).unwrap();
+    assert_eq!(second.publish(&data).unwrap(), path);
+    let mut from_source = HelicsResourceSnapshot::load(&fixture.sparrowzz(), &fixture.capabilities).unwrap();
+    fs::write(first.cases[0].root.join("configs/role.toml"), "tampered = true\n").unwrap();
+    assert!(from_source.publish(&data).is_err(), "已有快照内容损坏时必须拒绝复用");
+}
+
+#[test]
+fn published_snapshot_reuse_rejects_undeclared_files() {
+    let fixture = Fixture::new("reuse-closure");
+    let data = fixture.root.join("data");
+    let mut first = HelicsResourceSnapshot::load(&fixture.sparrowzz(), &fixture.capabilities).unwrap();
+    first.publish(&data).unwrap();
+    let mut second = HelicsResourceSnapshot::load(&fixture.sparrowzz(), &fixture.capabilities).unwrap();
+    fs::write(first.cases[0].root.join("unexpected.toml"), "unexpected = true\n").unwrap();
+    assert!(second.publish(&data).is_err(), "已有发布目录必须保持完整文件闭包");
+}
+
+#[cfg(unix)]
+#[test]
+fn changed_source_symlink_cannot_be_published() {
+    let fixture = Fixture::new("source-symlink");
+    let mut snapshot = HelicsResourceSnapshot::load(&fixture.sparrowzz(), &fixture.capabilities).unwrap();
+    let path = snapshot.cases[0].root.join("configs/role.toml");
+    let copy = fixture.root.join("role-copy.toml");
+    fs::copy(&path, &copy).unwrap();
+    fs::remove_file(&path).unwrap();
+    std::os::unix::fs::symlink(copy, path).unwrap();
+    assert!(snapshot.publish(&fixture.root.join("data")).is_err(), "同字节符号链接也必须拒绝");
+}
+
+#[test]
+fn changed_source_identity_files_cannot_be_published() {
+    for relative in ["catalog.json", "docs/catalog/manifest.json", "case_a/manifest.json", "docs/README.md"] {
+        let fixture = Fixture::new("source-identity");
+        let mut snapshot = HelicsResourceSnapshot::load(&fixture.sparrowzz(), &fixture.capabilities).unwrap();
+        fs::write(fixture.helics().join(relative), "changed\n").unwrap();
+        assert!(snapshot.publish(&fixture.root.join("data")).is_err(), "身份或依赖变化必须拒绝：{relative}");
+    }
+}
+
+#[test]
+fn published_snapshot_metadata_tamper_cannot_be_reused() {
+    let fixture = Fixture::new("metadata-tamper");
+    let data = fixture.root.join("data");
+    let mut first = HelicsResourceSnapshot::load(&fixture.sparrowzz(), &fixture.capabilities).unwrap();
+    let path = first.publish(&data).unwrap();
+    fs::write(path, "{}\n").unwrap();
+    let mut second = HelicsResourceSnapshot::load(&fixture.sparrowzz(), &fixture.capabilities).unwrap();
+    assert!(second.publish(&data).is_err(), "已发布机器身份不可被覆盖或盲信");
+}
+
+#[cfg(unix)]
+#[test]
+fn published_snapshot_symlink_cannot_be_reused() {
+    let fixture = Fixture::new("reuse-symlink");
+    let data = fixture.root.join("data");
+    let mut first = HelicsResourceSnapshot::load(&fixture.sparrowzz(), &fixture.capabilities).unwrap();
+    first.publish(&data).unwrap();
+    let frozen = first.cases[0].root.join("configs/role.toml");
+    fs::remove_file(&frozen).unwrap();
+    std::os::unix::fs::symlink(fixture.helics().join("case_a/configs/role.toml"), frozen).unwrap();
+    let mut second = HelicsResourceSnapshot::load(&fixture.sparrowzz(), &fixture.capabilities).unwrap();
+    assert!(second.publish(&data).is_err(), "同字节发布副本也不能使用符号链接");
 }
 
 #[test]

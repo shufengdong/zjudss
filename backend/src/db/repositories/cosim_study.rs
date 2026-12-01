@@ -30,6 +30,14 @@ pub struct NewCosimStudy {
     pub now_ms: i64,
 }
 
+pub struct CosimStudyRevisionUpdate {
+    pub expected_revision: i64,
+    pub status: String,
+    pub config_json: String,
+    pub config_sha256: String,
+    pub now_ms: i64,
+}
+
 #[derive(Clone)]
 pub struct CosimStudyRepo {
     pool: DbPool,
@@ -92,7 +100,7 @@ impl CosimStudyRepo {
         .map_err(RepoError::Join)?
     }
 
-    pub async fn latest_mutable(
+    pub async fn latest(
         &self,
         user: &UserId,
         session_id: i32,
@@ -104,7 +112,7 @@ impl CosimStudyRepo {
             ensure_session(&mut conn, &user, session_id)?;
             let id = schema::cosim_studies::table
                 .filter(schema::cosim_studies::session_id.eq(session_id))
-                .filter(schema::cosim_studies::status.eq_any(["draft", "ready_to_confirm"]))
+                .filter(schema::cosim_studies::status.ne("cancelled"))
                 .order((
                     schema::cosim_studies::updated_at_ms.desc(),
                     schema::cosim_studies::id.desc(),
@@ -122,17 +130,11 @@ impl CosimStudyRepo {
         &self,
         user: &UserId,
         id: i32,
-        expected_revision: i64,
-        status: &str,
-        config_json: &str,
-        config_sha256: &str,
-        now_ms: i64,
+        input: CosimStudyRevisionUpdate,
     ) -> RepoResult<CosimStudyAggregate> {
         let pool = self.pool.clone();
         let user = user.0.clone();
-        let status = status.to_string();
-        let config_json = config_json.to_string();
-        let config_sha256 = config_sha256.to_string();
+        let CosimStudyRevisionUpdate { expected_revision, status, config_json, config_sha256, now_ms } = input;
         tokio::task::spawn_blocking(move || {
             let mut conn = pool.get().map_err(RepoError::Pool)?;
             conn.immediate_transaction(|conn| {
@@ -245,20 +247,38 @@ impl CosimStudyRepo {
         let user = user.0.clone();
         tokio::task::spawn_blocking(move || {
             let mut conn = pool.get().map_err(RepoError::Pool)?;
-            let study = load_owned(&mut conn, &user, id)?.study;
-            if study.revision != expected_revision {
-                return Err(RepoError::VersionConflict);
-            }
-            if matches!(study.status.as_str(), "cancelled" | "confirmed") {
-                return Err(RepoError::InvalidState("研究配置已终态".into()));
-            }
-            diesel::update(schema::cosim_studies::table.filter(schema::cosim_studies::id.eq(id)))
-                .set((
-                    schema::cosim_studies::status.eq("cancelled"),
-                    schema::cosim_studies::updated_at_ms.eq(now_ms),
-                ))
-                .execute(&mut conn)?;
-            Ok(())
+            conn.immediate_transaction(|conn| {
+                let study = load_owned(conn, &user, id)?.study;
+                if study.revision != expected_revision {
+                    return Err(RepoError::VersionConflict);
+                }
+                if !matches!(study.status.as_str(), "draft" | "ready_to_confirm") {
+                    return Err(RepoError::InvalidState("研究配置已终态".into()));
+                }
+                diesel::update(schema::cosim_studies::table.filter(schema::cosim_studies::id.eq(id)))
+                    .set((
+                        schema::cosim_studies::status.eq("cancelled"),
+                        schema::cosim_studies::updated_at_ms.eq(now_ms),
+                    ))
+                    .execute(conn)?;
+                Ok(())
+            })
+        })
+        .await
+        .map_err(RepoError::Join)?
+    }
+
+    pub async fn storage_scope_id(&self, user: &UserId) -> RepoResult<i32> {
+        let pool = self.pool.clone();
+        let user = user.0.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut conn = pool.get().map_err(RepoError::Pool)?;
+            schema::users::table
+                .filter(schema::users::id.eq(user))
+                .select(schema::users::storage_scope_id)
+                .first(&mut conn)
+                .optional()?
+                .ok_or(RepoError::NotFound)
         })
         .await
         .map_err(RepoError::Join)?

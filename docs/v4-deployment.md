@@ -26,6 +26,18 @@ checkout、pull、reset、clean、构建或改写配置的 eig-rs 工作树。
 publish。binary capability 与资源目录合同分别失败关闭；资源 load 不接收 binary feature 集合，也不会因 capability
 结果裁剪 catalog、文档或案例。任一步失败都不会开始监听 HTTP。
 
+HELICS 预检先读取 `capabilities --json` 和 `cosim contract --json`，再执行已发布 one-MG
+案例的 project、全部命名 Parquet validate 与真实 run，校验五类结果。能力与功能预检阶段各限
+180 秒；业务仿真没有新增固定执行上限。结果合同来自同一二进制，包含列序、类型、单位、实际空值、
+复合主键和最少行数；当前不支持支路电流及设备状态，不能将空表作为实现。
+
+HELICS 报告目录独立限制为 10,000 条目、单文件 2 GiB、合计 8 GiB，机器清单另限 1 MiB；
+运行中与退出后拒绝软链接和特殊文件。进程父任务结束时先终止遗留进程组，再等待日志管道关闭。
+资源复制并原子发布到 `DATA_DIR/helics-resources/<snapshotId>/`：`manifest.json` 为身份，
+`source/dss/helics` 为完整只读资源副本，后续读取全部指向该副本。复用必须核对文件集合、大小与哈希；
+来源树删除或变化不影响已发布副本。正式 `sparrowzz/dss/helics/docs/catalog` 尚未发布时，
+生产启动仍会失败关闭，不使用测试合成文档替代。
+
 应用配置及默认值如下；`TENSOREVAL_BIN`、`SPARROWZZ_DIR`、LLM secret 没有生产回退值。
 
 | 变量 | 默认值 |

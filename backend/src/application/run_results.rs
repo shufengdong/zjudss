@@ -2,12 +2,11 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
 use crate::auth::CurrentUser;
-use crate::catalog::{DataTypeContract, SchemaFieldContract};
 use crate::db::repositories::{
     ArtifactDraft, NewRunDataset, RepoError, RunArtifactOutputs, RunDataset, RunRepo,
 };
 use crate::engine_resources::EngineResourceSnapshot;
-use crate::storage::{ArtifactStore, ParquetMetadata, StageLimits};
+use crate::storage::{ArtifactStore, StageLimits};
 
 use super::execution_results::InspectedExecutionOutput;
 use super::{ArtifactError, ArtifactService, FrozenResultContract, RunError, now_ms};
@@ -61,112 +60,6 @@ impl FrozenResultPolicy<'_> {
         let _ = self.contract;
         Ok(())
     }
-}
-
-fn validate_frozen_schema(
-    metadata: &ParquetMetadata,
-    expected: &[SchemaFieldContract],
-) -> Result<(), String> {
-    if metadata.columns.len() != expected.len() {
-        return Err(format!(
-            "结果列数不一致: expected {}, actual {}",
-            expected.len(),
-            metadata.columns.len()
-        ));
-    }
-    for (actual, expected) in metadata.columns.iter().zip(expected) {
-        let expected_dtype = canonical_arrow(&expected.dtype);
-        let expected_unit =
-            (expected.unit.0 != "not_applicable").then_some(expected.unit.0.as_str());
-        let unit_mismatch = actual
-            .unit
-            .as_deref()
-            .is_some_and(|actual| Some(actual) != expected_unit);
-        if actual.name != expected.name
-            || !dtype_matches(&actual.dtype, &expected.dtype)
-            || unit_mismatch
-        {
-            return Err(format!(
-                "结果列 {} 不符合合同: expected {}/{}/{:?}, actual {}/{}/{:?}",
-                expected.name,
-                expected_dtype,
-                expected.nullable,
-                expected_unit,
-                actual.dtype,
-                actual.nullable,
-                actual.unit
-            ));
-        }
-    }
-    Ok(())
-}
-
-fn validate_frozen_non_null_values(
-    path: &std::path::Path,
-    expected: &[SchemaFieldContract],
-) -> Result<(), String> {
-    let columns = expected
-        .iter()
-        .filter(|field| !field.nullable)
-        .map(|field| field.name.clone())
-        .collect::<Vec<_>>();
-    match crate::storage::ParquetInspector::first_column_with_nulls(path, &columns) {
-        Ok(Some(name)) => Err(format!("结果列 {name} 含 null，不符合非空合同")),
-        Ok(None) => Ok(()),
-        Err(error) => Err(error.to_string()),
-    }
-}
-
-fn canonical_arrow(dtype: &DataTypeContract) -> String {
-    match dtype {
-        DataTypeContract::Primitive { name } => match name.as_str() {
-            "str" => "Utf8".into(),
-            "bool" => "Boolean".into(),
-            "i32" => "Int32".into(),
-            "i64" => "Int64".into(),
-            "u32" => "UInt32".into(),
-            "u64" => "UInt64".into(),
-            "f32" => "Float32".into(),
-            "f64" => "Float64".into(),
-            other => other.into(),
-        },
-        DataTypeContract::Semantic { name } => match name.as_str() {
-            "u32_semantics" => "UInt32".into(),
-            other => other.into(),
-        },
-        DataTypeContract::Constructor { name, element } => {
-            format!("{}<{}>", title_case(name), canonical_arrow(element))
-        }
-    }
-}
-
-fn dtype_matches(actual: &str, expected: &DataTypeContract) -> bool {
-    match expected {
-        DataTypeContract::Primitive { name } if name == "str" => {
-            matches!(actual, "Utf8" | "LargeUtf8" | "Utf8View")
-        }
-        DataTypeContract::Constructor { name, element }
-            if matches!(name.as_str(), "list" | "matrix") =>
-        {
-            let element = canonical_arrow(element);
-            ["List", "LargeList", "ListView", "LargeListView"]
-                .iter()
-                .any(|kind| {
-                    actual == format!("{kind}({element})")
-                        || actual.starts_with(&format!("{kind}({element},"))
-                        || actual.starts_with(&format!("{kind}(non-null {element}"))
-                })
-        }
-        _ => actual == canonical_arrow(expected),
-    }
-}
-
-fn title_case(value: &str) -> String {
-    let mut chars = value.chars();
-    chars
-        .next()
-        .map(|first| first.to_ascii_uppercase().to_string() + chars.as_str())
-        .unwrap_or_default()
 }
 
 pub(crate) async fn publish_run_results(

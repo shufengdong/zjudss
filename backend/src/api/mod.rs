@@ -180,8 +180,8 @@ fn build_router_and_manifest() -> (Router<AppState>, Router<AppState>, Vec<Route
     add_route!("/api/sessions/{id}/events", get(events::stream), ["GET"]);
     add_route!(
         "/api/cosim-studies",
-        post(cosim_studies::create),
-        ["POST"]
+        post(cosim_studies::create).get(cosim_studies::latest),
+        ["POST", "GET"]
     );
     add_route!(
         "/api/cosim-studies/templates",

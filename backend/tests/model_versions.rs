@@ -64,6 +64,7 @@ async fn duplicate_model_content_keeps_original_description() {
                 description: "原描述".into(),
                 engine_contract: "engine-v4".into(),
                 now_ms: 2,
+                projection: Default::default(),
             },
         )
         .await
@@ -82,6 +83,7 @@ async fn duplicate_model_content_keeps_original_description() {
                 description: "被忽略".into(),
                 engine_contract: "engine-v4".into(),
                 now_ms: 3,
+                projection: Default::default(),
             },
         )
         .await
@@ -107,6 +109,7 @@ async fn duplicate_model_content_keeps_original_description() {
                 description: "新描述".into(),
                 engine_contract: "engine-v4".into(),
                 now_ms: 4,
+                projection: Default::default(),
             },
         )
         .await

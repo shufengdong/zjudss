@@ -738,7 +738,7 @@ fn analyze_topology(
         };
         *pairs.entry(pair).or_default() += 1;
     }
-    for (&pair, _) in pairs.iter() {
+    for &pair in pairs.keys() {
         if !union.join(pair.0, pair.1) {
             has_loops = true;
         }

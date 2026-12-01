@@ -24,16 +24,33 @@
 | Task 10：脚本生成、执行与自动修正 | complete | RSS 必需语法章节优先注入 generation/repair、结构合同强制多结果方括号解构、冻结输入树、共享调度与会话取消、tensoreval 立即执行、3 次修正/4 次执行上限、原样修复只审计不重跑、64 KiB 脱敏 stdout/stderr、带日志引用的结构化失败分析、精确结果合同、独占原子结果发布与崩溃孤儿回收 |
 | Task 11：脚本重跑、失败重试与运行删除 | complete | 最新所需输入冻结、用户/selector overlay 按显式 replacement 血缘跨 retry/rerun 重建、source-less 与旧 snapshot 兼容、开放/精确结果合同、派生 retry workflow、输入差异确认、普通 run 持久失败日志/智能分析、run/result 原子 tombstone、artifact 引用释放 |
 | Task 7：durable 消息、历史锚定与会话删除 | complete | 3 种 revisioned 操作卡、`messageId:revision` SSE、连续 around window、影响 token 删除与统一取消 |
-| Task 8：V4 Agent bundle 与受控工具 | complete | `v4.5.0`、5 个按需 skills（`study-planning@1.5.0`、`result-analysis@1.3.0`）、24 个对话工具；对话 Agent 可按需读取 active 模型、当前结果和本地 DataFrame 后直接生成受控 RSS，最多四次分析调用、12 轮对话；无聊天普通脚本创建、图表创建、自动确认或旧规划权限 |
+| Task 8：V4 Agent bundle 与受控工具 | complete | `v4.5.0`、5 个按需 skills（`study-planning@1.6.0`、`result-analysis@1.3.0`）、24 个对话工具；对话 Agent 可按需读取 active 模型、当前结果和本地 DataFrame 后直接生成受控 RSS，最多四次分析调用、12 轮对话；无聊天普通脚本创建、图表创建、自动确认或旧规划权限 |
 | Task 12：统一上传与数据文件工作台 | complete | 旧模型导入前端已移除、durable batch 摘要恢复、用途/隐藏 sheet/双子事务确认；案例完整卡归入模型工作区，普通上传完整卡归入数据文件页；资源分页预览/下载/删除/replacement、模型版本描述 |
 | Task 13：研究确认与受管执行前端 | complete | 对话内上传摘要与可按配置记忆收起状态的研究配置卡、只呈现待处理输入、参数模板只读与运行覆盖提示、server-owned selector 隐藏、错误自动展开、目录类型参数、revision stale 刷新、attempt/取消/失败重试、精确脚本定位、run 删除影响确认 |
 | Task 14：确定性全链路测试与功能追溯 | complete | 32 条 Playwright 旅程；当前门禁数量以 `check-functional-coverage` 本次输出为准 |
 | Task 15：文档、真实依赖门禁与发布切换 | implemented / gate blocked | V4 文档与空库合同已实现；真实百炼语义旅程通过，当前 eig-rs 资源树全案例 projector 为 171/193，严格候选发布仍阻塞 |
 | 用户配置图表工作台 | complete | 六类受控配置、capability/预览/保存/会话发现/删除七条 API、不可变 Snappy Parquet Plot Data、来源删除后恢复、390px 与跨用户浏览器旅程；不授予 LLM 图表权限 |
-| HELICS 联合仿真适配器 | adapter complete / product pending | `PSA_HELICS_BIN` 可选配置；独立 `CosimEngine` 完成 project/validate/run、Parquet 清单/哈希与进程组取消；docs/catalog/案例不可变快照按 section 检索。多网络研究配置、API、前端与 Agent 工具仍属 Z5–Z8 |
+| HELICS 联合仿真适配器 | adapter complete / product pending | `PSA_HELICS_BIN` 可选配置；独立 `CosimEngine` 完成 project/validate/run、Parquet 清单/哈希与进程组取消；docs/catalog/案例不可变快照按 section 检索。多网络配置/API/前端已实现配置层，实际执行、结果发布与 Agent 工具仍待 Z6–Z8 |
 
 旧模型导入前端协议和旧确认界面已经移除，不提供兼容层。Playwright 已统一使用 V4 upload batch、
 数据资源和受管研究全链路旅程。
+
+## 2026-12-01 联合仿真配置审查修复
+
+Z5 仍是配置层：保存和确认验证必需时间卡、实际 Data Parquet 内容身份与输入约束，
+以及所选模型的真实 PCC 母线成员；取消以即时事务保护 revision 和状态。工作台通过
+按用户和会话的最近配置 API 恢复保存后的配置及已冻结只读状态。结果选择只接受
+已有物理输出能力的五项。确认只表示配置冻结；私有案例编译、workflow/run、结果发布
+与 HELICS Agent 工具闭环仍未交付，不能据此标记 Z6 完成。
+
+本轮 HELICS 配置 9 项、快照 16 项、adapter 22 项及共享进程集成 30 项通过；
+前端 308 项与生产构建通过。夹具并发 20 轮压力验证通过，全目标全功能 Clippy 通过。
+引擎完整原生回归 257 项通过；core 隔离最终命名版本另复验 EV/迭代 19 项，
+真实发行入口使用最终二进制副本跑过两轮联邦（单项旅程 100.34 秒），并核对五类结果。
+完整后端回归仍有 13 个非 HELICS 测试目标失败（普通分析、上传、旧资源及受管工作流等）；
+脚本修复取消测试存在未到达屏障后的无界等待，已记录并终止该测试进程。不能据此宣布全仓门禁通过。
+功能目录 319/319 公共合同已登记且无未知合同，PR 追溯仍缺 57 条浏览器成功路由证据，
+为 361/373（96.7828%），未把 Rust HTTP 单测当作浏览器证据。
 
 ## Current release
 
@@ -50,19 +67,20 @@ V4 已直接替换未上线的旧版本。当前产品合同是模型版本、�
 | 脚本与运行 | complete | 受管 Agent 脚本已实现候选持久化、直接执行、自动修正和冻结结果合同；所有生产 tensoreval 调用默认运行到完成，普通运行与工作流可由用户取消并终止进程组；两者共用脱敏日志/失败分析器，失败进度卡可恢复展示诊断；成功脚本单次运行读取最新所需输入，失败脚本可比较输入后派生“重新尝试”，手写/上传脚本开放结果合同且不修正；终态 run 支持影响预览和原子删除 |
 | 结果与派生 | complete | 单结果删除、active 模型/结果/本地数据混合分析、完整 RSS 与冻结输入详情、用户配置图表、比较和 tombstone 血缘；跨 active 版本结果失败关闭，图表冻结来源快照与自己的 Plot Data |
 | 前端 | complete | 三列/窄屏、模型详细说明先于研究配置卡、配置卡按浏览器会话记忆收起状态且错误自动展开、Struct 参数显示只读模板身份与本次运行覆盖、运行摘要与失败原因/耗时/全结果选择、排队/运行中取消入口及中性“已取消”终态、普通运行与研究工作流共用失败诊断面板、成功研究的脚本/运行结果成果归组与脚本锚定、pending-only 轮询、结果数据表、用户配置图表工作台、active/draft/历史模型表只读工作台、登录用户菜单 |
-| Agent bundle | complete | V4 `v4.5.0`、`study-planning@1.5.0`、`result-analysis@1.3.0`、24 个受控工具；DeepSeek/百炼 provider；结果分析可读取有界实际数据并直接生成 RSS，普通仿真脚本仍由隔离 ScriptAuthor/固定入口管理；发布、研究结果修改与最终确认权限保持原边界 |
+| Agent bundle | complete | V4 `v4.5.0`、`study-planning@1.6.0`、`result-analysis@1.3.0`、24 个受控工具；DeepSeek/百炼 provider；结果分析可读取有界实际数据并直接生成 RSS，普通仿真脚本仍由隔离 ScriptAuthor/固定入口管理；发布、研究结果修改与最终确认权限保持原边界 |
 | 发布门禁 | blocked | deterministic 门禁与真实百炼语义旅程已通过；全案例 projector 仍因 22 个当前引擎/资源回归失败而保持红灯 |
 
 ## Runtime contracts
 
 - 后端 Cargo package 与 library crate 均为 `zjudss`；`backend/` 只是仓库目录名，Rust 调用点使用
   `zjudss::`。
-- Agent bundle：`v4.5.0`，目录 `backend/resources/agent/v4`；研究规划 skill 为 `study-planning@1.5.0`，结果分析 skill 为 `result-analysis@1.3.0`。
+- Agent bundle：`v4.5.0`，目录 `backend/resources/agent/v4`；研究规划 skill 为 `study-planning@1.6.0`，结果分析 skill 为 `result-analysis@1.3.0`。
 - LLM provider：缺省为 DeepSeek；也可通过 `LLM_PROVIDER=bailian`、显式模型、同地域 API Key 和 OpenAI-compatible endpoint 使用百炼。两者共用同一 Agent、工具和 ScriptAuthor 合同。
 - HELICS engine contract：`psa-helics-parquet-v1`。配置 `PSA_HELICS_BIN` 时启动预检
-  `capabilities --json`，对已发布 QSTS 案例执行 project + 命名 Parquet validate，再加载
+  `capabilities --json` 与 `cosim contract --json`，对已发布 QSTS 案例执行 project + 全部命名 Parquet validate + 实际 run，再加载
   `SPARROWZZ_DIR/dss/helics/docs/catalog` 与案例并发布独立不可变快照；未配置时 HELICS 不可用，
-  tensoreval 不受影响。联合仿真 product 路由/前端/Agent 工具尚未接入。
+  tensoreval 不受影响。配置路由/前端可冻结和恢复配置；实际运行/结果发布/Agent 工具尚未接入。
+  HELICS 快照完整复制并 rebase 到 `DATA_DIR/helics-resources/<id>/source/dss/helics`，正式 docs/catalog 发布仍待完成。
 - Engine contract：`tensoreval-parquet-v3`；每次启动从当前 `SPARROWZZ_DIR` 动态发现并验证
   `dss/docs/catalog`（含 case projection schema v2）与 `dss/rssbundle` manifest schema v2/v3，按实际读取字节计算不可变 snapshot 并发布到 DATA_DIR。
 - 每次 tensoreval 调用均由统一 adapter 流式排空 stdout/stderr；每流按 `ENGINE_PROCESS_OUTPUT_MAX_BYTES` 保留等额首尾并

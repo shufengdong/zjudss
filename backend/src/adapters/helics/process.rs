@@ -5,7 +5,8 @@
 //! 边界回收，取消或 future drop 会终止 broker 与全部角色。
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
+use std::io::Read;
 
 use async_trait::async_trait;
 use serde::Deserialize;
@@ -13,7 +14,9 @@ use sha2::{Digest, Sha256};
 use tokio::process::Command;
 
 use super::contract::{HelicsCapabilities, binary_sha256, ensure_binary, functional_probe};
-use crate::adapters::process::control::{ProcessOutcome, run_command};
+use super::result_contract::ResultContract;
+use crate::adapters::process::control::{ProcessOutcome, run_command, run_command_monitored};
+use crate::adapters::process::monitor::{MonitoredDirectory, scan_report_limits};
 use crate::adapters::process::{OutputLimits, validate_outputs};
 use crate::adapters::{
     AdapterError, CapturedStream, EngineDatasetOutput, ErrorCategory, InspectOutcome,
@@ -27,6 +30,7 @@ pub struct HelicsEngineConfig {
     pub capabilities: HelicsCapabilities,
     pub process_output_max_bytes: usize,
     pub output_limits: OutputLimits,
+    pub report_limits: OutputLimits,
 }
 
 /// 通过真实发行二进制执行的联合仿真引擎。
@@ -67,6 +71,7 @@ impl HelicsProcessEngine {
             capabilities,
             process_output_max_bytes: 1024 * 1024,
             output_limits: OutputLimits::default(),
+            report_limits: report_limits(),
         }))
     }
 
@@ -225,16 +230,21 @@ impl CosimEngine for HelicsProcessEngine {
             .arg("--report-dir")
             .arg(&spec.report_dir)
             .args(["--output-format", "parquet"]);
-        let outcome = run_command(
+        let mut cleanup = OutputDirsGuard::new(&spec.result_dir, &spec.report_dir);
+        let outcome = run_command_monitored(
             &mut command,
             self.config.process_output_max_bytes,
-            Some((&spec.result_dir, self.config.output_limits)),
+            &[
+                MonitoredDirectory { path: &spec.result_dir, limits: self.config.output_limits, report: false },
+                MonitoredDirectory { path: &spec.report_dir, limits: self.config.report_limits, report: true },
+            ],
         )
         .await?;
         if !outcome.status.success() {
             let _ = std::fs::remove_dir_all(&spec.result_dir);
             return Err(exit_error(&outcome));
         }
+        scan_report_limits(&spec.report_dir, self.config.report_limits)?;
         let validated = validate_outputs(&spec.result_dir, self.config.output_limits)?;
         let manifest_path = spec.report_dir.join("project-manifest.json");
         let manifest = read_manifest(&manifest_path)?;
@@ -245,6 +255,7 @@ impl CosimEngine for HelicsProcessEngine {
             &spec.result_dir,
             true,
         )?;
+        cleanup.disarm();
         Ok(CosimProjected {
             datasets: validated.datasets,
             manifest,
@@ -297,17 +308,22 @@ impl CosimEngine for HelicsProcessEngine {
                 spec.input_tree.join(&input.relative_path).display()
             ));
         }
-        let outcome = run_command(
+        let mut cleanup = OutputDirsGuard::new(&spec.result_dir, &spec.report_dir);
+        let outcome = run_command_monitored(
             &mut command,
             self.config.process_output_max_bytes,
-            Some((&spec.result_dir, self.config.output_limits)),
+            &[
+                MonitoredDirectory { path: &spec.result_dir, limits: self.config.output_limits, report: false },
+                MonitoredDirectory { path: &spec.report_dir, limits: self.config.report_limits, report: true },
+            ],
         )
         .await?;
         if !outcome.status.success() {
             let _ = std::fs::remove_dir_all(&spec.result_dir);
             return Err(exit_error(&outcome));
         }
-        let validated = validate_outputs(&spec.result_dir, self.config.output_limits)?;
+        scan_report_limits(&spec.report_dir, self.config.report_limits)?;
+        let mut validated = validate_outputs(&spec.result_dir, self.config.output_limits)?;
         let manifest_path = spec.report_dir.join("result-manifest.json");
         let manifest = read_manifest(&manifest_path)?;
         verify_manifest(
@@ -317,6 +333,10 @@ impl CosimEngine for HelicsProcessEngine {
             &spec.result_dir,
             false,
         )?;
+        let contract = ResultContract::load(&self.config.bin, self.config.process_output_max_bytes).await?;
+        let selected = contract.selected(&spec.input_tree, &spec.named_inputs)?;
+        contract.validate(&manifest, &selected, &mut validated.datasets)?;
+        cleanup.disarm();
         Ok(CosimRunOutput {
             exit_code: outcome.status.code().unwrap_or_default(),
             stdout: outcome.stdout,
@@ -407,21 +427,57 @@ fn reset_dir(path: &Path) -> Result<(), AdapterError> {
     })
 }
 
+const MANIFEST_MAX_BYTES: u64 = 1024 * 1024;
+
 fn read_manifest(path: &Path) -> Result<serde_json::Value, AdapterError> {
-    let bytes = std::fs::read(path).map_err(|error| {
-        AdapterError::new(
-            "helics_result_manifest_missing",
-            ErrorCategory::Internal,
-            format!("读取 {} 失败：{error}", path.display()),
-        )
+    let metadata = std::fs::symlink_metadata(path).map_err(|error| {
+        AdapterError::new("helics_result_manifest_missing", ErrorCategory::Io, format!("读取 {} 失败：{error}", path.display()))
     })?;
-    serde_json::from_slice(&bytes).map_err(|error| {
-        AdapterError::new(
-            "helics_result_manifest_invalid",
-            ErrorCategory::Internal,
-            format!("解析 {} 失败：{error}", path.display()),
-        )
-    })
+    if !metadata.is_file() || metadata.file_type().is_symlink() || metadata.len() > MANIFEST_MAX_BYTES {
+        return Err(manifest_error("机器清单必须是上限 1 MiB 的普通文件，禁止符号链接"));
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK);
+    }
+    let file = options.open(path).map_err(|error| manifest_error(error.to_string()))?;
+    if !file.metadata().map_err(|error| manifest_error(error.to_string()))?.is_file() {
+        return Err(manifest_error("机器清单必须是普通文件"));
+    }
+    let mut bytes = Vec::new();
+    file.take(MANIFEST_MAX_BYTES + 1).read_to_end(&mut bytes).map_err(|error| manifest_error(error.to_string()))?;
+    if bytes.len() as u64 > MANIFEST_MAX_BYTES {
+        return Err(manifest_error("机器清单超过 1 MiB"));
+    }
+    serde_json::from_slice(&bytes).map_err(|error| manifest_error(format!("解析 {} 失败：{error}", path.display())))
+}
+
+pub(super) fn report_limits() -> OutputLimits {
+    OutputLimits { max_files: 10_000, max_file_bytes: 2 * 1024 * 1024 * 1024, max_total_bytes: 8 * 1024 * 1024 * 1024 }
+}
+
+struct OutputDirsGuard {
+    paths: [PathBuf; 2],
+    armed: bool,
+}
+
+impl OutputDirsGuard {
+    fn new(result: &Path, report: &Path) -> Self {
+        Self { paths: [result.to_path_buf(), report.to_path_buf()], armed: true }
+    }
+
+    fn disarm(&mut self) { self.armed = false; }
+}
+
+impl Drop for OutputDirsGuard {
+    fn drop(&mut self) {
+        if self.armed {
+            for path in &self.paths { let _ = std::fs::remove_dir_all(path); }
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -437,7 +493,7 @@ fn verify_manifest(
     manifest: &serde_json::Value,
     key: &str,
     datasets: &[EngineDatasetOutput],
-    result_dir: &Path,
+    _result_dir: &Path,
     project: bool,
 ) -> Result<(), AdapterError> {
     let entries: Vec<ManifestEntry> = serde_json::from_value(
@@ -449,11 +505,18 @@ fn verify_manifest(
     .map_err(|error| manifest_error(format!("清单 {key} 解析失败：{error}")))?;
     let mut expected = BTreeMap::new();
     for entry in entries {
-        let name = Path::new(&entry.file)
-            .file_stem()
+        let path = Path::new(&entry.file);
+        if path.components().count() != 1 || !matches!(path.components().next(), Some(Component::Normal(_)))
+            || path.extension().and_then(|value| value.to_str()) != Some("parquet") || entry.file.contains('\\') {
+            return Err(manifest_error("清单只允许平铺规范 Parquet 文件名"));
+        }
+        let name = path.file_stem()
             .and_then(|value| value.to_str())
             .ok_or_else(|| manifest_error("清单文件名非法"))?
             .to_string();
+        if entry.file != format!("{name}.parquet") || !valid_name(&name) {
+            return Err(manifest_error("清单文件名不规范"));
+        }
         if expected.insert(name.clone(), entry).is_some() {
             return Err(manifest_error(format!("清单结果重复：{name}")));
         }
@@ -485,15 +548,16 @@ fn verify_manifest(
                 dataset.metadata.size_bytes
             )));
         }
-        let path = result_dir.join(&entry.file);
-        let bytes = std::fs::read(&path).map_err(|error| {
-            AdapterError::new(
-                "helics_result_missing",
-                ErrorCategory::Io,
-                format!("读取 {} 失败：{error}", path.display()),
-            )
-        })?;
-        let hash = hex::encode(Sha256::digest(&bytes));
+        // 只能读取已经扫描且与集合匹配的物理文件，清单路径不再参与文件定位。
+        let mut file = std::fs::File::open(&dataset.path).map_err(|error| manifest_error(error.to_string()))?;
+        let mut hasher = Sha256::new();
+        let mut buffer = [0_u8; 64 * 1024];
+        loop {
+            let count = file.read(&mut buffer).map_err(|error| manifest_error(error.to_string()))?;
+            if count == 0 { break; }
+            hasher.update(&buffer[..count]);
+        }
+        let hash = hex::encode(hasher.finalize());
         if hash != entry.sha256 {
             return Err(manifest_error(format!("{name} 哈希与清单不一致")));
         }
@@ -504,7 +568,7 @@ fn verify_manifest(
     Ok(())
 }
 
-fn manifest_error(message: impl Into<String>) -> AdapterError {
+pub(super) fn manifest_error(message: impl Into<String>) -> AdapterError {
     AdapterError::new(
         "helics_result_manifest_invalid",
         ErrorCategory::Internal,
@@ -555,8 +619,8 @@ fn bounded(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::PermissionsExt;
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::Duration;
 
     use arrow_array::{Int64Array, RecordBatch};
@@ -617,16 +681,15 @@ mod tests {
     fn fake_engine(script: &str, fixture: &Path) -> (TempRoot, HelicsProcessEngine) {
         let root = TempRoot::new();
         let script_path = root.path().join("fake-helics.sh");
-        std::fs::write(&script_path, script).unwrap();
-        let mut permissions = std::fs::metadata(&script_path).unwrap().permissions();
-        permissions.set_mode(0o755);
-        std::fs::set_permissions(&script_path, permissions).unwrap();
+        let wrapped = format!("#!/bin/sh\nif [ \"$1\" = cosim ] && [ \"$2\" = contract ]; then\ncat <<'CONTRACT'\n{}\nCONTRACT\nexit 0\nfi\nset -e\n{}", include_str!("fixtures/engine-contract.json"), script);
+        super::super::test_support::write_executable_fixture(&script_path, &wrapped);
         let engine = HelicsProcessEngine::new(HelicsEngineConfig {
             bin: script_path,
             binary_sha256: "0".repeat(64),
             capabilities: capabilities(),
             process_output_max_bytes: 64 * 1024,
             output_limits: OutputLimits::default(),
+            report_limits: report_limits(),
         });
         let _ = fixture;
         (root, engine)
@@ -634,17 +697,20 @@ mod tests {
 
     struct TempRoot(PathBuf);
 
+    static NEXT_ROOT_ID: AtomicU64 = AtomicU64::new(0);
+
     impl TempRoot {
         fn new() -> Self {
             let path = std::env::temp_dir().join(format!(
-                "zjudss-helics-adapter-{}-{}",
+                "zjudss-helics-adapter-{}-{}-{}",
                 std::process::id(),
                 std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .unwrap()
-                    .as_nanos()
+                    .as_nanos(),
+                NEXT_ROOT_ID.fetch_add(1, Ordering::Relaxed)
             ));
-            std::fs::create_dir_all(&path).unwrap();
+            std::fs::create_dir(&path).expect("夹具目录必须独占创建");
             Self(path)
         }
 
@@ -745,7 +811,251 @@ printf '%s' '{{"{key}":[{{"file":"a.parquet","rows":1,"byte_size":{bytes},"sha25
             })
             .await
             .expect_err("哈希不匹配必须失败");
-        assert_eq!(error.code, "helics_result_manifest_invalid");
+        assert_eq!(error.code, "helics_result_manifest_invalid", "{error:?}");
+    }
+
+    #[test]
+    fn concurrent_fixture_creation_and_execution_preserve_contract_failures() {
+        let barrier = Arc::new(std::sync::Barrier::new(16));
+        std::thread::scope(|scope| {
+            let mut workers = Vec::new();
+            for _ in 0..16 {
+                let barrier = barrier.clone();
+                workers.push(scope.spawn(move || {
+                    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+                    barrier.wait();
+                    for _ in 0..4 {
+                        let root = TempRoot::new();
+                        let fixture = root.path().join("fixture.parquet");
+                        fixture_parquet(&fixture);
+                        let (_fake_root, engine) = fake_engine(&manifest_script(&fixture, "datasets", true), &fixture);
+                        let (tree, case) = root.case_tree();
+                        let error = runtime.block_on(engine.run(CosimRunSpec {
+                            input_tree: tree, case_relative: case, named_inputs: vec![],
+                            result_dir: root.path().join("result"), report_dir: root.path().join("report"),
+                        })).expect_err("并发创建并立即启动的夹具也必须到达合同校验");
+                        assert_eq!(error.code, "helics_result_manifest_invalid", "{error:?}");
+                    }
+                }));
+            }
+            for worker in workers { worker.join().unwrap(); }
+        });
+    }
+
+
+    fn result_fixture(root: &Path, mutation: &str) -> String {
+        use arrow_array::{ArrayRef, BooleanArray, Float64Array, StringArray, UInt64Array};
+        let contract: serde_json::Value = serde_json::from_str(include_str!("fixtures/engine-contract.json")).unwrap();
+        let results = contract["studies"][0]["results"].as_array().unwrap();
+        let source = root.join("engine-results");
+        std::fs::create_dir_all(&source).unwrap();
+        let mut entries = vec![];
+        for result in results {
+            let name = result["dataset"].as_str().unwrap();
+            if mutation == "missing" && name == "event" { continue; }
+            let rows = if name == "event" || (mutation == "empty" && name == "bus_voltage") { 0 }
+                else if mutation == "keys" && name == "bus_voltage" { 2 } else { 1 };
+            let mut fields = vec![];
+            let mut arrays = Vec::<ArrayRef>::new();
+            for (index, column) in result["columns"].as_array().unwrap().iter().enumerate() {
+                let column_name = column["name"].as_str().unwrap();
+                let (dtype, values): (DataType, ArrayRef) = match column["dtype"].as_str().unwrap() {
+                    "string" => (DataType::Utf8, Arc::new(StringArray::from(vec![
+                        if mutation == "null" && name == "bus_voltage" && index == 0 { None } else { Some("x") }; rows
+                    ]))),
+                    "u64" => (DataType::UInt64, Arc::new(UInt64Array::from(vec![1_u64; rows]))),
+                    "i64" => (DataType::Int64, Arc::new(Int64Array::from(vec![1_i64; rows]))),
+                    "bool" => (DataType::Boolean, Arc::new(BooleanArray::from(vec![true; rows]))),
+                    "f64" if mutation == "dtype" && name == "bus_voltage" =>
+                        (DataType::Int64, Arc::new(Int64Array::from(vec![1_i64; rows]))),
+                    "f64" => (DataType::Float64, Arc::new(Float64Array::from(vec![1.0; rows]))),
+                    other => panic!("未支持测试类型 {other}"),
+                };
+                let field_name = if mutation == "columns" && name == "bus_voltage" && index == 0 { "wrong" } else { column_name };
+                let mut field = Field::new(field_name, dtype, true);
+                if mutation == "unit" && name == "bus_voltage" && column_name == "v_re_v" {
+                    field = field.with_metadata(std::collections::HashMap::from([("unit".into(), "kV".into())]));
+                }
+                fields.push(field);
+                arrays.push(values);
+            }
+            if mutation == "order" && name == "bus_voltage" { fields.reverse(); arrays.reverse(); }
+            let schema = Arc::new(Schema::new(fields));
+            let batch = RecordBatch::try_new(schema.clone(), arrays).unwrap();
+            let path = source.join(format!("{name}.parquet"));
+            let mut writer = ArrowWriter::try_new(std::fs::File::create(&path).unwrap(), schema,
+                Some(WriterProperties::builder().set_compression(Compression::SNAPPY).build())).unwrap();
+            writer.write(&batch).unwrap(); writer.close().unwrap();
+            let schema_id = if mutation == "schema" && name == "bus_voltage" { "psa-helics.result.invalid/1" }
+                else { result["schema_id"].as_str().unwrap() };
+            entries.push(serde_json::json!({"dataset":name,"schema_id":schema_id,"file":format!("{name}.parquet"),
+                "rows":rows,"byte_size":std::fs::metadata(&path).unwrap().len(),
+                "sha256":hex::encode(Sha256::digest(std::fs::read(path).unwrap()))}));
+        }
+        if mutation == "missing_size" { entries[0].as_object_mut().unwrap().remove("byte_size"); }
+        let manifest = serde_json::json!({
+            "schema_id":if mutation == "identity" { "other" } else { "psa-helics.result-manifest" },
+            "schema_version":1,"study":"qsts","datasets":entries,
+        });
+        let manifest_path = root.join("manifest.json");
+        std::fs::write(&manifest_path, manifest.to_string()).unwrap();
+        format!(r#"#!/bin/sh
+RESULT=""; REPORT=""
+while [ $# -gt 0 ]; do
+ case "$1" in
+ --result-dir) RESULT="$2"; shift 2 ;;
+ --report-dir) REPORT="$2"; shift 2 ;;
+ *) shift ;;
+ esac
+done
+cp '{source}'/*.parquet "$RESULT/"
+cp '{manifest}' "$REPORT/result-manifest.json"
+"#, source=source.display(), manifest=manifest_path.display())
+    }
+
+    #[tokio::test]
+    async fn registered_results_recover_units_from_real_engine_contract() {
+        let root = TempRoot::new();
+        let script = result_fixture(root.path(), "valid");
+        let (_fake_root, engine) = fake_engine(&script, root.path());
+        let (tree, case) = root.case_tree();
+        let run = engine.run(CosimRunSpec {
+            input_tree: tree, case_relative: case, named_inputs: vec![],
+            result_dir: root.path().join("result"), report_dir: root.path().join("report"),
+        }).await.expect("真实注册表匹配的5个结果必须接受");
+        assert_eq!(run.datasets.len(), 5);
+        let bus = run.datasets.iter().find(|dataset| dataset.name == "bus_voltage").unwrap();
+        assert_eq!(bus.metadata.columns.iter().find(|column| column.name == "v_re_v").unwrap().unit.as_deref(), Some("V"));
+    }
+
+    #[tokio::test]
+    async fn registered_results_reject_schema_set_values_and_protocol_mutations() {
+        for mutation in ["columns", "order", "dtype", "unit", "null", "keys", "empty", "missing", "schema", "identity", "missing_size"] {
+            let root = TempRoot::new();
+            let script = result_fixture(root.path(), mutation);
+            let (_fake_root, engine) = fake_engine(&script, root.path());
+            let (tree, case) = root.case_tree();
+            let error = engine.run(CosimRunSpec {
+                input_tree: tree, case_relative: case, named_inputs: vec![],
+                result_dir: root.path().join("result"), report_dir: root.path().join("report"),
+            }).await.expect_err(&format!("必须拒绝结果合同篡改：{mutation}"));
+            assert_eq!(error.code, "helics_result_manifest_invalid", "{mutation}: {error:?}");
+            assert!(!root.path().join("result").exists(), "合同失败不得留下可发布结果");
+        }
+    }
+
+
+    fn exclude_event_selection(tree: &Path) -> CosimNamedInput {
+        use arrow_array::{BooleanArray, StringArray};
+        let schema = Arc::new(Schema::new(vec![Field::new("dataset", DataType::Utf8, false), Field::new("selected", DataType::Boolean, false)]));
+        let batch = RecordBatch::try_new(schema.clone(), vec![
+            Arc::new(StringArray::from(vec!["bus_voltage", "pcc_exchange", "coupling_status", "event", "summary"])),
+            Arc::new(BooleanArray::from(vec![true, true, true, false, true])),
+        ]).unwrap();
+        let file = tree.join("selection.parquet");
+        let mut writer = ArrowWriter::try_new(std::fs::File::create(file).unwrap(), schema,
+            Some(WriterProperties::builder().set_compression(Compression::SNAPPY).build())).unwrap();
+        writer.write(&batch).unwrap(); writer.close().unwrap();
+        CosimNamedInput { name: "study.result_selection".into(), relative_path: "selection.parquet".into() }
+    }
+
+    #[tokio::test]
+    async fn result_selection_requires_the_exact_requested_dataset_set() {
+        for (mutation, should_pass) in [("valid", false), ("missing", true)] {
+            let root = TempRoot::new();
+            let script = result_fixture(root.path(), mutation);
+            let (_fake_root, engine) = fake_engine(&script, root.path());
+            let (tree, case) = root.case_tree();
+            let input = exclude_event_selection(&tree);
+            let result = engine.run(CosimRunSpec {
+                input_tree: tree, case_relative: case, named_inputs: vec![input],
+                result_dir: root.path().join("result"), report_dir: root.path().join("report"),
+            }).await;
+            if should_pass {
+                assert_eq!(result.expect("用户取消event时应接受精确4结果").datasets.len(), 4);
+            } else {
+                assert_eq!(result.expect_err("额外输出未选择event必须失败").code, "helics_result_manifest_invalid");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn run_rejects_self_consistent_non_contract_result() {
+        let root = TempRoot::new();
+        let fixture = root.path().join("fixture.parquet");
+        fixture_parquet(&fixture);
+        let (_fake_root, engine) = fake_engine(&manifest_script(&fixture, "datasets", false), &fixture);
+        let (tree, case) = root.case_tree();
+        let error = engine.run(CosimRunSpec {
+            input_tree: tree, case_relative: case, named_inputs: vec![],
+            result_dir: root.path().join("result"), report_dir: root.path().join("report"),
+        }).await.expect_err("自洽 value:Int64 文件不能冒充 HELICS 结果");
+        assert_eq!(error.code, "helics_result_manifest_invalid", "{error:?}");
+    }
+
+    #[test]
+    fn manifest_rejects_parent_and_absolute_file_names() {
+        let root = TempRoot::new();
+        let results = root.path().join("results");
+        std::fs::create_dir_all(&results).unwrap();
+        let path = results.join("a.parquet");
+        fixture_parquet(&path);
+        let outside = root.path().join("a.parquet");
+        std::fs::copy(&path, &outside).unwrap();
+        let validated = validate_outputs(&results, OutputLimits::default()).unwrap();
+        let hash = hex::encode(Sha256::digest(std::fs::read(&path).unwrap()));
+        for file in ["../a.parquet".to_string(), outside.display().to_string()] {
+            let manifest = serde_json::json!({"inputs":[{"file":file,"rows":1,"sha256":hash}]});
+            assert!(verify_manifest(&manifest, "inputs", &validated.datasets, &results, true).is_err(),
+                "清单不得通过文件 stem 匹配后转而读取目录外的同名文件");
+        }
+    }
+
+    #[test]
+    fn machine_manifest_rejects_symlinks_and_oversize() {
+        let root = TempRoot::new();
+        let outside = root.path().join("outside.json");
+        std::fs::write(&outside, "{}").unwrap();
+        let linked = root.path().join("linked.json");
+        std::os::unix::fs::symlink(&outside, &linked).unwrap();
+        assert!(read_manifest(&linked).is_err(), "机器清单禁止软链接");
+        let large = root.path().join("large.json");
+        let mut bytes = vec![b' '; 5 * 1024 * 1024];
+        bytes.extend_from_slice(b"{}");
+        std::fs::write(&large, bytes).unwrap();
+        assert!(read_manifest(&large).is_err(), "机器清单读取必须有独立上限");
+    }
+
+    #[tokio::test]
+    async fn report_tree_rejects_nested_symlink_after_success() {
+        let root = TempRoot::new();
+        let fixture = root.path().join("fixture.parquet");
+        fixture_parquet(&fixture);
+        let script = format!("{}\nmkdir -p \"$REPORT/nested\"\nln -s /dev/null \"$REPORT/nested/linked\"\n",
+            manifest_script(&fixture, "inputs", false));
+        let (_fake_root, engine) = fake_engine(&script, &fixture);
+        let (tree, case) = root.case_tree();
+        let error = engine.project(CosimProjectSpec {
+            input_tree: tree, case_relative: case,
+            result_dir: root.path().join("result"), report_dir: root.path().join("report"),
+        }).await.expect_err("报告树必须进行独立最终扫描");
+        assert_eq!(error.code, "report_symlink_rejected", "{error:?}");
+    }
+
+    #[tokio::test]
+    async fn report_tree_is_monitored_during_execution() {
+        let root = TempRoot::new();
+        let fixture = root.path().join("fixture.parquet");
+        fixture_parquet(&fixture);
+        let script = format!("{}\ntruncate -s 9663676416 \"$REPORT/oversize.log\"\nsleep 60\n",
+            manifest_script(&fixture, "inputs", false));
+        let (_fake_root, engine) = fake_engine(&script, &fixture);
+        let (tree, case) = root.case_tree();
+        let result = tokio::time::timeout(Duration::from_secs(2), engine.project(CosimProjectSpec {
+            input_tree: tree, case_relative: case,
+            result_dir: root.path().join("result"), report_dir: root.path().join("report"),
+        })).await.expect("报告目录超限必须在进程运行中被发现");
+        assert_eq!(result.unwrap_err().code, "report_file_too_large");
     }
 
     #[tokio::test]
@@ -795,8 +1105,10 @@ printf '%s' '{{"{key}":[{{"file":"a.parquet","rows":1,"byte_size":{bytes},"sha25
             .trim()
             .parse::<i32>()
             .unwrap();
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        let alive = nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), None).is_ok();
-        assert!(!alive, "取消后进程组必须被回收");
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), None).is_ok() {
+                tokio::task::yield_now().await;
+            }
+        }).await.expect("取消后进程组必须被回收");
     }
 }

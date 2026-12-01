@@ -5,6 +5,9 @@
 
 mod contract;
 mod process;
+mod result_contract;
+#[cfg(test)]
+mod test_support;
 
 pub use contract::{
     CaseSchema, HELICS_ENGINE_CONTRACT, HELICS_ENGINE_KIND, HelicsCapabilities, binary_sha256,

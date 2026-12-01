@@ -18,6 +18,11 @@ pub const UPLOAD_FORMATS: &[&str] = &[
 ];
 
 pub const STABLE_ERROR_CODES: &[&str] = &[
+    "cosim_revision_stale",
+    "cosim_study_invalid",
+    "cosim_study_state",
+    "cosim_template_missing",
+    "helics_unavailable",
     "invalid_credentials",
     "authentication_required",
     "internal_error",

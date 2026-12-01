@@ -61,7 +61,7 @@ fn embedded_bundle_is_hash_verified_and_contains_only_compact_policy() {
     assert_eq!(knowledge.skill_index().count(), 5);
     assert!(knowledge.skill("result-analysis").is_some());
     let study_skill = knowledge.skill("study-planning").unwrap();
-    assert_eq!(study_skill.metadata.version, "1.5.0");
+    assert_eq!(study_skill.metadata.version, "1.6.0");
     assert!(
         study_skill
             .metadata

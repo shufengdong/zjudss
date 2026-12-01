@@ -175,35 +175,9 @@ impl HelicsResourceSnapshot {
         })
     }
 
-    /// 原子写入本次快照的机器身份；源树保持只读。
-    pub fn publish(&self, data_dir: &Path) -> Result<PathBuf, EngineResourceError> {
-        let directory = data_dir.join("helics-resources");
-        fs::create_dir_all(&directory).map_err(EngineResourceError::io)?;
-        let target = directory.join(format!("{}.json", self.id));
-        let payload = serde_json::json!({
-            "schema_id": "psa-helics.zjudss-snapshot",
-            "schema_version": 1,
-            "id": self.id,
-            "root": self.root,
-            "catalog_sha256": self.catalog_sha256,
-            "docs_manifest_sha256": self.docs_manifest_sha256,
-            "engine_kind": self.engine_kind,
-            "engine_contract": self.engine_contract,
-            "cases": self.cases,
-            "sections": self.sections.iter().map(|section| serde_json::json!({
-                "id": section.id,
-                "title": section.title,
-                "file": section.file,
-                "hash": section.hash,
-            })).collect::<Vec<_>>(),
-        });
-        let text = serde_json::to_vec_pretty(&payload).map_err(|error| {
-            EngineResourceError::new("helics_snapshot_invalid", error.to_string())
-        })?;
-        let staging = directory.join(format!(".{}.tmp-{}", self.id, std::process::id()));
-        fs::write(&staging, text).map_err(EngineResourceError::io)?;
-        fs::rename(&staging, &target).map_err(EngineResourceError::io)?;
-        Ok(target)
+    /// 验证并原子发布完整内容；成功后所有路径指向不可变副本。
+    pub fn publish(&mut self, data_dir: &Path) -> Result<PathBuf, EngineResourceError> {
+        super::helics_publisher::publish_snapshot(self, data_dir)
     }
 
     /// 按标题/摘要/正文检索章节；只返回本快照的 HELICS 文档。
@@ -787,17 +761,35 @@ fn case_layout(
             format!("解析资产 manifest 失败：{error}"),
         )
     })?;
+    let selected = match variant.as_deref() {
+        Some(id) => assets.variants.iter().find(|variant| variant.id == id),
+        None => assets.variants.first(),
+    }
+    .ok_or_else(|| {
+        EngineResourceError::new(
+            "helics_case_invalid",
+            format!("QSTS 案例未找到所选变体：{variant:?}"),
+        )
+    })?;
+    layout.variant = Some(selected.id.clone());
+    layout.networks = selected
+        .partition
+        .iter()
+        .map(|network| network.id.clone())
+        .collect();
     if let Some(scenario) = &assets.scenario {
         layout.tick_count = scenario.tick_count;
         layout.step_s = scenario.step_s;
         layout.microgrids = scenario
             .microgrids
             .iter()
+            .filter(|grid| layout.networks.contains(&grid.id))
             .map(|grid| grid.id.clone())
             .collect();
         layout.pcc_defaults = scenario
             .microgrids
             .iter()
+            .filter(|grid| layout.networks.contains(&grid.id))
             .map(|grid| HelicsPccDefault {
                 microgrid: grid.id.clone(),
                 distribution_bus: grid.pcc_bus.clone(),
@@ -805,18 +797,6 @@ fn case_layout(
                 zb_r: grid.interface_zb_r,
                 zb_x: grid.interface_zb_x,
             })
-            .collect();
-    }
-    let selected = variant
-        .as_deref()
-        .and_then(|id| assets.variants.iter().find(|variant| variant.id == id))
-        .or_else(|| assets.variants.first());
-    if let Some(selected) = selected {
-        layout.variant = Some(selected.id.clone());
-        layout.networks = selected
-            .partition
-            .iter()
-            .map(|network| network.id.clone())
             .collect();
     }
     Ok(layout)

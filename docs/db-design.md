@@ -222,3 +222,10 @@ tombstone。重复删除不重复释放引用。启动恢复将未完成上传�
 revision，不覆盖历史。所有查询显式接收 `UserId`；跨用户/不存在统一 NotFound。
 资源或模型版本失效时，未确认配置在下一次读取时收敛为 `invalidated`；已确认配置
 保留冻结 revision 供历史血缘使用。
+
+最近配置查询先验证 `UserId` 对会话的所有权，再按 `updated_at_ms DESC,id DESC`
+读取最近的非 cancelled 配置，包含 confirmed/invalidated 供重开与刷新恢复。
+取消与更新、确认使用同一 SQLite 即时事务边界，revision 和可编辑状态必须在取得
+写锁后检查。数据内容身份来自 `normalized_artifact_id` 对应 artifact 的 SHA-256，
+不能拿 `schema_hash` 代替内容 hash；模型母线成员与 Data 约束以拥有权限的物理
+Parquet 为准，不信任仅有非空 ID 或自述 schema 的配置。

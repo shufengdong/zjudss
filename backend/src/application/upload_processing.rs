@@ -583,7 +583,7 @@ impl UploadProcessor {
                     std::fs::create_dir_all(&work_dir).ok();
                     let coerced =
                         work_dir.join(format!("{}.parquet", parsed.file_id.replace(':', "_")));
-                    match Self::materialize_parquet_with_contract(&parsed.path, &coerced, &contract)
+                    match Self::materialize_parquet_with_contract(&parsed.path, &coerced, contract)
                     {
                         Ok(()) => coerced,
                         Err(_) => parsed.path.clone(),
@@ -848,7 +848,7 @@ impl UploadProcessor {
         let list_values: Vec<Option<String>> = values
             .iter()
             .flat_map(|v| match v {
-                Some(list) => list.iter().cloned().collect::<Vec<_>>(),
+                Some(list) => list.to_vec(),
                 None => vec![],
             })
             .collect();
@@ -896,7 +896,7 @@ impl UploadProcessor {
         let list_values: Vec<Option<f64>> = values
             .iter()
             .flat_map(|v| match v {
-                Some(list) => list.iter().copied().collect::<Vec<_>>(),
+                Some(list) => list.to_vec(),
                 None => vec![],
             })
             .collect();

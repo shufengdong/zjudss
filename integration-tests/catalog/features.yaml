@@ -1083,8 +1083,8 @@
       name: cancellation_during_generation_execution_and_repair_stops_future_work
     - runner: rust
       file: backend/src/application/script_contract.rs
-      name: requires_bracketed_binding_for_multiple_results
-  assertions: [initial generation runs immediately, generation and repair receive required RSS syntax before function-specific docs, each candidate and parent attempt is durable, structural contract violations including unbracketed multi-result bindings never reach tensoreval, repair candidates consume the configured budget, three changed repairs permit at most four engine calls, nonzero exits and result contract violations are repairable, monitor path quota and infrastructure failures stop immediately, stderr sent to the model is sanitized and bounded while raw retained bytes remain audit only, failure analysis is bounded and cannot hide logs when unavailable, identical parent and repair hashes remain audited without another engine call, cancellation interrupts author or engine work, exact result names and schemas publish atomically without partial datasets]
+      name: rejects_bracketed_binding_even_with_multiple_results
+  assertions: [initial generation runs immediately, generation and repair receive required RSS syntax before function-specific docs, each candidate and parent attempt is durable, 结构合同拒绝方括号多结果绑定，违规脚本不会进入 tensoreval, repair candidates consume the configured budget, three changed repairs permit at most four engine calls, nonzero exits and result contract violations are repairable, monitor path quota and infrastructure failures stop immediately, stderr sent to the model is sanitized and bounded while raw retained bytes remain audit only, failure analysis is bounded and cannot hide logs when unavailable, identical parent and repair hashes remain audited without another engine call, cancellation interrupts author or engine work, exact result names and schemas publish atomically without partial datasets]
   fixtures: [minimal dynamic facade, frozen model and Struct resource, scripted author, scenario engine]
   contracts:
     - "error:repair_contract_violated"
@@ -1712,7 +1712,7 @@
     - "error:case_projection_output_mismatch"
 
 - id: COSIM-001
-  source: docs/api-design.md#helics联合仿真研究配置
+  source: docs/api-design.md#helics-联合仿真研究配置
   title: Multi-network HELICS study configuration uses stable IDs and revisioned freezing
   layers: [database, api, frontend]
   lanes: [pr, release]
@@ -1724,10 +1724,31 @@
       file: backend/tests/cosim_studies.rs
       name: template_missing_and_pcc_errors_fail
     - runner: rust
+      file: backend/tests/cosim_studies.rs
+      name: missing_time_and_wrong_time_schema_are_rejected
+    - runner: rust
+      file: backend/tests/cosim_studies.rs
+      name: real_data_resource_view_content_identity_and_input_closure
+    - runner: rust
+      file: backend/tests/cosim_studies.rs
+      name: data_schema_units_ticks_and_microgrid_foreign_keys_are_checked
+    - runner: rust
+      file: backend/tests/cosim_studies.rs
+      name: pcc_buses_must_belong_to_selected_models
+    - runner: rust
+      file: backend/tests/cosim_studies.rs
+      name: cancel_cannot_overwrite_a_concurrent_revision
+    - runner: rust
+      file: backend/tests/cosim_studies.rs
+      name: cancel_cannot_overwrite_a_concurrent_confirmation
+    - runner: rust
+      file: backend/tests/cosim_studies.rs
+      name: latest_http_restores_saved_and_frozen_configuration_with_owner_scope
+    - runner: rust
       file: backend/tests/helics_resources.rs
       name: loads_docs_cases_searches_and_publishes
     - runner: release
-      file: backend/tests/helics_process_engine.rs
+      file: scripts/test-helics-release
       name: real_engine_projects_validates_and_runs_one_microgrid
     - runner: vitest
       file: frontend/src/components/studies/CosimStudyWorkbench.test.tsx
@@ -1735,10 +1756,17 @@
     - runner: vitest
       file: frontend/src/components/studies/CosimStudyWorkbench.test.tsx
       name: edits a PCC and confirms after saving
+    - runner: vitest
+      file: frontend/src/components/studies/CosimStudyWorkbench.test.tsx
+      name: restores the saved study after closing reopening and refreshing
+    - runner: vitest
+      file: frontend/src/components/studies/CosimStudyWorkbench.test.tsx
+      name: restores a frozen configuration as read only without claiming execution
   assertions: [template case and per-federate model versions are required before confirmation, same table names in different networks do not collide, PCC/result closure and stale revisions fail closed, cross-user IDs return not_found, frontend edits stable IDs and confirms the saved revision]
   fixtures: [temporary SQLite V4 database, synthetic HELICS snapshot, published ieee34_one_microgrid resources]
   contracts:
     - "route:POST /api/cosim-studies"
+    - "route:GET /api/cosim-studies"
     - "route:GET /api/cosim-studies/templates"
     - "route:GET /api/cosim-studies/{id}"
     - "route:PUT /api/cosim-studies/{id}"

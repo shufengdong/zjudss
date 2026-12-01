@@ -3,7 +3,7 @@
 // Diesel 2.x：派生宏（Queryable/Insertable）只从 crate 根重导出（默认 feature
 // `with-deprecated`），prelude 仅含 trait 与 DSL；故显式导入。
 use super::schema::{
-    artifacts, auth_sessions, cosim_studies, cosim_study_revisions,
+    artifacts, auth_sessions,
     data_resource_deletion_previews, data_resource_replacement_previews,
     data_resources, dataset_lineage_snapshots, dataset_views, draft_dataframes,
     engine_resource_snapshots, managed_workflows, messages, publish_receipts,

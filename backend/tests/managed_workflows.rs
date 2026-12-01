@@ -2309,12 +2309,17 @@ async fn scripted_author_sequences_generation_and_repair() {
         model: None,
         resources: vec![],
     };
+    let argument_signature = zjudss::agent::build_argument_signature(&locked.input_aliases);
+    let result_names = locked.results.iter().map(|result| result.name.clone()).collect::<Vec<_>>();
+    let result_binding = zjudss::agent::build_result_binding(&result_names);
     let script = author
         .generate(ScriptGenerationRequest {
             locked: locked.clone(),
             inputs: inputs.clone(),
             engine_docs: vec![],
             instruction: "生成完整脚本".into(),
+            argument_signature: argument_signature.clone(),
+            result_binding: result_binding.clone(),
         })
         .await
         .unwrap();
@@ -2328,6 +2333,8 @@ async fn scripted_author_sequences_generation_and_repair() {
             inputs,
             engine_docs: vec![],
             instruction: "只输出修改后的完整脚本，不要解释".into(),
+            argument_signature,
+            result_binding,
         })
         .await
         .unwrap();

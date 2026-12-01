@@ -42,6 +42,7 @@ pub mod upload_confirmation;
 mod upload_processing;
 pub mod uploads;
 pub mod versions;
+#[cfg(test)]
 mod workflow_result_contract;
 pub mod workflow_worker;
 
@@ -415,6 +416,7 @@ impl AppState {
                 VersionRepo::new(pool.clone()),
                 DataResourceRepo::new(pool.clone()),
                 snapshot.clone(),
+                artifact_service.clone(),
             )
         });
         let managed_workflow_service =

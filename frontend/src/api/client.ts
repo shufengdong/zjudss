@@ -175,6 +175,7 @@ export async function downloadModelDataFrame(source:ModelDataFrameSource, signal
 export const listCosimTemplates=()=>request<import('../types').CosimTemplate[]>('/api/cosim-studies/templates')
 export const createCosimStudy=(sessionId:string,templateCaseId:string,intent:unknown)=>request<import('../types').CosimStudyView>('/api/cosim-studies',{method:'POST',body:JSON.stringify({sessionId:Number(sessionId),templateCaseId,intent})})
 export const getCosimStudy=(id:number)=>request<import('../types').CosimStudyView>(`/api/cosim-studies/${id}`)
+export const getLatestCosimStudy=(sessionId:string)=>request<import('../types').CosimStudyView|null>(`/api/cosim-studies?sessionId=${encodeURIComponent(sessionId)}`)
 export const updateCosimStudy=(id:number,expectedRevision:number,config:import('../types').CosimStudyConfig)=>request<import('../types').CosimStudyView>(`/api/cosim-studies/${id}`,{method:'PUT',body:JSON.stringify({expectedRevision,config})})
 export const confirmCosimStudy=(id:number,expectedRevision:number)=>request<import('../types').CosimStudyView>(`/api/cosim-studies/${id}/confirm`,{method:'POST',body:JSON.stringify({expectedRevision})})
 export const cancelCosimStudy=(id:number,expectedRevision:number)=>request<void>(`/api/cosim-studies/${id}?expectedRevision=${expectedRevision}`,{method:'DELETE'},async()=>undefined)

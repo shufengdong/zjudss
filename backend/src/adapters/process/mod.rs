@@ -7,7 +7,7 @@ mod command;
 pub(crate) mod control;
 mod execution;
 mod import;
-mod monitor;
+pub(crate) mod monitor;
 mod output;
 mod result_scan;
 mod task_file;

@@ -74,8 +74,6 @@ export interface CosimStudyView {
 
 export const COSIM_RESULTS = [
   'bus_voltage',
-  'branch_current',
-  'device_state',
   'pcc_exchange',
   'coupling_status',
   'event',
