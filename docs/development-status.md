@@ -27,7 +27,7 @@
 | Task 8：V4 Agent bundle 与受控工具 | complete | `v4.5.1`、5 个按需 skills（`study-planning@1.6.0`、`result-analysis@1.3.0`）、30 个对话工具；对话 Agent 可按需读取 active 模型、当前结果和本地 DataFrame 后直接生成受控 RSS，最多四次分析调用、12 轮对话；无聊天普通脚本创建、图表创建、自动确认或旧规划权限 |
 | Task 12：统一上传与数据文件工作台 | complete | 旧模型导入前端已移除、durable batch 摘要恢复、用途/隐藏 sheet/双子事务确认；案例完整卡归入模型工作区，普通上传完整卡归入数据文件页；资源分页预览/下载/删除/replacement、模型版本描述 |
 | Task 13：研究确认与受管执行前端 | complete | 对话内上传摘要与可按配置记忆收起状态的研究配置卡、只呈现待处理输入、参数模板只读与运行覆盖提示、server-owned selector 隐藏、错误自动展开、目录类型参数、revision stale 刷新、attempt/取消/失败重试、精确脚本定位、run 删除影响确认 |
-| Task 14：确定性全链路测试与功能追溯 | complete | 32 条 Playwright 旅程；当前门禁数量以 `check-functional-coverage` 本次输出为准 |
+| Task 14：确定性全链路测试与功能追溯 | complete | 34 条 Playwright 旅程；当前门禁数量以 `check-functional-coverage` 本次输出为准 |
 | Task 15：文档、真实依赖门禁与发布切换 | implemented / gate blocked | V4 文档与空库合同已实现；真实百炼语义旅程通过，当前 eig-rs 资源树全案例 projector 为 171/193，严格候选发布仍阻塞 |
 | 用户配置图表工作台 | complete | 六类受控配置、capability/预览/保存/会话发现/删除七条 API、不可变 Snappy Parquet Plot Data、来源删除后恢复、390px 与跨用户浏览器旅程；不授予 LLM 图表权限 |
 | HELICS 联合仿真 | run/results/tools implemented | `PSA_HELICS_BIN` 可选；独立 `CosimEngine` 完成 project/validate/compose/run、Parquet 清单/哈希与进程组取消；多网络配置、运行/结果 API、前端工作台与 6 个 Agent 工具已接入。V5 起成功结果同时发布为普通 `result_datasets`（带 `datasetId` 与 `result_dataset_sources`），可进入统一结果工作台。真实 one-MG 配置→组合→运行→结果回归通过；dataset-pair 比较、图表、当前结果发现与运行删除 UX 仍待补齐 |
@@ -81,14 +81,31 @@ Z5 仍是配置层：保存和确认验证必需时间卡、实际 Data Parquet 
   `result_dataset_sources` 视图和旧 artifact 回填；`00000000000006_source_kind_check` 修复 active_model 分析输入；
   `00000000000005_aoe_strategy_bundle` 增加资源 kind。成功 cosim 结果同时写普通数据集并返回 `datasetId`，
   前端可跳转统一结果工作台。
-- 本轮验证：AOE 资源/绑定/执行/多结果/TIME/fault/侧车清理/引擎错误分类 7 项与校验器规则 6 项、错误族分类单测 1 项、策略工具行为 1 项、迁移 up/down/回填 1 项、HELICS cosim 28 项、文档/资源快照 20 项、
+- 本轮验证：AOE 资源/绑定/执行/多结果/TIME/fault/侧车清理/引擎错误分类 7 项与校验器规则 6 项、错误族分类单测 1 项、策略工具行为 1 项、迁移 up/down/回填 1 项、HELICS 真实发行旅程 4 个测试目标/24 项（含资源快照 21 项）、确定性 cosim 28 项、
   受管工作流 23 项、重试 10 项、脚本修复 9 项、研究配置 14 项、结果/分析/会话/空库 schema 22 项通过；前端 320 项与生产
   构建通过，全目标 Clippy 通过。
 - 与计划差异：启用策略时要求用户先把 `solution.control_mode` 显式设为 `TIME`，未实现“未覆盖时由服务端
   自动写入 TIME 覆盖”的 UX；当前行为安全失败并返回 `strategy_requires_time_mode`。
-- 未完成：真实引擎 AOE 发布门禁（需 `aoe-strategy` feature 与真实 `TENSOREVAL_BIN`）、Playwright 成功路由
-  证据、HELICS dataset-pair 比较/图表/当前结果发现以及 cosim run 删除/session 影响 UI；完整非 HELICS 回归仍
-  存在既有失败（普通上传/数据资源/旧资源等），不能据此宣布全仓门禁通过。
+- 真实 HELICS 发行旅程已通过：使用当前 eig-rs 源码重建的 release `psa-helics-federate`
+  （SHA-256 `bdf9c9a0...`）执行 `scripts/test-helics-release`，`helics_process_engine` 1 项、
+  `helics_release_cases` 两案例 project/validate/run/replay 1 项、`helics_resources` 21 项、
+  `helics_workflow` 1 项全部通过。`helics_workflow` 改为在 compose 返回前捕获私有组合案例，避免成功终态清理
+  后误读 work tree。
+- 真实引擎 AOE 门禁已通过：`scripts/test-aoe-strategy-release` 使用真实 `.env` 的 `TENSOREVAL_BIN`
+  （SHA-256 `e8611f6b...`）运行两个 sparrowzz 案例，核对 `strategy_summary`、`strategy_step`、loadbus
+  电压、扫描/命令计数与 Snappy Parquet，并写入 `target/release-integration/aoe-strategy-report.json`；
+  `scripts/test-release-engine` 已纳入该测试。
+- 本轮回归修复：上传 schema 推断不再把没有任何已知列重叠的可选 Data 合同（如
+  `monte_carlo_multipliers`）当作候选证据；拓扑求解器自动切换只作用于 `static_power_flow_*`，不再把
+  `qsts_radial` 跨族改写为 `static_power_flow_newton`。Playwright 34/34 通过并生成完整成功路由证据；
+  `./scripts/check-functional-coverage --require-pr` 为 32/32 目录条目、431/431 功能证据、376/376
+  公共合同、100%。`upload_batches` 19/19、`data_resources` 30/30、`model_imports` 4/4、
+  `study_configurations` 14/14、`study_planning` 4/4 与新增策略单测 2/2 通过；fmt/clippy 通过。
+  完整 `cargo test --features e2e-test --no-fail-fast` 的 60 个测试目标中 59 个通过，仅
+  `engine_resources` 的 5 个 bundle manifest 非法样例导入性断言失败。
+- 未完成：HELICS dataset-pair 比较/图表/当前结果发现以及 cosim run 删除/session 影响 UI；上述
+  `engine_resources` 失败源于当前 loader 为使阻塞中的上游 projection catalog 全部可见而保留
+  `importable=true`，不能据此宣布全仓门禁通过。
 
 ## Current release
 

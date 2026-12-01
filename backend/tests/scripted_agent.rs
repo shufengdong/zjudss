@@ -1294,9 +1294,9 @@ async fn study_power_flow_searches_then_prepares_a_configuration_without_a_scrip
     assert_eq!(explanations.len(), 1);
     let (acknowledgement_index, acknowledgement) = explanations[0];
     let acknowledgement = acknowledgement["content"].as_str().unwrap();
-    assert!(acknowledgement.contains("牛顿-拉夫逊潮流"));
+    assert!(acknowledgement.contains("径向潮流"), "{acknowledgement}");
     assert!(acknowledgement.contains(&format!("ID: {configuration_id}")));
-    assert!(acknowledgement.contains("只有点击“确认并生成脚本”后才会开始执行"));
+    assert!(acknowledgement.contains("只有点击\"确认并生成脚本\"后才会开始执行"));
     assert!(acknowledgement_index < configuration_index);
     assert!(!events.iter().any(|event| {
         event["type"] == "assistant"
@@ -1658,7 +1658,7 @@ async fn prepared_configuration_survives_provider_finalization_failure() {
         .position(|event| {
             event["type"] == "assistant"
                 && event["content"].as_str().is_some_and(|text| {
-                    text.contains(explanation) && text.contains("已创建“牛顿-拉夫逊潮流”研究配置卡")
+                    text.contains(explanation) && text.contains("已创建\"径向潮流\"研究配置卡")
                 })
         })
         .expect("detailed study explanation");

@@ -564,6 +564,38 @@ async fn mixed_candidates_require_explicit_purpose() {
 }
 
 #[tokio::test]
+async fn optional_data_contracts_are_inferred_only_with_column_overlap() {
+    let app = TestApp::spawn().await;
+    let (user, session_id) = session(&app, "multipliers").await;
+    let batch = app
+        .state
+        .upload_batch_service
+        .accept(
+            &user,
+            session_id,
+            "multipliers-1".into(),
+            UploadSourceKind::Upload,
+            vec![file(
+                &app,
+                "multipliers",
+                "multipliers.csv",
+                b"scenario,load,multiplier\n1,load.1,1.2\n".to_vec(),
+            )],
+        )
+        .await
+        .unwrap();
+    assert_eq!(batch.status, UploadBatchStatus::ReadyToConfirm);
+    assert_eq!(
+        batch.candidates[0].purpose,
+        Some(CandidatePurpose::DataResource)
+    );
+    assert_eq!(
+        batch.candidates[0].inferred_schema_ref.as_deref(),
+        Some("analysis_inputs.monte_carlo_multipliers")
+    );
+}
+
+#[tokio::test]
 async fn staging_reservation_survives_restart_and_expires_once() {
     let app = TestApp::spawn().await;
     let (user, session_id) = session(&app, "ttl").await;

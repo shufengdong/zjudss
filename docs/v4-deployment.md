@@ -32,6 +32,16 @@ HELICS 预检先读取 `capabilities --json` 和 `cosim contract --json`，再�
 180 秒；业务仿真没有新增固定执行上限。结果合同来自同一二进制，包含列序、类型、单位、实际空值、
 复合主键和最少行数；当前不支持支路电流及设备状态，不能将空表作为实现。
 
+拥有当前源码的 HELICS release 二进制后，执行真实发行旅程：
+
+```bash
+PSA_HELICS_BIN=/path/to/psa-helics-federate SPARROWZZ_DIR=/path/to/sparrowzz \
+  ./scripts/test-helics-release
+```
+
+该脚本依次运行 HELICS 进程边界、文档/资源快照、应用确认/组合/运行/结果发布和已发布案例
+project/validate/run/replay；`--pcc-bindings` 是隐藏内部参数，二进制必须与当前 zjudss adapter 匹配。
+
 HELICS 报告目录独立限制为 10,000 条目、单文件 2 GiB、合计 8 GiB，机器清单另限 1 MiB；
 运行中与退出后拒绝软链接和特殊文件。进程父任务结束时先终止遗留进程组，再等待日志管道关闭。
 资源复制并原子发布到 `DATA_DIR/helics-resources/<snapshotId>/`：`manifest.json` 为身份，
@@ -225,6 +235,7 @@ workflow 每次检出 eig-rs 默认分支（含 submodule），构建当前
 ```bash
 cargo build --manifest-path target/eig-rs/Cargo.toml --release -p mems --bin tensoreval \
   --no-default-features --features tensoreval-cli,with_dsa_mumps,aoe-strategy
+./scripts/test-release-engine
 ./scripts/test-release-integration
 ./scripts/check-functional-coverage --require-release
 ```

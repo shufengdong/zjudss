@@ -1738,6 +1738,9 @@
     - runner: rust
       file: backend/tests/aoe_strategy.rs
       name: aoe_engine_errors_are_terminal_and_not_repaired
+    - runner: release
+      file: scripts/test-aoe-strategy-release
+      name: real_tensoreval_runs_aoe_strategy_examples_and_publishes_sidecars
     - runner: rust
       file: backend/src/application/workflow_worker.rs
       name: classifies_all_documented_aoe_engine_families
@@ -1777,7 +1780,7 @@
     - runner: vitest
       file: frontend/src/components/resources/DataResourceWorkbench.test.tsx
       name: shows strategy bundle metadata and never requests Parquet rows
-  assertions: [AOE ZIP uploads are validated and published as immutable data_resources with frames.strategy, points accept optional alias/phase/terminal/winding with documented command and delay rules and reject read-only commands or non-zero event timeouts, bundle rows stay out of Parquet reads and downloads return the canonical ZIP, QSTS binding freezes the bundle artifact and stages a one-row strategy input under strategies/<alias>, unbound QSTS keeps the native call without the strategy alias, TIME mode and sidecar result gating are enforced, multiple result names publish independent datasets, strategy tools require the aoe-strategy skill and never expose server paths or case.json]
+  assertions: [AOE ZIP uploads are validated and published as immutable data_resources with frames.strategy, points accept optional alias/phase/terminal/winding with documented command and delay rules and reject read-only commands or non-zero event timeouts, bundle rows stay out of Parquet reads and downloads return the canonical ZIP, QSTS binding freezes the bundle artifact and stages a one-row strategy input under strategies/<alias>, unbound QSTS keeps the native call without the strategy alias, TIME mode and sidecar result gating are enforced, multiple result names publish independent datasets, real tensoreval aoe-strategy runs the read-only and switch-control QSTS examples with the documented loadbus voltages, scan counts and strategy_step action rows, strategy tools require the aoe-strategy skill and never expose server paths or case.json]
   fixtures: [minimal strategy engine snapshot, uploaded AOE ZIP, agent-authored AOE CSV parts]
   contracts:
     - "skill:aoe-strategy"

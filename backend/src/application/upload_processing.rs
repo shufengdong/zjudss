@@ -803,6 +803,11 @@ impl UploadProcessor {
                             .iter()
                             .filter(|column| known.contains(column.as_str()))
                             .count();
+                        // 没有任一个已知列的合同不构成推断证据；否则 required 为空的可选 Data
+                        // 合同（如 monte_carlo multipliers）会匹配任意 CSV。
+                        if overlap == 0 {
+                            continue;
+                        }
                         matches.insert(
                             (overlap, required.len()),
                             (input.alias.clone(), input.schema_ref.clone()),

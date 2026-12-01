@@ -535,10 +535,10 @@ async fn study_tools_search_explicit_functions_and_prepare_persisted_cards() {
             message.role == "assistant"
                 && message.content
                     == format!(
-                        "{explanation}\n\n已创建“牛顿-拉夫逊潮流”研究配置卡（ID: {id}）。请在卡片中检查并确认输入、参数和结果；只有点击“确认并生成脚本”后才会开始执行。"
+                        "{explanation}\n\n已创建\"牛顿-拉夫逊潮流\"研究配置卡（ID: {id}）。请在卡片中检查并确认输入、参数和结果；只有点击\"确认并生成脚本\"后才会开始执行。"
                     )
         })
-        .expect("model explanation with authoritative footer");
+        .unwrap_or_else(|| panic!("model explanation with authoritative footer: {messages:#?}"));
     let configuration = messages
         .iter()
         .position(|message| message.kind == "study-config")

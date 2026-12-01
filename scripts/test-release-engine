@@ -48,16 +48,22 @@ esac
 report_dir="$repo_root/target/release-integration"
 mkdir -p "$report_dir"
 export RELEASE_ENGINE_REPORT="$report_dir/engine-report.json"
-rm -f "$RELEASE_ENGINE_REPORT"
+export RELEASE_AOE_REPORT="$report_dir/aoe-strategy-report.json"
+rm -f "$RELEASE_ENGINE_REPORT" "$RELEASE_AOE_REPORT"
 
 cargo test \
   --manifest-path "$repo_root/backend/Cargo.toml" \
   --features release-test \
   --test process_engine_v4 \
   --test release_engine_cases \
+  --test aoe_strategy_release \
   -- --nocapture
 
 if [ ! -s "$RELEASE_ENGINE_REPORT" ]; then
   echo "release_engine_report_missing" >&2
+  exit 1
+fi
+if [ ! -s "$RELEASE_AOE_REPORT" ]; then
+  echo "release_aoe_report_missing" >&2
   exit 1
 fi

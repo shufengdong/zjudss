@@ -8,8 +8,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use async_trait::async_trait;
 use diesel::RunQueryDsl;
-use zjudss::adapters::helics::HelicsProcessEngine;
+use zjudss::adapters::AdapterError;
+use zjudss::adapters::helics::{
+    CosimComposeSpec, CosimComposed, CosimEngine, CosimProjectSpec, CosimProjected, CosimRunOutput,
+    CosimRunSpec, CosimValidateSpec, HelicsProcessEngine,
+};
 use zjudss::application::{
     ConfirmCosimStudyRequest, CosimExecutionDependencies, CosimExecutionService, CosimStudyService,
     CreateCosimStudyRequest, StartCosimRunRequest, UpdateCosimStudyRequest,
@@ -18,6 +23,63 @@ use zjudss::db::repositories::{CosimRunRepo, CosimStudyRepo, DataResourceRepo, V
 use zjudss::engine_resources::HelicsResourceSnapshot;
 
 mod common;
+
+/// 在真实 engine 清理私有工作树前捕获 compose 输出，供测试检查组合案例。
+struct CapturingEngine {
+    inner: HelicsProcessEngine,
+    capture: PathBuf,
+}
+
+#[async_trait]
+impl CosimEngine for CapturingEngine {
+    fn capabilities(&self) -> &zjudss::adapters::helics::HelicsCapabilities {
+        self.inner.capabilities()
+    }
+
+    fn binary_sha256(&self) -> &str {
+        self.inner.binary_sha256()
+    }
+
+    async fn project(&self, spec: CosimProjectSpec) -> Result<CosimProjected, AdapterError> {
+        self.inner.project(spec).await
+    }
+
+    async fn validate(
+        &self,
+        spec: CosimValidateSpec,
+    ) -> Result<zjudss::adapters::InspectOutcome, AdapterError> {
+        self.inner.validate(spec).await
+    }
+
+    async fn compose(&self, spec: CosimComposeSpec) -> Result<CosimComposed, AdapterError> {
+        let input_tree = spec.input_tree.clone();
+        let composed = self.inner.compose(spec).await?;
+        copy_tree(&input_tree.join(&composed.case_relative), &self.capture);
+        Ok(composed)
+    }
+
+    async fn run(&self, spec: CosimRunSpec) -> Result<CosimRunOutput, AdapterError> {
+        self.inner.run(spec).await
+    }
+
+    async fn replay(&self, report_dir: &Path) -> Result<serde_json::Value, AdapterError> {
+        self.inner.replay(report_dir).await
+    }
+}
+
+fn copy_tree(source: &Path, target: &Path) {
+    std::fs::create_dir_all(target).unwrap();
+    for entry in std::fs::read_dir(source).unwrap() {
+        let entry = entry.unwrap();
+        let path = entry.path();
+        let destination = target.join(entry.file_name());
+        if path.is_dir() {
+            copy_tree(&path, &destination);
+        } else {
+            std::fs::copy(path, destination).unwrap();
+        }
+    }
+}
 
 fn required_path(name: &str) -> PathBuf {
     let value = std::env::var_os(name).unwrap_or_else(|| panic!("release_helics_missing:{name}"));
@@ -118,7 +180,12 @@ async fn confirmed_models_compose_run_and_publish_results() {
         .await
         .unwrap()
         .id;
-    let engine = Arc::new(HelicsProcessEngine::from_bin(binary.clone(), &sparrowzz).unwrap());
+    let capture = tempfile::tempdir().unwrap();
+    let composed_capture = capture.path().join("composed");
+    let engine = Arc::new(CapturingEngine {
+        inner: HelicsProcessEngine::from_bin(binary.clone(), &sparrowzz).unwrap(),
+        capture: composed_capture.clone(),
+    });
     let mut loaded = HelicsResourceSnapshot::load(&sparrowzz, engine.capabilities()).unwrap();
     loaded.publish(&app.state.data_dir).unwrap();
     let snapshot = Arc::new(loaded);
@@ -224,11 +291,7 @@ async fn confirmed_models_compose_run_and_publish_results() {
     assert_eq!(current.status, "succeeded", "{current:?}");
     assert!(current.started_at_ms.is_some());
     assert_eq!(current.datasets.len(), 4);
-    let aggregate = CosimRunRepo::new(app.pool.clone())
-        .find(&user.id, current.id)
-        .await
-        .unwrap();
-    let private = PathBuf::from(&aggregate.run.work_dir).join("input/case/assets");
+    let private = composed_capture.join("assets");
     let manifest: serde_json::Value =
         serde_json::from_slice(&std::fs::read(private.join("manifest.json")).unwrap()).unwrap();
     let grids = manifest["scenario"]["microgrids"].as_array().unwrap();

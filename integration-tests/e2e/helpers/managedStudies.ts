@@ -7,7 +7,7 @@ import { confirmLatestModelUpload, openMutableDraft } from './uploads'
 
 const fixtures = resolve(process.cwd(), '../integration-tests/fixtures/uploads')
 
-export const newtonScript = `[bus_voltage] = ds_newton_raphson_pf(
+export const newtonScript = `bus_voltage = ds_newton_raphson_pf(
     bus, line, linecode, load, transformer, voltage_source,
     motor, transformer_winding, transformer_impedance, current_source,
     generator, ibr, switch, shunt, capacitor, reactor, spectrum,

@@ -197,6 +197,11 @@ pub fn coerce_facade_id_for_topology<'a>(
     facts: &ModelStudyFacts,
 ) -> (&'a str, Option<String>) {
     let id_lower = facade_id.to_ascii_lowercase();
+    // 该策略只决定静态潮流求解器；qsts_radial/qsts_newton 属于时序研究族，
+    // 不能跨族改成 static_power_flow_*。
+    if !id_lower.starts_with("static_power_flow_") {
+        return (facade_id, None);
+    }
     let is_newton = id_lower.contains("newton");
     let is_radial_facade = id_lower.contains("radial");
     if !is_newton && !is_radial_facade {
@@ -377,5 +382,44 @@ fn plan(
         missing_parameters,
         warnings,
         ready: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn radial_facts() -> ModelStudyFacts {
+        let mut facts = super::super::facts::empty_model_facts("snapshot");
+        facts.bus_count = 1;
+        facts.voltage_source_count = 1;
+        facts.is_connected = true;
+        facts
+    }
+
+    #[test]
+    fn static_power_flow_solver_tracks_topology() {
+        let non_radial = super::super::facts::empty_model_facts("snapshot");
+        assert_eq!(
+            coerce_facade_id_for_topology("static_power_flow_radial", &non_radial).0,
+            "static_power_flow_newton"
+        );
+        assert_eq!(
+            coerce_facade_id_for_topology("static_power_flow_newton", &radial_facts()).0,
+            "static_power_flow_radial"
+        );
+    }
+
+    #[test]
+    fn qsts_facades_are_never_coerced_across_study_families() {
+        let non_radial = super::super::facts::empty_model_facts("snapshot");
+        assert_eq!(
+            coerce_facade_id_for_topology("qsts_radial", &non_radial),
+            ("qsts_radial", None)
+        );
+        assert_eq!(
+            coerce_facade_id_for_topology("qsts_newton", &radial_facts()),
+            ("qsts_newton", None)
+        );
     }
 }

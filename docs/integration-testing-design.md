@@ -24,7 +24,7 @@
 - Playwright 只经真实 UI、Vite proxy 和 Axum 路由工作；ScenarioEngine 控制确定性外部行为，但不能替代 HTTP、持久化、
   浏览器交互或公共合同证据。
 
-当前确定性基线为 60 个 Vitest 文件/320 条用例、生产构建和 32 条 Playwright 旅程；Rust 全量套件的真实 eig-rs
+当前确定性基线为 60 个 Vitest 文件/320 条用例、生产构建和 34 条 Playwright 旅程；Rust 全量套件的真实 eig-rs
 验收断言若失败，必须单独报告实际无效案例，不能通过共享夹具自动跳过或改写资源合同。
 
 研究/workflow/run 维护性回归以公共 service/API 和真实 SQLite transaction 为证据：`managed_workflows.rs` 与
@@ -60,7 +60,9 @@ Task 10 另以 `backend/tests/script_repair.rs` 覆盖首次生成后立即执�
 `artifact_store.rs` 还验证没有数据库记录的崩溃遗留 CAS
 对象可由 GC 回收。这些是行为测试，不能由状态枚举注册测试替代。
 
-AOE-STRATEGY-001 由 `backend/tests/aoe_strategy.rs` 覆盖策略 ZIP 校验/确认/不可变资源/ZIP 下载与表格读取拒绝、
+AOE-STRATEGY-001 由 `backend/tests/aoe_strategy_release.rs` + `scripts/test-aoe-strategy-release` 在
+release 测试中使用真实 `TENSOREVAL_BIN` 运行只读与开关写控制两个 QSTS 案例，核对 loadbus 电压、扫描/命令
+计数和策略侧车；`backend/tests/aoe_strategy.rs` 覆盖策略 ZIP 校验/确认/不可变资源/ZIP 下载与表格读取拒绝、
 未绑定策略的原生调用和结果门控、绑定后的 33/34 参数差异、canonical artifact 冻结/解包/哈希复核、TIME 模式与
 `execution_trace` 与非空 fault 拒绝、清除策略自动移除侧车选择、多结果独立数据集；`tool_manifest.rs` 覆盖 4 个策略工具的 skill gate、Agent 文本发布、
 有界读取与绑定/解绑；`migrations.rs` 覆盖 `result_datasets` cosim producer 的 up/down、既有 run 行保留、旧
