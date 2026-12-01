@@ -1768,6 +1768,9 @@
     - runner: vitest
       file: frontend/src/components/studies/CosimStudyWorkbench.test.tsx
       name: shows confirmed study runs and previews result rows
+    - runner: playwright
+      file: integration-tests/e2e/cosim-workbench.spec.ts
+      name: HELICS workbench selects models, edits PCC, confirms, runs and previews results
     - runner: vitest
       file: frontend/src/components/studies/CosimStudyWorkbench.test.tsx
       name: restores the saved study after closing reopening and refreshing
