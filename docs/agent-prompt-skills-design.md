@@ -51,6 +51,9 @@ get_storage_usage       load_agent_skill         search_engine_docs
 read_engine_doc_section
 list_data_resources     read_data_resource       update_data_resource_alias
 promote_result_dataset
+list_cosim_templates    prepare_cosim_study      update_cosim_study
+confirm_cosim_study     run_cosim_study          get_cosim_run
+read_cosim_dataset
 ```
 
 每个用户请求共享一个分析调用计数器：首次执行和可修正重试合计最多四次，预检失败也消耗预算，第五次稳定返回
