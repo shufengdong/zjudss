@@ -48,6 +48,8 @@ fn tool_services(app: &TestApp, principal: CurrentUser) -> Arc<ToolServices> {
         history: app.state.history_service.clone(),
         artifact_service: app.state.artifact_service.clone(),
         data_resources: app.state.data_resource_service.clone(),
+        cosim_studies: app.state.cosim_study_service.clone(),
+        cosim_execution: app.state.cosim_execution_service.clone(),
     })
 }
 

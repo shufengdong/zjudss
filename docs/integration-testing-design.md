@@ -112,7 +112,7 @@ RUN-001 在 Rust 层验证创建、重放、列表和详情都返回绑定脚本
 `currentResultContext` 只提供有界稳定元数据、Agent 加载 `result-analysis`、实际调用 `run_result_analysis`，且数据库只冻结
 选中的一个 dataset ID；两个名称/列均可能匹配的结果则只要求选择，不产生分析记录。另一个场景证明较新的 running、failed
 和 succeeded-but-empty 运行不会遮蔽最近可用成功结果。上下文构造单元测试覆盖 64 KiB 总预算、32 列、256 字符与显式裁剪标志；
-Agent bundle/tool 合同测试锁定 `result-analysis@1.3.0`、24 个工具、三类互斥稳定来源、1 到 1000 字符审计 `intent`、
+Agent bundle/tool 合同测试锁定 `result-analysis@1.3.0`、31 个工具、三类互斥稳定来源、1 到 1000 字符审计 `intent`、
 四次 service 调用预算和 12 轮聊天上限；对象、空白和超长 intent 在分析写入前失败关闭。工具行为测试覆盖
 `read_result_dataset` 的 100 行/32 列/cursor 投影与 64 KiB 完整成功响应、active-only 模型读取、检查后版本切换的
 `active_model_changed`、共享祖先 DAG 的有界遍历、跨版本 `analysis_model_origin_mismatch`、数字后无空格嵌套函数的零写入预检、

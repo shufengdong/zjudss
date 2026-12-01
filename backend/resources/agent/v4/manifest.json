@@ -27,6 +27,13 @@
     "list_data_resources",
     "read_data_resource",
     "update_data_resource_alias",
-    "promote_result_dataset"
+    "promote_result_dataset",
+    "list_cosim_templates",
+    "prepare_cosim_study",
+    "update_cosim_study",
+    "confirm_cosim_study",
+    "run_cosim_study",
+    "get_cosim_run",
+    "read_cosim_dataset"
   ]
 }

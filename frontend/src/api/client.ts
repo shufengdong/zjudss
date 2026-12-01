@@ -179,3 +179,10 @@ export const getLatestCosimStudy=(sessionId:string)=>request<import('../types').
 export const updateCosimStudy=(id:number,expectedRevision:number,config:import('../types').CosimStudyConfig)=>request<import('../types').CosimStudyView>(`/api/cosim-studies/${id}`,{method:'PUT',body:JSON.stringify({expectedRevision,config})})
 export const confirmCosimStudy=(id:number,expectedRevision:number)=>request<import('../types').CosimStudyView>(`/api/cosim-studies/${id}/confirm`,{method:'POST',body:JSON.stringify({expectedRevision})})
 export const cancelCosimStudy=(id:number,expectedRevision:number)=>request<void>(`/api/cosim-studies/${id}?expectedRevision=${expectedRevision}`,{method:'DELETE'},async()=>undefined)
+
+export const startCosimRun=(studyId:number,clientRunId:string)=>request<import('../types').CosimRunView>(`/api/cosim-studies/${studyId}/runs`,{method:'POST',body:JSON.stringify({clientRunId})})
+export const listCosimRuns=(studyId:number)=>request<import('../types').CosimRunView[]>(`/api/cosim-studies/${studyId}/runs`)
+export const getCosimRun=(id:number)=>request<import('../types').CosimRunView>(`/api/cosim-runs/${id}`)
+export const cancelCosimRun=(id:number)=>request<void>(`/api/cosim-runs/${id}/cancel`,{method:'POST'},async()=>undefined)
+export const cosimRunRows=(id:number,name:string,offset=0,limit=100)=>request<import('../types').CosimDatasetPage>(`/api/cosim-runs/${id}/datasets/${encodeURIComponent(name)}/rows?offset=${offset}&limit=${limit}`)
+export const cosimRunDownloadUrl=(id:number,name:string)=>`/api/cosim-runs/${id}/datasets/${encodeURIComponent(name)}/download`

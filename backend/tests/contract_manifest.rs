@@ -11,8 +11,8 @@ fn production_router_and_manifest_share_one_declaration() {
         .collect::<HashSet<_>>();
 
     // 联合仿真配置包含按用户会话恢复入口。
-    assert_eq!(routes.len(), 89);
-    assert_eq!(unique.len(), 89);
+    assert_eq!(routes.len(), 95);
+    assert_eq!(unique.len(), 95);
     assert!(unique.contains(&("GET", "/health")));
     assert!(unique.contains(&("POST", "/api/auth/login")));
     assert!(unique.contains(&("POST", "/api/auth/logout")));
@@ -27,6 +27,12 @@ fn production_router_and_manifest_share_one_declaration() {
         ("POST", "/api/cosim-studies"),
         ("GET", "/api/cosim-studies"),
         ("GET", "/api/cosim-studies/templates"),
+        ("POST", "/api/cosim-studies/{id}/runs"),
+        ("GET", "/api/cosim-studies/{id}/runs"),
+        ("GET", "/api/cosim-runs/{id}"),
+        ("POST", "/api/cosim-runs/{id}/cancel"),
+        ("GET", "/api/cosim-runs/{id}/datasets/{name}/rows"),
+        ("GET", "/api/cosim-runs/{id}/datasets/{name}/download"),
         ("GET", "/api/cosim-studies/{id}"),
         ("PUT", "/api/cosim-studies/{id}"),
         ("DELETE", "/api/cosim-studies/{id}"),
@@ -143,7 +149,7 @@ fn contract_manifest_contains_all_public_enums() {
             "workflow-progress",
         ]
     );
-    assert_eq!(manifest.tool_names.len(), 24);
+    assert_eq!(manifest.tool_names.len(), 31);
     assert!(
         !manifest
             .tool_names

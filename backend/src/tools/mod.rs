@@ -4,6 +4,7 @@
 //! `ToolServices` 绑定当前用户/session，skill gate 记录本次请求已加载知识；所有引擎调用仍只经 `adapters::SimEngine`。
 
 pub mod compare_simulations;
+pub mod cosim;
 pub mod get_storage_usage;
 pub mod inspect_example;
 pub mod inspect_workspace;
@@ -77,6 +78,8 @@ pub struct ToolServices {
     pub history: HistoryService,
     pub artifact_service: ArtifactService,
     pub data_resources: DataResourceService,
+    pub cosim_studies: Option<crate::application::CosimStudyService>,
+    pub cosim_execution: Option<crate::application::CosimExecutionService>,
 }
 
 /// 只授权当前用户消息里明确、肯定的模型发布请求。
@@ -433,4 +436,11 @@ define_tool_catalog!(
     read_data_resource::ReadDataResourceTool,
     update_data_resource_alias::UpdateDataResourceAliasTool,
     promote_result_dataset::PromoteResultDatasetTool,
+    cosim::ListCosimTemplatesTool,
+    cosim::PrepareCosimStudyTool,
+    cosim::UpdateCosimStudyTool,
+    cosim::ConfirmCosimStudyTool,
+    cosim::RunCosimStudyTool,
+    cosim::GetCosimRunTool,
+    cosim::ReadCosimDatasetTool,
 );

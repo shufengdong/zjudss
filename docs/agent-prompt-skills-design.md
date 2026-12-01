@@ -37,7 +37,7 @@ Agent 不得声称图表支持合同中不存在的阈值线或点标记。
 
 ## Tool authority
 
-当前运行时允许工具共 24 个：
+当前运行时允许工具共 31 个（含 HELICS 模板/配置/运行/结果 7 个）：
 
 ```text
 inspect_workspace       read_model_dataframe     search_study_facades

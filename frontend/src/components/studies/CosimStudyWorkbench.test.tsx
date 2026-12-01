@@ -24,6 +24,11 @@ vi.mock('../../api/client', () => ({
   updateCosimStudy: vi.fn().mockImplementation((_id, revision, config) => Promise.resolve({ ...view, revision: revision + 1, config })),
   confirmCosimStudy: vi.fn().mockImplementation((_id, revision) => Promise.resolve({ ...view, status: 'confirmed', revision, config: view.config })),
   cancelCosimStudy: vi.fn().mockResolvedValue(undefined),
+  listCosimRuns: vi.fn().mockResolvedValue([]),
+  startCosimRun: vi.fn(),
+  cancelCosimRun: vi.fn().mockResolvedValue(undefined),
+  cosimRunRows: vi.fn().mockResolvedValue({ columns: ['tick','v_mag_v'], rows: [[0,1.0]], offset: 0, nextOffset: null }),
+  cosimRunDownloadUrl: (id: number, name: string) => `/api/cosim-runs/${id}/datasets/${name}/download`,
 }))
 
 import CosimStudyWorkbench from './CosimStudyWorkbench'
@@ -92,7 +97,24 @@ it('restores a frozen configuration as read only without claiming execution', as
   render(<CosimStudyWorkbench sessionId="1" onClose={vi.fn()} notify={vi.fn()} />)
   expect(await screen.findByLabelText('mg1配网母线')).toBeDisabled()
   expect(screen.getByRole('button',{name:'保存'})).toBeDisabled()
-  expect(screen.getByText('研究配置已冻结。当前功能仅保存配置，尚未启动联合仿真。')).toBeInTheDocument()
+  expect(screen.getByText('运行与结果')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '启动联合仿真' })).toBeInTheDocument()
   expect(screen.queryByText('branch_current')).not.toBeInTheDocument()
   expect(screen.queryByText('device_state')).not.toBeInTheDocument()
+})
+
+it('shows confirmed study runs and previews result rows', async () => {
+  const confirmed = { ...view, status: 'confirmed', confirmedAtMs: 2 }
+  const { getCosimStudy, listCosimRuns, cosimRunRows } = await import('../../api/client')
+  vi.mocked(getCosimStudy).mockResolvedValueOnce(confirmed)
+  vi.mocked(listCosimRuns).mockResolvedValue([{
+    id: 9, sessionId: 1, studyId: 1, studyRevision: 1, clientRunId: 'run-1', status: 'succeeded', stage: 'succeeded',
+    helicsSnapshotId: 'snap-1', configSha256: 'a'.repeat(64), createdAtMs: 1, startedAtMs: 1, finishedAtMs: 2, error: null,
+    datasets: [{ name: 'bus_voltage', fileName: 'bus_voltage.parquet', schema: [], schemaHash: 'b'.repeat(64), rowCount: 1, sizeBytes: 100, sha256: 'c'.repeat(64) }],
+  }])
+  render(<CosimStudyWorkbench sessionId="1" studyId={1} onClose={vi.fn()} notify={vi.fn()} />)
+  expect(await screen.findByText('bus_voltage')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '查看' }))
+  await waitFor(() => expect(cosimRunRows).toHaveBeenCalledWith(9, 'bus_voltage', 0, 20))
+  expect(await screen.findByText('v_mag_v')).toBeInTheDocument()
 })

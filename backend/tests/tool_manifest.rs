@@ -66,6 +66,8 @@ fn services_for_session(
         history: app.state.history_service.clone(),
         artifact_service: app.state.artifact_service.clone(),
         data_resources: app.state.data_resource_service.clone(),
+        cosim_studies: app.state.cosim_study_service.clone(),
+        cosim_execution: app.state.cosim_execution_service.clone(),
     })
 }
 
@@ -373,11 +375,11 @@ fn manifest_allowed_tools_equal_runtime_registry() {
 
     assert_eq!(
         runtime.len(),
-        24,
-        "runtime registry must contain 24 unique tools"
+        31,
+        "runtime registry must contain 31 unique tools"
     );
     runtime.dedup();
-    assert_eq!(runtime.len(), 24, "runtime tool names must be unique");
+    assert_eq!(runtime.len(), 31, "runtime tool names must be unique");
     assert!(!runtime.iter().any(|tool| tool == "create_dataset_view"));
     assert!(runtime.iter().any(|tool| tool == "publish_model_version"));
     assert!(runtime.iter().any(|tool| tool == "update_study_results"));

@@ -53,6 +53,8 @@ pub struct ChatService {
     artifact_service: crate::application::ArtifactService,
     study_configurations: crate::application::StudyConfigurationService,
     data_resources: crate::application::DataResourceService,
+    cosim_studies: Option<crate::application::CosimStudyService>,
+    cosim_execution: Option<crate::application::CosimExecutionService>,
     session_cancellations: crate::application::SessionCancellationRegistry,
 }
 
@@ -79,6 +81,8 @@ impl ChatService {
             artifact_service: state.artifact_service.clone(),
             study_configurations: state.study_configuration_service.clone(),
             data_resources: state.data_resource_service.clone(),
+            cosim_studies: state.cosim_study_service.clone(),
+            cosim_execution: state.cosim_execution_service.clone(),
             session_cancellations: state.session_cancellations.clone(),
         }
     }
@@ -126,6 +130,8 @@ impl ChatService {
             history: self.history.clone(),
             artifact_service: self.artifact_service.clone(),
             data_resources: self.data_resources.clone(),
+            cosim_studies: self.cosim_studies.clone(),
+            cosim_execution: self.cosim_execution.clone(),
         });
         let tools = tools::build_tools(services);
 

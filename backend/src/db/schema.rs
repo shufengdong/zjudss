@@ -536,6 +536,44 @@ diesel::table! {
 }
 
 
+
+diesel::table! {
+    cosim_runs (id) {
+        id -> Integer,
+        session_id -> Integer,
+        study_id -> Integer,
+        study_revision -> BigInt,
+        client_run_id -> Text,
+        status -> Text,
+        stage -> Text,
+        helics_snapshot_id -> Text,
+        config_sha256 -> Text,
+        work_dir -> Text,
+        result_dir -> Text,
+        report_dir -> Text,
+        manifest_json -> Nullable<Text>,
+        error_json -> Nullable<Text>,
+        created_at_ms -> BigInt,
+        started_at_ms -> Nullable<BigInt>,
+        finished_at_ms -> Nullable<BigInt>,
+    }
+}
+
+diesel::table! {
+    cosim_result_datasets (id) {
+        id -> Integer,
+        run_id -> Integer,
+        dataset -> Text,
+        file_name -> Text,
+        schema_json -> Text,
+        schema_hash -> Text,
+        row_count -> BigInt,
+        size_bytes -> BigInt,
+        sha256 -> Text,
+        created_at_ms -> BigInt,
+    }
+}
+
 diesel::table! {
     cosim_studies (id) {
         id -> Integer,
@@ -713,6 +751,9 @@ diesel::joinable!(dataset_views -> result_datasets (source_dataset_id));
 diesel::joinable!(run_comparisons -> sessions (session_id));
 diesel::joinable!(chat_search_documents -> sessions (session_id));
 diesel::joinable!(cosim_studies -> sessions (session_id));
+diesel::joinable!(cosim_runs -> sessions (session_id));
+diesel::joinable!(cosim_runs -> cosim_studies (study_id));
+diesel::joinable!(cosim_result_datasets -> cosim_runs (run_id));
 
 diesel::allow_tables_to_appear_in_same_query!(
     sessions,
@@ -759,4 +800,6 @@ diesel::allow_tables_to_appear_in_same_query!(
     retry_previews,
     cosim_studies,
     cosim_study_revisions,
+    cosim_runs,
+    cosim_result_datasets,
 );

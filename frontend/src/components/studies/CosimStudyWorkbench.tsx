@@ -1,7 +1,7 @@
 import {useEffect, useMemo, useState} from 'react'
-import type {CosimStudyConfig, CosimStudyView, CosimTemplate, DataResourceView, ModelVersion} from '../../types'
+import type {CosimDatasetPage, CosimRunView, CosimStudyConfig, CosimStudyView, CosimTemplate, DataResourceView, ModelVersion} from '../../types'
 import {COSIM_RESULTS} from '../../types'
-import {cancelCosimStudy,confirmCosimStudy,createCosimStudy,getCosimStudy,getLatestCosimStudy,listCosimTemplates,listDataResources,listVersions,updateCosimStudy} from '../../api/client'
+import {cancelCosimRun,cancelCosimStudy,confirmCosimStudy,cosimRunDownloadUrl,cosimRunRows,createCosimStudy,getCosimStudy,getLatestCosimStudy,listCosimRuns,listCosimTemplates,listDataResources,listVersions,startCosimRun,updateCosimStudy} from '../../api/client'
 
 const DATA_INPUTS = [
   {name:'scenario.distribution_load_multiplier',label:'配网负荷倍率'},
@@ -44,8 +44,7 @@ export default function CosimStudyWorkbench({sessionId,studyId,onClose,notify}:{
             {templates.map(value=><option key={value.caseId} value={value.caseId}>{value.caseId} · {value.networks.join('/')} · {value.tickCount??'?'} tick</option>)}
           </select>
           <button type="button" disabled={busy||!template} onClick={()=>void create()} className="rounded bg-brand-500 px-3 py-1.5 text-white disabled:opacity-40">创建研究配置</button>
-        </section>:config&&<fieldset disabled={busy||!mutable} className="space-y-4">
-          {study.status==='confirmed'&&<p>研究配置已冻结。当前功能仅保存配置，尚未启动联合仿真。</p>}
+        </section>:config&&<><fieldset disabled={busy||!mutable} className="space-y-4">
           <section>
             <h3 className="font-semibold">网络模型</h3>
             <div className="mt-2 space-y-2">
@@ -92,8 +91,42 @@ export default function CosimStudyWorkbench({sessionId,studyId,onClose,notify}:{
             <button type="button" disabled={busy||!mutable} onClick={()=>void confirm()} className="rounded bg-emerald-600 px-3 py-1.5 text-white disabled:opacity-40">确认冻结</button>
             <button type="button" disabled={busy||!mutable} onClick={()=>void cancel()} className="rounded border px-3 py-1.5 disabled:opacity-40">取消研究</button>
           </div>
-        </fieldset>}
+        </fieldset>
+        {study.status==='confirmed'&&<RunPanel study={study} notify={notify}/>}
+        </>}
       </div>
     </div>
   </div>
+}
+
+function RunPanel({study,notify}:{study:CosimStudyView;notify:(text:string)=>void}){
+  const[runs,setRuns]=useState<CosimRunView[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState<string|null>(null)
+  const[preview,setPreview]=useState<{runId:number;dataset:string;page:CosimDatasetPage}|null>(null)
+  const refresh=async()=>{try{setRuns(await listCosimRuns(study.id))}catch(cause){setError(cause instanceof Error?cause.message:'读取运行失败')}}
+  useEffect(()=>{let live=true;void listCosimRuns(study.id).then(value=>{if(live)setRuns(value)}).catch(()=>undefined)
+    const timer=window.setInterval(()=>{void listCosimRuns(study.id).then(value=>{if(live)setRuns(value)}).catch(()=>undefined)},1500)
+    return()=>{live=false;window.clearInterval(timer)}},[study.id])
+  const start=async()=>{setBusy(true);setError(null);try{const run=await startCosimRun(study.id,crypto.randomUUID?.()??`${Date.now()}-${Math.random()}`);setRuns(value=>[run,...value]);notify('联合仿真已提交')}catch(cause){setError(cause instanceof Error?cause.message:'启动失败')}finally{setBusy(false)}}
+  const cancel=async(id:number)=>{setBusy(true);try{await cancelCosimRun(id);await refresh();notify('已请求取消联合仿真')}catch(cause){setError(cause instanceof Error?cause.message:'取消失败')}finally{setBusy(false)}}
+  const show=async(runId:number,dataset:string)=>{try{setPreview({runId,dataset,page:await cosimRunRows(runId,dataset,0,20)})}catch(cause){setError(cause instanceof Error?cause.message:'读取结果失败')}}
+  return <section className="space-y-2 border-t pt-3">
+    <div className="flex items-center gap-2"><h3 className="font-semibold">运行与结果</h3><button type="button" disabled={busy} onClick={()=>void start()} className="rounded bg-brand-600 px-3 py-1.5 text-white disabled:opacity-40">启动联合仿真</button></div>
+    {error&&<div role="alert" className="rounded border border-red-200 bg-red-50 p-2 text-red-700">{error}</div>}
+    {runs.length===0?<p className="text-slate-500">尚未运行。</p>:<div className="space-y-2">{runs.map(run=><div key={run.id} className="rounded border p-2">
+      <div className="flex flex-wrap items-center gap-2"><b>运行 #{run.id}</b><span className="rounded bg-slate-100 px-2 py-0.5">{run.status} · {run.stage}</span>
+        {['queued','running'].includes(run.status)&&<button type="button" disabled={busy} onClick={()=>void cancel(run.id)} className="ml-auto rounded border px-2 py-0.5">取消</button>}
+      </div>
+      {run.error&&<p className="mt-1 text-red-700">{run.error.code}: {run.error.message}</p>}
+      {run.datasets.length>0&&<ul className="mt-2 divide-y rounded border">{run.datasets.map(dataset=><li key={dataset.name} className="flex flex-wrap items-center gap-2 p-1">
+        <span className="font-mono">{dataset.name}</span><span className="text-slate-500">{dataset.rowCount} 行 · {dataset.sizeBytes} B</span>
+        <button type="button" onClick={()=>void show(run.id,dataset.name)} className="ml-auto rounded border px-2 py-0.5">查看</button>
+        <a href={cosimRunDownloadUrl(run.id,dataset.name)} className="rounded border px-2 py-0.5" download>下载</a>
+      </li>)}</ul>}
+    </div>)}</div>}
+    {preview&&<div className="rounded border p-2">
+      <div className="flex items-center gap-2"><b>{preview.dataset}</b><button type="button" onClick={()=>setPreview(null)} className="ml-auto rounded border px-2 py-0.5">关闭预览</button></div>
+      <div className="mt-2 overflow-x-auto"><table className="min-w-full text-left"><thead><tr>{preview.page.columns.map(column=><th key={column} className="border-b p-1">{column}</th>)}</tr></thead>
+        <tbody>{preview.page.rows.map((row,index)=><tr key={index}>{row.map((value,column)=><td key={column} className="border-b p-1">{value===null?'-':String(value)}</td>)}</tr>)}</tbody></table></div>
+    </div>}
+  </section>
 }

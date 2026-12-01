@@ -436,3 +436,18 @@ Arrow 字段允许可空标记，但必填列实际出现空值仍被拒绝；�
 暂不接受没有物理输出能力的支路电流与设备状态。取消的 revision、可编辑状态检查和
 状态更新在同一即时事务内执行，不能覆盖并发保存或确认。确认只冻结配置，
 不创建 workflow/run、不启动引擎，也不代表结果已经发布。
+
+### 联合仿真运行与结果
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| `POST` | `/api/cosim-studies/{id}/runs` | 以 `clientRunId` 启动已确认配置；幂等重放返回同一运行 |
+| `GET` | `/api/cosim-studies/{id}/runs` | 列出该研究的运行 |
+| `GET` | `/api/cosim-runs/{id}` | 状态、stage、脱敏错误与 dataset 清单 |
+| `POST` | `/api/cosim-runs/{id}/cancel` | 终止联邦进程组；终态不可再次取消 |
+| `GET` | `/api/cosim-runs/{id}/datasets/{name}/rows` | 分页读取结果 Parquet（最多 500 行） |
+| `GET` | `/api/cosim-runs/{id}/datasets/{name}/download` | Snappy Parquet 下载 |
+
+运行只接受 `confirmed` 配置。执行器把每网络 model version Parquet 导出到
+`DATA_DIR/cosim-runs` 私有树，调用 `cosim compose` 生成案例，再通过
+`CosimEngine::run` 启动联邦；成功后才写入 dataset 行。失败或取消不发布部分结果。

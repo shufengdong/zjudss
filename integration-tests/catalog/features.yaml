@@ -1756,6 +1756,12 @@
     - runner: vitest
       file: frontend/src/components/studies/CosimStudyWorkbench.test.tsx
       name: edits a PCC and confirms after saving
+    - runner: release
+      file: backend/tests/helics_workflow.rs
+      name: confirmed_models_compose_run_and_publish_results
+    - runner: vitest
+      file: frontend/src/components/studies/CosimStudyWorkbench.test.tsx
+      name: shows confirmed study runs and previews result rows
     - runner: vitest
       file: frontend/src/components/studies/CosimStudyWorkbench.test.tsx
       name: restores the saved study after closing reopening and refreshing
@@ -1772,6 +1778,19 @@
     - "route:PUT /api/cosim-studies/{id}"
     - "route:DELETE /api/cosim-studies/{id}"
     - "route:POST /api/cosim-studies/{id}/confirm"
+    - "route:POST /api/cosim-studies/{id}/runs"
+    - "route:GET /api/cosim-studies/{id}/runs"
+    - "route:GET /api/cosim-runs/{id}"
+    - "route:POST /api/cosim-runs/{id}/cancel"
+    - "route:GET /api/cosim-runs/{id}/datasets/{name}/rows"
+    - "route:GET /api/cosim-runs/{id}/datasets/{name}/download"
+    - "tool:list_cosim_templates"
+    - "tool:prepare_cosim_study"
+    - "tool:update_cosim_study"
+    - "tool:confirm_cosim_study"
+    - "tool:run_cosim_study"
+    - "tool:get_cosim_run"
+    - "tool:read_cosim_dataset"
     - "error:cosim_study_invalid"
     - "error:cosim_revision_stale"
     - "error:cosim_study_state"

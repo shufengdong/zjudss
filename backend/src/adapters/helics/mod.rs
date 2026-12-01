@@ -14,6 +14,7 @@ pub use contract::{
     ensure_binary, functional_probe,
 };
 pub use process::{
-    CosimEngine, CosimNamedInput, CosimProjectSpec, CosimProjected, CosimRunOutput, CosimRunSpec,
-    CosimValidateSpec, HelicsEngineConfig, HelicsProcessEngine,
+    CosimComposeSpec, CosimComposed, CosimEngine, CosimNamedInput, CosimNetworkDir, CosimProjectSpec,
+    CosimProjected, CosimRunOutput, CosimRunSpec, CosimValidateSpec, HelicsEngineConfig,
+    HelicsProcessEngine,
 };

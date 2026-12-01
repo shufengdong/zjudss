@@ -9,6 +9,7 @@ pub mod case_import;
 pub mod charting;
 pub mod chat;
 pub mod comparisons;
+pub mod cosim_execution;
 pub mod cosim_studies;
 pub(crate) mod current_result_context;
 mod data_mapping;
@@ -59,7 +60,8 @@ use crate::agent::{
 use crate::auth::AuthService;
 use crate::db::DbPool;
 use crate::db::repositories::{
-    AnalysisRepo, ArtifactRepo, ChartViewRepo, ComparisonRepo, CosimStudyRepo, DataResourceRepo,
+    AnalysisRepo, ArtifactRepo, ChartViewRepo, ComparisonRepo, CosimRunRepo, CosimStudyRepo,
+    DataResourceRepo,
     HistoryRepo, ManagedWorkflowRepo, MessageRepo, ResultRepo, RunRepo, ScriptRepo, SessionRepo,
     StorageScopeRepo, StudyConfigurationRepo, UploadConfirmationRepo, UploadRepo, VersionRepo,
 };
@@ -78,6 +80,10 @@ pub use artifacts::{
 pub use case_import::{CaseImportError, CaseImportService};
 pub use charting::ChartService;
 pub use chat::ChatService;
+pub use cosim_execution::{
+    CosimDatasetPage, CosimDatasetView, CosimExecutionService, CosimRunError, CosimRunView,
+    StartCosimRunRequest,
+};
 pub use cosim_studies::{
     ConfirmCosimStudyRequest, CosimDataBinding, CosimFederate, CosimPcc, CosimPccTemplateView,
     CosimStructBinding, CosimStudyConfig, CosimStudyError, CosimStudyService, CosimStudyView,
@@ -161,6 +167,7 @@ pub struct AppState {
     pub study_planning_service: StudyPlanningService,
     pub study_configuration_service: StudyConfigurationService,
     pub cosim_study_service: Option<CosimStudyService>,
+    pub cosim_execution_service: Option<CosimExecutionService>,
     pub managed_workflow_service: ManagedWorkflowService,
     pub engine_snapshot: Arc<EngineResourceSnapshot>,
     pub agent_knowledge: Arc<AgentKnowledge>,
@@ -419,6 +426,19 @@ impl AppState {
                 artifact_service.clone(),
             )
         });
+        let cosim_execution_service = match (cosim_engine.as_ref(), helics_resources.as_ref()) {
+            (Some(engine), Some(snapshot)) => Some(CosimExecutionService::new(
+                CosimRunRepo::new(pool.clone()),
+                CosimStudyRepo::new(pool.clone()),
+                VersionRepo::new(pool.clone()),
+                DataResourceRepo::new(pool.clone()),
+                artifact_service.clone(),
+                engine.clone(),
+                snapshot.clone(),
+                data_dir.clone(),
+            )),
+            _ => None,
+        };
         let managed_workflow_service =
             ManagedWorkflowService::new(managed_workflows::ManagedWorkflowDependencies {
                 repo: ManagedWorkflowRepo::new(pool.clone()),
@@ -462,6 +482,7 @@ impl AppState {
             study_planning_service,
             study_configuration_service,
             cosim_study_service,
+            cosim_execution_service,
             managed_workflow_service,
             engine_snapshot,
             agent_knowledge,

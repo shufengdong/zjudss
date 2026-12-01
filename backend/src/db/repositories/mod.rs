@@ -9,6 +9,7 @@ mod artifact_refs;
 mod case_switch;
 mod chart_view;
 mod comparison;
+mod cosim_run;
 mod cosim_study;
 mod data_resource;
 mod engine_resource_snapshot;
@@ -39,6 +40,7 @@ pub use chart_view::{
     PublishedChartView,
 };
 pub use comparison::ComparisonRepo;
+pub use cosim_run::{CosimRunAggregate, CosimRunRepo, NewCosimDataset, NewCosimRun};
 pub use cosim_study::{CosimStudyAggregate, CosimStudyRepo, CosimStudyRevisionUpdate, NewCosimStudy};
 pub use data_resource::{
     DataResourceRepo, DeletedResource, DeletionImpactRow, DeletionPreviewInput,

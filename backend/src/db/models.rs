@@ -880,3 +880,40 @@ pub struct CosimStudyRevisionRecord {
     pub config_sha256: String,
     pub created_at_ms: i64,
 }
+
+#[derive(Queryable, Debug, Clone)]
+#[diesel(table_name = cosim_runs)]
+pub struct CosimRunRecord {
+    pub id: i32,
+    pub session_id: i32,
+    pub study_id: i32,
+    pub study_revision: i64,
+    pub client_run_id: String,
+    pub status: String,
+    pub stage: String,
+    pub helics_snapshot_id: String,
+    pub config_sha256: String,
+    pub work_dir: String,
+    pub result_dir: String,
+    pub report_dir: String,
+    pub manifest_json: Option<String>,
+    pub error_json: Option<String>,
+    pub created_at_ms: i64,
+    pub started_at_ms: Option<i64>,
+    pub finished_at_ms: Option<i64>,
+}
+
+#[derive(Queryable, Debug, Clone)]
+#[diesel(table_name = cosim_result_datasets)]
+pub struct CosimResultDatasetRecord {
+    pub id: i32,
+    pub run_id: i32,
+    pub dataset: String,
+    pub file_name: String,
+    pub schema_json: String,
+    pub schema_hash: String,
+    pub row_count: i64,
+    pub size_bytes: i64,
+    pub sha256: String,
+    pub created_at_ms: i64,
+}

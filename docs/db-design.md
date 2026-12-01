@@ -229,3 +229,11 @@ revision，不覆盖历史。所有查询显式接收 `UserId`；跨用户/不�
 写锁后检查。数据内容身份来自 `normalized_artifact_id` 对应 artifact 的 SHA-256，
 不能拿 `schema_hash` 代替内容 hash；模型母线成员与 Data 约束以拥有权限的物理
 Parquet 为准，不信任仅有非空 ID 或自述 schema 的配置。
+
+## HELICS 运行与结果
+
+`cosim_runs` 以 `(session_id, client_run_id)` 幂等保存研究 revision、HELICS
+snapshot、配置 hash、私有工作/结果/报告目录、状态与脱敏错误；
+`cosim_result_datasets` 保存成功运行的 dataset 名称、文件、schema/hash、行数、
+字节和 SHA-256。运行结果位于 `DATA_DIR/cosim-runs/<run>/result`，成功后才与
+dataset 行同事务发布；失败/取消保留 report 诊断但不写 dataset。

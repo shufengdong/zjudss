@@ -134,6 +134,32 @@ pub struct CosimValidateSpec {
     pub named_inputs: Vec<CosimNamedInput>,
 }
 
+/// 一个网络模型表目录；路径相对私有输入树。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CosimNetworkDir {
+    pub id: String,
+    pub relative_path: PathBuf,
+}
+
+/// 用各网络 owned 表组合新 QSTS 案例的规格。
+#[derive(Debug, Clone)]
+pub struct CosimComposeSpec {
+    pub input_tree: PathBuf,
+    pub template_case_relative: PathBuf,
+    pub case_out_relative: PathBuf,
+    pub report_relative: PathBuf,
+    pub networks: Vec<CosimNetworkDir>,
+    pub distribution_multiplier: Option<PathBuf>,
+    pub microgrid_multiplier: Option<PathBuf>,
+}
+
+/// 组合后的案例身份。
+#[derive(Debug, Clone)]
+pub struct CosimComposed {
+    pub case_relative: PathBuf,
+    pub manifest: serde_json::Value,
+}
+
 /// 联合仿真运行规格。
 #[derive(Debug, Clone)]
 pub struct CosimRunSpec {
@@ -162,6 +188,41 @@ impl CosimValidateSpec {
         }
         ensure_unique_inputs(&self.named_inputs)?;
         Ok(self.input_tree.join(&self.case_relative))
+    }
+}
+
+impl CosimComposeSpec {
+    fn validate(&self) -> Result<PathBuf, AdapterError> {
+        validate_tree(&self.input_tree, &self.template_case_relative)?;
+        let output = safe_relative(&self.input_tree, &self.case_out_relative, "case-out", false)?;
+        let report = safe_relative(&self.input_tree, &self.report_relative, "report-dir", false)?;
+        if output.starts_with(&report) || report.starts_with(&output) {
+            return Err(AdapterError::new(
+                "helics_output_dir_invalid",
+                ErrorCategory::Io,
+                "case-out 与 report-dir 必须分离",
+            ));
+        }
+        if !self.networks.is_empty() {
+            let mut ids = BTreeSet::new();
+            for network in &self.networks {
+                if !ids.insert(network.id.as_str()) {
+                    return Err(AdapterError::new(
+                        "helics_input_duplicate",
+                        ErrorCategory::Model,
+                        format!("网络重复：{}", network.id),
+                    ));
+                }
+                safe_relative(&self.input_tree, &network.relative_path, "network", true)?;
+            }
+        }
+        for path in [&self.distribution_multiplier, &self.microgrid_multiplier]
+            .into_iter()
+            .flatten()
+        {
+            crate::adapters::validate_tree_file(&self.input_tree, path)?;
+        }
+        Ok(self.input_tree.join(&self.template_case_relative))
     }
 }
 
@@ -203,6 +264,7 @@ pub trait CosimEngine: Send + Sync {
     fn binary_sha256(&self) -> &str;
     async fn project(&self, spec: CosimProjectSpec) -> Result<CosimProjected, AdapterError>;
     async fn validate(&self, spec: CosimValidateSpec) -> Result<InspectOutcome, AdapterError>;
+    async fn compose(&self, spec: CosimComposeSpec) -> Result<CosimComposed, AdapterError>;
     async fn run(&self, spec: CosimRunSpec) -> Result<CosimRunOutput, AdapterError>;
 }
 
@@ -287,6 +349,64 @@ impl CosimEngine for HelicsProcessEngine {
         })
     }
 
+    async fn compose(&self, spec: CosimComposeSpec) -> Result<CosimComposed, AdapterError> {
+        let template = spec.validate()?;
+        ensure_binary(&self.config.bin)?;
+        let case_out = spec.input_tree.join(&spec.case_out_relative);
+        let report_dir = spec.input_tree.join(&spec.report_relative);
+        if case_out.exists() {
+            return Err(AdapterError::new(
+                "helics_output_dir_invalid",
+                ErrorCategory::Io,
+                "case-out 必须不存在或为空",
+            ));
+        }
+        reset_dir(&report_dir)?;
+        let mut command = Command::new(&self.config.bin);
+        command
+            .args(["cosim", "compose", "--template-case"])
+            .arg(&template)
+            .arg("--case-out")
+            .arg(&case_out)
+            .arg("--report-dir")
+            .arg(&report_dir);
+        for network in &spec.networks {
+            command
+                .arg("--network")
+                .arg(format!(
+                    "{}={}",
+                    network.id,
+                    spec.input_tree.join(&network.relative_path).display()
+                ));
+        }
+        if let Some(path) = &spec.distribution_multiplier {
+            command
+                .arg("--distribution-multiplier")
+                .arg(spec.input_tree.join(path));
+        }
+        if let Some(path) = &spec.microgrid_multiplier {
+            command
+                .arg("--microgrid-multiplier")
+                .arg(spec.input_tree.join(path));
+        }
+        let outcome = run_command(&mut command, self.config.process_output_max_bytes, None).await?;
+        if !outcome.status.success() {
+            return Err(exit_error(&outcome));
+        }
+        let mut validate = Command::new(&self.config.bin);
+        validate.args(["cosim", "validate", "--case"]).arg(&case_out);
+        let validated = run_command(&mut validate, self.config.process_output_max_bytes, None).await?;
+        if !validated.status.success() {
+            return Err(exit_error(&validated));
+        }
+        let manifest_path = report_dir.join("compose-manifest.json");
+        let manifest = read_manifest(&manifest_path)?;
+        Ok(CosimComposed {
+            case_relative: spec.case_out_relative,
+            manifest,
+        })
+    }
+
     async fn run(&self, spec: CosimRunSpec) -> Result<CosimRunOutput, AdapterError> {
         let case = spec.validate()?;
         ensure_binary(&self.config.bin)?;
@@ -345,6 +465,72 @@ impl CosimEngine for HelicsProcessEngine {
             result_manifest: manifest,
         })
     }
+}
+
+fn safe_relative(root: &Path, relative: &Path, label: &str, must_exist: bool) -> Result<PathBuf, AdapterError> {
+    if !root.is_absolute()
+        || relative.is_absolute()
+        || relative
+            .components()
+            .any(|part| !matches!(part, std::path::Component::Normal(_)))
+    {
+        return Err(AdapterError::new(
+            "helics_input_path_invalid",
+            ErrorCategory::Model,
+            format!("{label} 必须是私有输入树内的规范相对路径"),
+        ));
+    }
+    let canonical_root = root.canonicalize().map_err(|error| {
+        AdapterError::new(
+            "helics_input_tree_invalid",
+            ErrorCategory::Io,
+            error.to_string(),
+        )
+    })?;
+    let target = root.join(relative);
+    if !must_exist {
+        let parent = target.parent().unwrap_or(root);
+        let canonical_parent = parent.canonicalize().map_err(|error| {
+            AdapterError::new(
+                "helics_input_path_invalid",
+                ErrorCategory::Io,
+                format!("{} 不可用：{error}", parent.display()),
+            )
+        })?;
+        if !canonical_parent.starts_with(&canonical_root) {
+            return Err(AdapterError::new(
+                "helics_input_path_escape",
+                ErrorCategory::Model,
+                format!("{label} 逃逸私有输入树"),
+            ));
+        }
+        return Ok(target);
+    }
+    let metadata = std::fs::symlink_metadata(&target).map_err(|error| {
+        AdapterError::new(
+            "helics_input_missing",
+            ErrorCategory::Io,
+            format!("{} 不可用：{error}", target.display()),
+        )
+    })?;
+    if metadata.file_type().is_symlink() {
+        return Err(AdapterError::new(
+            "helics_input_symlink_rejected",
+            ErrorCategory::Model,
+            format!("{label} 禁止符号链接"),
+        ));
+    }
+    let canonical = target.canonicalize().map_err(|error| {
+        AdapterError::new("helics_input_path_invalid", ErrorCategory::Io, error.to_string())
+    })?;
+    if !canonical.starts_with(&canonical_root) {
+        return Err(AdapterError::new(
+            "helics_input_path_escape",
+            ErrorCategory::Model,
+            format!("{label} 逃逸私有输入树"),
+        ));
+    }
+    Ok(canonical)
 }
 
 fn validate_tree(input_tree: &Path, case_relative: &Path) -> Result<(), AdapterError> {

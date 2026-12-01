@@ -10,6 +10,7 @@ mod attachment;
 mod auth;
 mod chart_views;
 mod comparisons;
+mod cosim_runs;
 mod cosim_studies;
 mod data_resources;
 mod datasets;
@@ -197,6 +198,31 @@ fn build_router_and_manifest() -> (Router<AppState>, Router<AppState>, Vec<Route
         "/api/cosim-studies/{id}/confirm",
         post(cosim_studies::confirm),
         ["POST"]
+    );
+    add_route!(
+        "/api/cosim-studies/{id}/runs",
+        get(cosim_runs::list).post(cosim_runs::start),
+        ["GET", "POST"]
+    );
+    add_route!(
+        "/api/cosim-runs/{id}",
+        get(cosim_runs::get),
+        ["GET"]
+    );
+    add_route!(
+        "/api/cosim-runs/{id}/cancel",
+        post(cosim_runs::cancel),
+        ["POST"]
+    );
+    add_route!(
+        "/api/cosim-runs/{id}/datasets/{name}/rows",
+        get(cosim_runs::rows),
+        ["GET"]
+    );
+    add_route!(
+        "/api/cosim-runs/{id}/datasets/{name}/download",
+        get(cosim_runs::download),
+        ["GET"]
     );
     add_route!(
         "/api/study-configurations/{id}",

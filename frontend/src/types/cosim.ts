@@ -79,3 +79,37 @@ export const COSIM_RESULTS = [
   'event',
   'summary',
 ] as const
+
+export interface CosimDataset {
+  name: string
+  fileName: string
+  schema: Array<{name: string; dtype: string; nullable: boolean; unit?: string | null}>
+  schemaHash: string
+  rowCount: number
+  sizeBytes: number
+  sha256: string
+}
+
+export interface CosimRunView {
+  id: number
+  sessionId: number
+  studyId: number
+  studyRevision: number
+  clientRunId: string
+  status: string
+  stage: string
+  helicsSnapshotId: string
+  configSha256: string
+  createdAtMs: number
+  startedAtMs: number | null
+  finishedAtMs: number | null
+  error?: {code?: string; message?: string} | null
+  datasets: CosimDataset[]
+}
+
+export interface CosimDatasetPage {
+  columns: string[]
+  rows: unknown[][]
+  offset: number
+  nextOffset: number | null
+}
