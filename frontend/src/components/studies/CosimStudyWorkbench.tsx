@@ -1,0 +1,95 @@
+import {useEffect, useMemo, useState} from 'react'
+import type {CosimStudyConfig, CosimStudyView, CosimTemplate, DataResourceView, ModelVersion} from '../../types'
+import {COSIM_RESULTS} from '../../types'
+import {cancelCosimStudy,confirmCosimStudy,createCosimStudy,getCosimStudy,listCosimTemplates,listDataResources,listVersions,updateCosimStudy} from '../../api/client'
+
+const DATA_INPUTS = [
+  {name:'scenario.distribution_load_multiplier',label:'配网负荷倍率'},
+  {name:'scenario.microgrid_load_multiplier',label:'微电网负荷倍率'},
+  {name:'scenario.events',label:'离散事件'},
+]
+
+export default function CosimStudyWorkbench({sessionId,studyId,onClose,notify}:{sessionId:string;studyId?:number;onClose:()=>void;notify:(text:string)=>void}){
+  const[templates,setTemplates]=useState<CosimTemplate[]>([]),[versions,setVersions]=useState<ModelVersion[]>([]),[resources,setResources]=useState<DataResourceView[]>([])
+  const[template,setTemplate]=useState(''),[study,setStudy]=useState<CosimStudyView|null>(null),[config,setConfig]=useState<CosimStudyConfig|null>(null)
+  const[busy,setBusy]=useState(false),[error,setError]=useState<string|null>(null)
+  useEffect(()=>{let live=true;void Promise.all([listCosimTemplates(),listVersions(sessionId),listDataResources(sessionId,{limit:100})]).then(([tpl,ver,page])=>{if(!live)return
+    setTemplates(tpl);setVersions(ver);setResources(page.resources);setTemplate(current=>current||tpl[0]?.caseId||'')
+  }).catch(cause=>{if(live)setError(cause instanceof Error?cause.message:'加载 HELICS 模板失败')});return()=>{live=false}},[sessionId])
+  useEffect(()=>{if(studyId===undefined)return;let live=true;setBusy(true);void getCosimStudy(studyId).then(value=>{if(live){setStudy(value);setConfig(value.config);setTemplate(value.templateCaseId)}}).catch(cause=>{if(live)setError(cause instanceof Error?cause.message:'读取研究配置失败')}).finally(()=>{if(live)setBusy(false)});return()=>{live=false}},[studyId])
+  const activeVersions=useMemo(()=>versions,[versions])
+  const create=async()=>{if(!template)return;setBusy(true);setError(null);try{const value=await createCosimStudy(sessionId,template,{text:`使用模板 ${template} 创建联合仿真`});setStudy(value);setConfig(value.config);notify('联合仿真研究已创建')}catch(cause){setError(cause instanceof Error?cause.message:'创建失败')}finally{setBusy(false)}}
+  const persist=async():Promise<CosimStudyView|null>=>{if(!study||!config)return null;setBusy(true);setError(null);try{const value=await updateCosimStudy(study.id,study.revision,config);setStudy(value);setConfig(value.config);notify('研究配置已保存');return value}catch(cause){setError(cause instanceof Error?cause.message:'保存失败');return null}finally{setBusy(false)}}
+  const confirm=async()=>{const saved=await persist();if(!saved)return;setBusy(true);try{const value=await confirmCosimStudy(saved.id,saved.revision);setStudy(value);setConfig(value.config);notify('研究配置已冻结')}catch(cause){setError(cause instanceof Error?cause.message:'确认失败')}finally{setBusy(false)}}
+  const cancel=async()=>{if(!study)return;setBusy(true);try{await cancelCosimStudy(study.id,study.revision);onClose();notify('研究配置已取消')}catch(cause){setError(cause instanceof Error?cause.message:'取消失败')}finally{setBusy(false)}}
+  const updateFederate=(index:number,versionId:string)=>{if(!config)return;const version=activeVersions.find(value=>value.id===versionId);setConfig({...config,federates:config.federates.map((federate,position)=>position===index?{...federate,modelVersionId:version?Number(version.id):null,modelContentHash:version?.contentHash??null}:federate)})}
+  const updateBinding=(name:string,resourceId:string)=>{if(!config)return;const resource=resources.find(value=>value.id===resourceId);const rest=config.dataBindings.filter(binding=>binding.inputName!==name);setConfig({...config,dataBindings:resource?[...rest,{inputName:name,resourceId:resource.id,contentHash:resource.contentHash}]:rest})}
+  const updatePcc=(index:number,patch:Partial<CosimStudyConfig['pccs'][number]>)=>{if(!config)return;setConfig({...config,pccs:config.pccs.map((pcc,position)=>position===index?{...pcc,...patch}:pcc)})}
+  const toggleResult=(name:string,checked:boolean)=>{if(!config)return;setConfig({...config,resultSelection:checked?Array.from(new Set([...config.resultSelection,name])):config.resultSelection.filter(value=>value!==name)})}
+  return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-0 sm:p-6" role="dialog" aria-label="联合仿真研究">
+    <div className="flex h-full w-full max-w-5xl flex-col overflow-hidden bg-white shadow-2xl sm:h-auto sm:max-h-full sm:rounded-xl">
+      <header className="flex items-center gap-2 border-b px-4 py-3">
+        <h2 className="text-sm font-semibold">HELICS 联合仿真研究</h2>
+        {study&&<span className="rounded bg-slate-100 px-2 py-0.5 text-xs">{study.status} · r{study.revision}</span>}
+        <button type="button" onClick={onClose} aria-label="关闭联合仿真" className="ml-auto rounded border px-2 py-1 text-xs">关闭</button>
+      </header>
+      <div className="flex-1 space-y-4 overflow-y-auto p-4 text-xs">
+        {error&&<div role="alert" className="rounded border border-red-200 bg-red-50 p-2 text-red-700">{error}</div>}
+        {!study?<section className="space-y-3">
+          <label className="block font-semibold" htmlFor="cosim-template">选择已发布 QSTS 模板</label>
+          <select id="cosim-template" value={template} onChange={event=>setTemplate(event.target.value)} className="w-full rounded border px-2 py-1.5">
+            {templates.map(value=><option key={value.caseId} value={value.caseId}>{value.caseId} · {value.networks.join('/')} · {value.tickCount??'?'} tick</option>)}
+          </select>
+          <button type="button" disabled={busy||!template} onClick={()=>void create()} className="rounded bg-brand-500 px-3 py-1.5 text-white disabled:opacity-40">创建研究配置</button>
+        </section>:config&&<>
+          <section>
+            <h3 className="font-semibold">网络模型</h3>
+            <div className="mt-2 space-y-2">
+              {config.federates.map((federate,index)=><label key={federate.federateId} className="grid gap-2 sm:grid-cols-[8rem_minmax(0,1fr)] sm:items-center">
+                <span>{federate.federateId} · {federate.role}</span>
+                <select aria-label={`${federate.federateId}模型版本`} value={federate.modelVersionId??''} onChange={event=>updateFederate(index,event.target.value)} className="rounded border px-2 py-1.5">
+                  <option value="">请选择模型版本</option>
+                  {activeVersions.map(version=><option key={version.id} value={version.id}>{version.description||`版本 ${version.id}`} · {version.contentHash.slice(0,8)}</option>)}
+                </select>
+              </label>)}
+            </div>
+          </section>
+          <section>
+            <h3 className="font-semibold">Data 输入</h3>
+            {DATA_INPUTS.map(input=><label key={input.name} className="mt-2 grid gap-2 sm:grid-cols-[12rem_minmax(0,1fr)] sm:items-center">
+              <span>{input.label}</span>
+              <select aria-label={input.label} value={config.dataBindings.find(binding=>binding.inputName===input.name)?.resourceId??''} onChange={event=>updateBinding(input.name,event.target.value)} className="rounded border px-2 py-1.5">
+                <option value="">使用模板默认值</option>
+                {resources.map(resource=><option key={resource.id} value={resource.id}>{resource.displayName} · {resource.alias}</option>)}
+              </select>
+            </label>)}
+          </section>
+          <section>
+            <h3 className="font-semibold">PCC 连接</h3>
+            <div className="mt-2 overflow-x-auto">
+              <table className="min-w-full border-collapse text-left"><thead><tr><th className="border-b p-1">PCC</th><th className="border-b p-1">配网母线</th><th className="border-b p-1">微电网母线</th><th className="border-b p-1">Zb R</th><th className="border-b p-1">Zb X</th></tr></thead><tbody>
+                {config.pccs.map((pcc,index)=><tr key={pcc.pccId}>
+                  <td className="border-b p-1">{pcc.pccId}</td>
+                  <td className="border-b p-1"><input aria-label={`${pcc.pccId}配网母线`} value={pcc.distributionBus} onChange={event=>updatePcc(index,{distributionBus:event.target.value})} className="w-28 rounded border px-1 py-0.5"/></td>
+                  <td className="border-b p-1"><input aria-label={`${pcc.pccId}微电网母线`} value={pcc.microgridBus} onChange={event=>updatePcc(index,{microgridBus:event.target.value})} className="w-28 rounded border px-1 py-0.5"/></td>
+                  <td className="border-b p-1"><input aria-label={`${pcc.pccId}ZbR`} type="number" step="0.001" value={pcc.zbR} onChange={event=>updatePcc(index,{zbR:Number(event.target.value)})} className="w-24 rounded border px-1 py-0.5"/></td>
+                  <td className="border-b p-1"><input aria-label={`${pcc.pccId}ZbX`} type="number" step="0.001" value={pcc.zbX} onChange={event=>updatePcc(index,{zbX:Number(event.target.value)})} className="w-24 rounded border px-1 py-0.5"/></td>
+                </tr>)}
+              </tbody></table>
+            </div>
+          </section>
+          <section>
+            <h3 className="font-semibold">结果选择</h3>
+            <div className="mt-2 grid grid-cols-2 gap-1 sm:grid-cols-3">{COSIM_RESULTS.map(name=><label key={name} className="flex items-center gap-2"><input type="checkbox" checked={config.resultSelection.includes(name)} onChange={event=>toggleResult(name,event.target.checked)}/>{name}</label>)}</div>
+          </section>
+          {study.validationErrors?.length?<div role="alert" className="rounded border border-amber-200 bg-amber-50 p-2 text-amber-800">{study.validationErrors.join('；')}</div>:null}
+          <div className="flex flex-wrap gap-2 border-t pt-3">
+            <button type="button" disabled={busy} onClick={()=>void persist()} className="rounded bg-brand-500 px-3 py-1.5 text-white disabled:opacity-40">保存</button>
+            <button type="button" disabled={busy||study.status==='confirmed'} onClick={()=>void confirm()} className="rounded bg-emerald-600 px-3 py-1.5 text-white disabled:opacity-40">确认冻结</button>
+            <button type="button" disabled={busy||study.status==='confirmed'} onClick={()=>void cancel()} className="rounded border px-3 py-1.5 disabled:opacity-40">取消研究</button>
+          </div>
+        </>}
+      </div>
+    </div>
+  </div>
+}

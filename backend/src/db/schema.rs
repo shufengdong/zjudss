@@ -535,6 +535,33 @@ diesel::table! {
     }
 }
 
+
+diesel::table! {
+    cosim_studies (id) {
+        id -> Integer,
+        session_id -> Integer,
+        template_case_id -> Text,
+        helics_snapshot_id -> Text,
+        status -> Text,
+        revision -> BigInt,
+        intent_json -> Text,
+        config_json -> Text,
+        created_at_ms -> BigInt,
+        updated_at_ms -> BigInt,
+        confirmed_at_ms -> Nullable<BigInt>,
+    }
+}
+
+diesel::table! {
+    cosim_study_revisions (study_id, revision) {
+        study_id -> Integer,
+        revision -> BigInt,
+        config_json -> Text,
+        config_sha256 -> Text,
+        created_at_ms -> BigInt,
+    }
+}
+
 diesel::table! {
     study_configurations (id) {
         id -> Integer,
@@ -685,6 +712,7 @@ diesel::joinable!(dataset_views -> artifacts (artifact_id));
 diesel::joinable!(dataset_views -> result_datasets (source_dataset_id));
 diesel::joinable!(run_comparisons -> sessions (session_id));
 diesel::joinable!(chat_search_documents -> sessions (session_id));
+diesel::joinable!(cosim_studies -> sessions (session_id));
 
 diesel::allow_tables_to_appear_in_same_query!(
     sessions,
@@ -729,4 +757,6 @@ diesel::allow_tables_to_appear_in_same_query!(
     workflow_input_snapshots,
     workflow_attempts,
     retry_previews,
+    cosim_studies,
+    cosim_study_revisions,
 );

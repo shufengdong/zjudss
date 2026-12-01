@@ -22,7 +22,7 @@ pub use facades::{
     DisabledFacadeDiagnostic, FacadeContract, FacadeInputContract, FacadeInputKind, FacadeRegistry,
     FacadeResultContract, FacadeSearchResult, ResultCondition, ResultSelectionRule,
 };
-pub use helics::{HelicsCase, HelicsDocHit, HelicsDocSection, HelicsResourceSnapshot};
+pub use helics::{HelicsCase, HelicsDocHit, HelicsDocSection, HelicsPccDefault, HelicsResourceSnapshot};
 pub use knowledge::{DocSearchHit, DocSection, EngineKnowledge};
 pub use projections::{
     CaseProjectionProfile, CaseProjectionRegistry, ProjectorOutputContract,

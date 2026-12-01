@@ -1710,3 +1710,42 @@
     - "error:result_symlink_rejected"
     - "error:result_path_escape"
     - "error:case_projection_output_mismatch"
+
+- id: COSIM-001
+  source: docs/api-design.md#helics联合仿真研究配置
+  title: Multi-network HELICS study configuration uses stable IDs and revisioned freezing
+  layers: [database, api, frontend]
+  lanes: [pr, release]
+  tests:
+    - runner: rust
+      file: backend/tests/cosim_studies.rs
+      name: create_update_confirm_and_isolation
+    - runner: rust
+      file: backend/tests/cosim_studies.rs
+      name: template_missing_and_pcc_errors_fail
+    - runner: rust
+      file: backend/tests/helics_resources.rs
+      name: loads_docs_cases_searches_and_publishes
+    - runner: release
+      file: backend/tests/helics_process_engine.rs
+      name: real_engine_projects_validates_and_runs_one_microgrid
+    - runner: vitest
+      file: frontend/src/components/studies/CosimStudyWorkbench.test.tsx
+      name: creates and saves a multi-network study with model versions
+    - runner: vitest
+      file: frontend/src/components/studies/CosimStudyWorkbench.test.tsx
+      name: edits a PCC and confirms after saving
+  assertions: [template case and per-federate model versions are required before confirmation, same table names in different networks do not collide, PCC/result closure and stale revisions fail closed, cross-user IDs return not_found, frontend edits stable IDs and confirms the saved revision]
+  fixtures: [temporary SQLite V4 database, synthetic HELICS snapshot, published ieee34_one_microgrid resources]
+  contracts:
+    - "route:POST /api/cosim-studies"
+    - "route:GET /api/cosim-studies/templates"
+    - "route:GET /api/cosim-studies/{id}"
+    - "route:PUT /api/cosim-studies/{id}"
+    - "route:DELETE /api/cosim-studies/{id}"
+    - "route:POST /api/cosim-studies/{id}/confirm"
+    - "error:cosim_study_invalid"
+    - "error:cosim_revision_stale"
+    - "error:cosim_study_state"
+    - "error:cosim_template_missing"
+    - "error:helics_unavailable"

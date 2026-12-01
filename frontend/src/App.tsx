@@ -7,7 +7,7 @@ import HistorySidebar from'./components/history/HistorySidebar';import Composer 
 import ResultPanel,{type WorkbenchTab}from'./components/ResultPanel';import DatasetWorkbench from'./components/datasets/DatasetWorkbench'
 import ModelDataFrameWorkbench from'./components/model/ModelDataFrameWorkbench'
 import ChartViewWorkbench from'./components/datasets/ChartViewWorkbench'
-import ComparisonView from'./components/comparisons/ComparisonView';import ExampleLibrary from'./components/examples/ExampleLibrary';import MessageItem from'./components/messages/MessageItem'
+import ComparisonView from'./components/comparisons/ComparisonView';import CosimStudyWorkbench from'./components/studies/CosimStudyWorkbench';import ExampleLibrary from'./components/examples/ExampleLibrary';import MessageItem from'./components/messages/MessageItem'
 import{PanelLeftIcon,PanelRightIcon}from'./components/icons'
 import LoginPage from'./components/auth/LoginPage'
 import{uploadBatchWorkbenchTab}from'./components/uploads/batchPlacement'
@@ -20,7 +20,7 @@ function AuthenticatedApp({user,onLogout}:{user:User;onLogout:()=>void}){
   const[draft,setDraft]=useState(''),[sidebarCollapsed,setSidebarCollapsed]=useState(false),[panelOpen,setPanelOpen]=useState(true)
   const[tab,setTab]=useState<WorkbenchTab>('workspace'),[openDataFrame,setOpenDataFrame]=useState<OpenDataFrame|null>(null),[openChartViewId,setOpenChartViewId]=useState<string|null>(null),[comparisonId,setComparisonId]=useState<string|null>(null)
   const[datasetRevision,setDatasetRevision]=useState(0),[chartRevision,setChartRevision]=useState(0)
-  const[examplesOpen,setExamplesOpen]=useState(false),[toast,setToast]=useState<string|null>(null)
+  const[examplesOpen,setExamplesOpen]=useState(false),[cosimOpen,setCosimOpen]=useState(false),[toast,setToast]=useState<string|null>(null)
   const[historyAnchor,setHistoryAnchor]=useState<{sessionId:string;messageId:string}|null>(null)
   const[highlightedMessageId,setHighlightedMessageId]=useState<string|null>(null)
   const[locationAnnouncement,setLocationAnnouncement]=useState('')
@@ -72,6 +72,7 @@ function AuthenticatedApp({user,onLogout}:{user:User;onLogout:()=>void}){
       <button aria-label={sidebarCollapsed?'展开历史侧栏':'收起历史侧栏'} onClick={()=>setSidebarCollapsed(v=>!v)}><PanelLeftIcon className="h-5 w-5"/></button><h1 className="truncate text-sm font-semibold">{title}</h1>
       {usage?.isWarning&&<span className="ml-2 rounded bg-amber-50 px-2 py-1 text-xs text-amber-700">存储已使用 {Math.round(usage.logicalBytes/usage.byteLimit*100)}%</span>}
       <button onClick={()=>setExamplesOpen(true)} className="ml-auto rounded-lg border px-3 py-1.5 text-xs">案例库</button>
+      <button onClick={()=>setCosimOpen(true)} className="rounded-lg border px-3 py-1.5 text-xs">联合仿真</button>
       <button aria-label={panelOpen?'收起结果面板':'展开结果面板'} onClick={()=>setPanelOpen(v=>!v)}><PanelRightIcon className="h-5 w-5"/></button>
     </header>
     <div className="relative flex-1 overflow-y-auto">{feed?.mode==='anchored'&&<div className="sticky top-0 z-10 bg-amber-50 py-2 text-center text-xs text-amber-800"><button onClick={returnLatest} className="rounded border border-amber-300 bg-white px-3 py-1">返回最新消息{feed.hasNewerMessages?'（有新消息）':''}</button></div>}{feed?.hasMoreBefore&&<div className="py-2 text-center"><button onClick={()=>void older()} className="rounded border bg-white px-3 py-1 text-xs">加载更早消息</button></div>}
@@ -83,6 +84,7 @@ function AuthenticatedApp({user,onLogout}:{user:User;onLogout:()=>void}){
     {openDataFrame&&<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-0 sm:p-8"><div className="h-full w-full max-w-full overflow-hidden shadow-2xl sm:w-auto sm:rounded-xl">{openDataFrame.kind==='result'?<DatasetWorkbench datasetId={openDataFrame.datasetId} notify={notify} onOpenChart={id=>{setOpenDataFrame(null);setOpenChartViewId(id);setChartRevision(value=>value+1)}} onClose={()=>setOpenDataFrame(null)} onDeleted={()=>{setOpenDataFrame(null);setDatasetRevision(value=>value+1);setChartRevision(value=>value+1);notify('结果已删除')}}/>:<ModelDataFrameWorkbench source={openDataFrame} activeVersionId={workspaceState.workspace?.active?.id} onClose={()=>setOpenDataFrame(null)} onSourceChange={setOpenDataFrame} reloadWorkspace={reloadWorkspace} notify={notify}/>}</div></div>}
     {openChartViewId&&<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-0 sm:p-8"><div className="h-full w-full max-w-full overflow-hidden shadow-2xl sm:w-auto sm:rounded-xl"><ChartViewWorkbench key={openChartViewId} viewId={openChartViewId} notify={notify} onClose={()=>setOpenChartViewId(null)} onOpenChart={id=>{setOpenChartViewId(id);setChartRevision(value=>value+1)}} onDeleted={()=>setChartRevision(value=>value+1)}/></div></div>}
     {comparisonId&&<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4"><div className="w-full max-w-2xl rounded-xl bg-white"><button aria-label="关闭比较" onClick={()=>setComparisonId(null)} className="float-right p-4">×</button><ComparisonView id={comparisonId} onDataset={id=>{setComparisonId(null);setOpenDataFrame({kind:'result',datasetId:id})}}/></div></div>}
+    {cosimOpen&&selectedId&&<CosimStudyWorkbench sessionId={selectedId} onClose={()=>setCosimOpen(false)} notify={notify}/>}
     {examplesOpen&&<ExampleLibrary onClose={()=>setExamplesOpen(false)} onUse={(id,name,snapshot)=>{if(!selectedId)return;setExamplesOpen(false);void applyExample(selectedId,id,snapshot,crypto.randomUUID?.()??`${Date.now()}-${Math.random()}`).then(value=>{uploads.addBatch(value.uploadBatch);uploads.watch(value.uploadBatch.id);setTab(uploadBatchWorkbenchTab(value.uploadBatch));setPanelOpen(true);notify(`案例“${name}”已进入导入确认`) }).catch(error=>notify(error instanceof Error?error.message:'案例导入失败'))}}/>}
     {toast&&<div className="fixed bottom-6 left-1/2 z-[70] -translate-x-1/2 rounded-lg bg-slate-900 px-4 py-2 text-sm text-white">{toast}</div>}
   </div>

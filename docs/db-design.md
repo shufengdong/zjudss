@@ -211,3 +211,14 @@ workflow/run，仓储事务仍保留同一幂等检查以关闭竞争窗口；�
 不会因已 tombstone 资源而卡住删除状态。清理完成后删除业务记录，最终保留标题为“已删除会话”的最小 `deleted`
 tombstone。重复删除不重复释放引用。启动恢复将未完成上传、
 工作流及 queued/running 运行收敛到各自明确状态，不重写已提交资源。
+
+## HELICS 联合仿真研究
+
+`cosim_studies` 保存多网络研究配置：会话、模板案例、HELICS snapshot、状态
+（`draft|ready_to_confirm|confirmed|invalidated|cancelled`）、单调 revision、
+原始意图和受控 JSON 配置。配置只保存稳定 ID（模板、每网络 model version、Data
+资源、PCC、结果选择），不保存路径或命令。`cosim_study_revisions` 以
+`(study_id,revision)` 保存每个 revision 的不可变配置副本和 SHA-256；确认冻结当前
+revision，不覆盖历史。所有查询显式接收 `UserId`；跨用户/不存在统一 NotFound。
+资源或模型版本失效时，未确认配置在下一次读取时收敛为 `invalidated`；已确认配置
+保留冻结 revision 供历史血缘使用。

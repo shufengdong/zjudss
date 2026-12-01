@@ -22,7 +22,7 @@ const DOCS_SCHEMA_VERSION: u32 = 1;
 const CATALOG_SCHEMA_ID: &str = "psa-helics.catalog";
 const CATALOG_SCHEMA_VERSION: u32 = 1;
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 /// 一个已发布 HELICS 案例的只读身份。
 pub struct HelicsCase {
@@ -32,8 +32,31 @@ pub struct HelicsCase {
     pub required_capabilities: Vec<String>,
     pub platforms: Vec<String>,
     pub status: String,
+    /// 案例选中的 QSTS 变体。
+    pub variant: Option<String>,
+    /// 分区网络 id；首个非微电网网络为配电网。
+    pub networks: Vec<String>,
+    /// 微电网 id。
+    pub microgrids: Vec<String>,
+    /// 物理 tick 数。
+    pub tick_count: Option<u32>,
+    /// tick 秒数。
+    pub step_s: Option<f64>,
+    /// 模板默认 PCC 连接。
+    pub pcc_defaults: Vec<HelicsPccDefault>,
     #[serde(skip_serializing)]
     pub root: PathBuf,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+/// 模板案例中的默认 PCC 连接。
+pub struct HelicsPccDefault {
+    pub microgrid: String,
+    pub distribution_bus: String,
+    pub microgrid_bus: String,
+    pub zb_r: f64,
+    pub zb_x: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -629,6 +652,7 @@ fn load_cases(
             }
         }
         verify_case_files(&case_root, &manifest)?;
+        let layout = case_layout(&case_root, &manifest)?;
         cases.push(HelicsCase {
             case_id: entry.case_id.clone(),
             study: entry.study.clone(),
@@ -636,6 +660,12 @@ fn load_cases(
             required_capabilities: entry.required_capabilities.clone(),
             platforms: entry.platforms.clone(),
             status: entry.status.clone(),
+            variant: layout.variant,
+            networks: layout.networks,
+            microgrids: layout.microgrids,
+            tick_count: layout.tick_count,
+            step_s: layout.step_s,
+            pcc_defaults: layout.pcc_defaults,
             root: case_root,
         });
     }
@@ -662,6 +692,134 @@ fn load_cases(
     }
     cases.sort_by(|left, right| left.case_id.cmp(&right.case_id));
     Ok(cases)
+}
+
+struct CaseLayout {
+    variant: Option<String>,
+    networks: Vec<String>,
+    microgrids: Vec<String>,
+    tick_count: Option<u32>,
+    step_s: Option<f64>,
+    pcc_defaults: Vec<HelicsPccDefault>,
+}
+
+#[derive(Deserialize)]
+struct AssetsManifest {
+    #[serde(default)]
+    scenario: Option<AssetsScenario>,
+    #[serde(default)]
+    variants: Vec<AssetsVariant>,
+}
+
+#[derive(Deserialize)]
+struct AssetsScenario {
+    #[serde(default)]
+    tick_count: Option<u32>,
+    #[serde(default)]
+    step_s: Option<f64>,
+    #[serde(default)]
+    microgrids: Vec<AssetsMicrogrid>,
+}
+
+#[derive(Deserialize)]
+struct AssetsMicrogrid {
+    id: String,
+    #[serde(default)]
+    pcc_bus: String,
+    #[serde(default)]
+    pcc_low_bus: String,
+    #[serde(default)]
+    interface_zb_r: f64,
+    #[serde(default)]
+    interface_zb_x: f64,
+}
+
+#[derive(Deserialize)]
+struct AssetsVariant {
+    id: String,
+    #[serde(default)]
+    partition: Vec<AssetsNetwork>,
+}
+
+#[derive(Deserialize)]
+struct AssetsNetwork {
+    id: String,
+}
+
+/// 解析案例选中的 QSTS 变体、网络和微电网；非 QSTS/非 QSTS 资产时返回空。
+fn case_layout(
+    case_root: &Path,
+    manifest: &CaseManifest,
+) -> Result<CaseLayout, EngineResourceError> {
+    let mut layout = CaseLayout {
+        variant: None,
+        networks: Vec::new(),
+        microgrids: Vec::new(),
+        tick_count: None,
+        step_s: None,
+        pcc_defaults: Vec::new(),
+    };
+    if manifest.study != "qsts" {
+        return Ok(layout);
+    }
+    let case_toml = fs::read_to_string(case_root.join("case.toml")).unwrap_or_default();
+    let variant = case_toml
+        .lines()
+        .find_map(|line| {
+            let line = line.trim();
+            line.strip_prefix("variant")
+                .and_then(|rest| rest.trim_start().strip_prefix('='))
+                .map(|value| value.trim().trim_matches('"').to_string())
+        })
+        .filter(|value| !value.is_empty());
+    let assets_path = manifest
+        .files
+        .iter()
+        .find(|file| file.path.ends_with("assets/manifest.json"))
+        .map(|file| file.path.clone())
+        .unwrap_or_else(|| "assets/manifest.json".to_string());
+    let assets: AssetsManifest = serde_json::from_slice(
+        &fs::read(case_root.join(assets_path)).map_err(EngineResourceError::io)?,
+    )
+    .map_err(|error| {
+        EngineResourceError::new(
+            "helics_case_invalid",
+            format!("解析资产 manifest 失败：{error}"),
+        )
+    })?;
+    if let Some(scenario) = &assets.scenario {
+        layout.tick_count = scenario.tick_count;
+        layout.step_s = scenario.step_s;
+        layout.microgrids = scenario
+            .microgrids
+            .iter()
+            .map(|grid| grid.id.clone())
+            .collect();
+        layout.pcc_defaults = scenario
+            .microgrids
+            .iter()
+            .map(|grid| HelicsPccDefault {
+                microgrid: grid.id.clone(),
+                distribution_bus: grid.pcc_bus.clone(),
+                microgrid_bus: grid.pcc_low_bus.clone(),
+                zb_r: grid.interface_zb_r,
+                zb_x: grid.interface_zb_x,
+            })
+            .collect();
+    }
+    let selected = variant
+        .as_deref()
+        .and_then(|id| assets.variants.iter().find(|variant| variant.id == id))
+        .or_else(|| assets.variants.first());
+    if let Some(selected) = selected {
+        layout.variant = Some(selected.id.clone());
+        layout.networks = selected
+            .partition
+            .iter()
+            .map(|network| network.id.clone())
+            .collect();
+    }
+    Ok(layout)
 }
 
 fn verify_case_files(case_root: &Path, manifest: &CaseManifest) -> Result<(), EngineResourceError> {

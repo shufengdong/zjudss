@@ -400,3 +400,24 @@ DELETE 携带 opaque `impactToken` 并在事务中重新计算影响。影响变
 `sourceKind=case` 的确认操作是当前会话的完整案例切换，不采用普通上传的双子事务语义。准备批次不改变当前模型或资源；`diagnostics.caseProjection.title` 给出目标案例名称，`diagnostics.caseSwitch` 保存准备时的 active/draft 基线、当前资源基线、上一案例和待替换资源清单。确认时基线必须仍匹配；变化时诊断要求重新准备案例，不自动覆盖新修改。
 
 案例候选须按目录角色整体确认。一次数据库事务退出上一案例资源及其 replacement 后代、完整替换模型草稿、创建/复用并激活模型版本、发布本案例 Data/Struct、失效未确认研究配置。用户普通资源保留，与新案例 alias 冲突时整体失败。成功的 `modelReceipt` 为 `{versionId,activated:true,deduplicated,caseBatchId}`；历史版本、运行、结果和旧资源引用保持可读。失败时模型和数据均未切换，两个子事务状态为 failed，批次回到 ready_to_confirm，已有模型/草稿/资源保持原状。普通上传和单资源替换仍使用原合同。
+
+## HELICS 联合仿真研究配置
+
+Z5 新增受控多网络研究配置路由；所有请求按当前用户与会话解析，稳定 ID 与
+`expectedRevision` 由服务端校验，不接受路径、命令或任意求解器参数。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| `GET` | `/api/cosim-studies/templates` | 当前 HELICS snapshot 中的 QSTS 模板、网络/PCC 默认值 |
+| `POST` | `/api/cosim-studies` | 以 `sessionId`、`templateCaseId`、`intent` 创建 draft |
+| `GET` | `/api/cosim-studies/{id}` | 读取配置、revision、状态与失效诊断 |
+| `PUT` | `/api/cosim-studies/{id}` | 整体更新配置；过期 revision 返回 409 `cosim_revision_stale` |
+| `DELETE` | `/api/cosim-studies/{id}?expectedRevision=` | 取消未确认配置 |
+| `POST` | `/api/cosim-studies/{id}/confirm` | 校验完整输入并冻结为 confirmed |
+
+配置包含 `engineKind=psa_helics`、模板/snapshot ID、每个网络的
+`federateId`/角色/model version、Data 资源绑定、`study.time`、PCC 连接和结果选择。
+同名表在不同 federate 作用域下不冲突；PCC 必须覆盖模板全部微电网，结果必须包含
+`bus_voltage`、`pcc_exchange`、`coupling_status`、`summary`。确认前缺少模型版本返回
+422；已确认/取消配置不可编辑。未配置 `PSA_HELICS_BIN` 时路由返回 503
+`helics_unavailable`。

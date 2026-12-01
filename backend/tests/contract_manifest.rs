@@ -10,10 +10,9 @@ fn production_router_and_manifest_share_one_declaration() {
         .map(|route| (route.method, route.path))
         .collect::<HashSet<_>>();
 
-    // Six method/path pairs are newly registered. The seventh chart API replaces
-    // the existing GET /api/dataset-views/{id}/data handler in place.
-    assert_eq!(routes.len(), 82);
-    assert_eq!(unique.len(), 82);
+    // Z5 adds five method/path pairs for multi-network HELICS studies.
+    assert_eq!(routes.len(), 88);
+    assert_eq!(unique.len(), 88);
     assert!(unique.contains(&("GET", "/health")));
     assert!(unique.contains(&("POST", "/api/auth/login")));
     assert!(unique.contains(&("POST", "/api/auth/logout")));
@@ -25,6 +24,12 @@ fn production_router_and_manifest_share_one_declaration() {
     assert!(unique.contains(&("DELETE", "/api/upload-batches/{id}")));
     assert!(unique.contains(&("POST", "/api/data-resources/{id}/replacement-batches")));
     for route in [
+        ("POST", "/api/cosim-studies"),
+        ("GET", "/api/cosim-studies/templates"),
+        ("GET", "/api/cosim-studies/{id}"),
+        ("PUT", "/api/cosim-studies/{id}"),
+        ("DELETE", "/api/cosim-studies/{id}"),
+        ("POST", "/api/cosim-studies/{id}/confirm"),
         ("GET", "/api/study-configurations/{id}"),
         ("DELETE", "/api/study-configurations/{id}"),
         ("PUT", "/api/study-configurations/{id}/facade"),

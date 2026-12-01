@@ -9,6 +9,7 @@ pub mod case_import;
 pub mod charting;
 pub mod chat;
 pub mod comparisons;
+pub mod cosim_studies;
 pub(crate) mod current_result_context;
 mod data_mapping;
 pub mod data_resources;
@@ -57,8 +58,8 @@ use crate::agent::{
 use crate::auth::AuthService;
 use crate::db::DbPool;
 use crate::db::repositories::{
-    AnalysisRepo, ArtifactRepo, ChartViewRepo, ComparisonRepo, DataResourceRepo, HistoryRepo,
-    ManagedWorkflowRepo, MessageRepo, ResultRepo, RunRepo, ScriptRepo, SessionRepo,
+    AnalysisRepo, ArtifactRepo, ChartViewRepo, ComparisonRepo, CosimStudyRepo, DataResourceRepo,
+    HistoryRepo, ManagedWorkflowRepo, MessageRepo, ResultRepo, RunRepo, ScriptRepo, SessionRepo,
     StorageScopeRepo, StudyConfigurationRepo, UploadConfirmationRepo, UploadRepo, VersionRepo,
 };
 use crate::engine_resources::EngineResourceSnapshot;
@@ -76,6 +77,11 @@ pub use artifacts::{
 pub use case_import::{CaseImportError, CaseImportService};
 pub use charting::ChartService;
 pub use chat::ChatService;
+pub use cosim_studies::{
+    ConfirmCosimStudyRequest, CosimDataBinding, CosimFederate, CosimPcc, CosimPccTemplateView,
+    CosimStructBinding, CosimStudyConfig, CosimStudyError, CosimStudyService, CosimStudyView,
+    CosimTemplateView, CreateCosimStudyRequest, UpdateCosimStudyRequest,
+};
 pub use comparisons::{ComparisonError, ComparisonService};
 pub use data_mapping::{ColumnMapping, CreateMappedResourceRequest, DataMappingService};
 pub use data_resources::{
@@ -153,6 +159,7 @@ pub struct AppState {
     pub history_service: HistoryService,
     pub study_planning_service: StudyPlanningService,
     pub study_configuration_service: StudyConfigurationService,
+    pub cosim_study_service: Option<CosimStudyService>,
     pub managed_workflow_service: ManagedWorkflowService,
     pub engine_snapshot: Arc<EngineResourceSnapshot>,
     pub agent_knowledge: Arc<AgentKnowledge>,
@@ -402,6 +409,14 @@ impl AppState {
             artifact_service.clone(),
             engine_snapshot.clone(),
         );
+        let cosim_study_service = helics_resources.as_ref().map(|snapshot| {
+            CosimStudyService::new(
+                CosimStudyRepo::new(pool.clone()),
+                VersionRepo::new(pool.clone()),
+                DataResourceRepo::new(pool.clone()),
+                snapshot.clone(),
+            )
+        });
         let managed_workflow_service =
             ManagedWorkflowService::new(managed_workflows::ManagedWorkflowDependencies {
                 repo: ManagedWorkflowRepo::new(pool.clone()),
@@ -444,6 +459,7 @@ impl AppState {
             history_service,
             study_planning_service,
             study_configuration_service,
+            cosim_study_service,
             managed_workflow_service,
             engine_snapshot,
             agent_knowledge,

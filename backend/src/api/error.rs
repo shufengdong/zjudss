@@ -13,6 +13,7 @@ use crate::application::AppError;
 use crate::application::ArtifactError;
 use crate::application::CaseImportError;
 use crate::application::ComparisonError;
+use crate::application::CosimStudyError;
 use crate::application::DataResourceError;
 use crate::application::DatasetError;
 use crate::application::HistoryError;
@@ -642,5 +643,18 @@ mod tests {
             .expect("read API error response");
         let body: Value = serde_json::from_slice(&body).expect("parse API error response");
         assert_eq!(body["details"], expected);
+    }
+}
+
+impl From<CosimStudyError> for ApiError {
+    fn from(error: CosimStudyError) -> Self {
+        let code = error.code();
+        let status = match code {
+            "not_found" => StatusCode::NOT_FOUND,
+            "cosim_revision_stale" | "cosim_study_state" => StatusCode::CONFLICT,
+            "internal_error" => StatusCode::INTERNAL_SERVER_ERROR,
+            _ => StatusCode::UNPROCESSABLE_ENTITY,
+        };
+        Self::public(status, code, error.to_string())
     }
 }

@@ -3,7 +3,8 @@
 // Diesel 2.x：派生宏（Queryable/Insertable）只从 crate 根重导出（默认 feature
 // `with-deprecated`），prelude 仅含 trait 与 DSL；故显式导入。
 use super::schema::{
-    artifacts, auth_sessions, data_resource_deletion_previews, data_resource_replacement_previews,
+    artifacts, auth_sessions, cosim_studies, cosim_study_revisions,
+    data_resource_deletion_previews, data_resource_replacement_previews,
     data_resources, dataset_lineage_snapshots, dataset_views, draft_dataframes,
     engine_resource_snapshots, managed_workflows, messages, publish_receipts,
     result_analysis_inputs, result_analysis_runs, result_datasets, retry_previews, run_comparisons,
@@ -849,5 +850,33 @@ pub struct RetryPreviewRecord {
     pub impact_hash: String,
     pub impact_json: String,
     pub expires_at_ms: i64,
+    pub created_at_ms: i64,
+}
+
+// ---- cosim studies ----
+
+#[derive(Queryable, Debug, Clone)]
+#[diesel(table_name = cosim_studies)]
+pub struct CosimStudyRecord {
+    pub id: i32,
+    pub session_id: i32,
+    pub template_case_id: String,
+    pub helics_snapshot_id: String,
+    pub status: String,
+    pub revision: i64,
+    pub intent_json: String,
+    pub config_json: String,
+    pub created_at_ms: i64,
+    pub updated_at_ms: i64,
+    pub confirmed_at_ms: Option<i64>,
+}
+
+#[derive(Queryable, Debug, Clone)]
+#[diesel(table_name = cosim_study_revisions)]
+pub struct CosimStudyRevisionRecord {
+    pub study_id: i32,
+    pub revision: i64,
+    pub config_json: String,
+    pub config_sha256: String,
     pub created_at_ms: i64,
 }
