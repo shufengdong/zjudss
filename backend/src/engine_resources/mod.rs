@@ -4,6 +4,7 @@
 
 mod examples;
 mod facades;
+pub mod helics;
 mod knowledge;
 mod loader;
 mod projections;
@@ -21,6 +22,7 @@ pub use facades::{
     DisabledFacadeDiagnostic, FacadeContract, FacadeInputContract, FacadeInputKind, FacadeRegistry,
     FacadeResultContract, FacadeSearchResult, ResultCondition, ResultSelectionRule,
 };
+pub use helics::{HelicsCase, HelicsDocHit, HelicsDocSection, HelicsResourceSnapshot};
 pub use knowledge::{DocSearchHit, DocSection, EngineKnowledge};
 pub use projections::{
     CaseProjectionProfile, CaseProjectionRegistry, ProjectorOutputContract,

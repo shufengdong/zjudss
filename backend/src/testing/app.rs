@@ -139,6 +139,7 @@ pub fn assemble_e2e_app(dependencies: E2eAppDependencies, options: E2eAppOptions
             pool,
             engine,
             cosim_engine: None,
+            helics_resources: None,
             agent_factory,
             agent_knowledge,
             auth,

@@ -160,6 +160,8 @@ pub struct AppState {
     pub engine: Arc<dyn SimEngine>,
     /// 可选的 HELICS 联合仿真引擎；未配置时对应功能不可用，不回退 tensoreval。
     pub cosim_engine: Option<Arc<dyn crate::adapters::helics::CosimEngine>>,
+    /// 已验证的 HELICS 文档/案例快照；未配置 HELICS 时为 None。
+    pub helics_resources: Option<Arc<crate::engine_resources::HelicsResourceSnapshot>>,
     pub agent_factory: Arc<dyn AgentFactory>,
     pub script_author: Arc<dyn ScriptAuthor>,
     pub failure_analyzer: Arc<dyn FailureAnalyzer>,
@@ -178,6 +180,7 @@ pub struct AppStateDependencies {
     pub pool: DbPool,
     pub engine: Arc<dyn SimEngine>,
     pub cosim_engine: Option<Arc<dyn crate::adapters::helics::CosimEngine>>,
+    pub helics_resources: Option<Arc<crate::engine_resources::HelicsResourceSnapshot>>,
     pub agent_factory: Arc<dyn AgentFactory>,
     pub agent_knowledge: Arc<AgentKnowledge>,
     pub auth: AuthService,
@@ -234,6 +237,7 @@ impl AppState {
             pool,
             engine,
             cosim_engine,
+            helics_resources,
             agent_factory,
             agent_knowledge,
             auth,
@@ -446,6 +450,7 @@ impl AppState {
             events,
             engine,
             cosim_engine,
+            helics_resources,
             agent_factory,
             script_author,
             failure_analyzer,

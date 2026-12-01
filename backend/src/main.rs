@@ -50,6 +50,24 @@ async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         ) as std::sync::Arc<dyn adapters::helics::CosimEngine>),
         None => None,
     };
+    let helics_resources = match cosim_engine.as_ref() {
+        Some(engine) => {
+            let snapshot = zjudss::engine_resources::HelicsResourceSnapshot::load(
+                &runtime.sparrowzz_dir,
+                engine.capabilities(),
+            )?;
+            let path = snapshot.publish(&runtime.data_dir)?;
+            eprintln!(
+                "[config] helics resources = {} (docs sections={}, cases={}, snapshot={})",
+                snapshot.id,
+                snapshot.sections.len(),
+                snapshot.cases.len(),
+                path.display()
+            );
+            Some(std::sync::Arc::new(snapshot))
+        }
+        None => None,
+    };
     let knowledge = AgentKnowledge::load_embedded(&runtime.agent_bundle_version)?;
     zjudss::tools::validate_tool_catalog(&knowledge.manifest)?;
     let engine_resources = EngineResourceRegistry::load(&runtime.sparrowzz_dir)?;
@@ -137,6 +155,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             pool,
             engine,
             cosim_engine,
+            helics_resources,
             agent_factory: std::sync::Arc::new(LlmAgentFactory::new(llm)),
             agent_knowledge: knowledge,
             auth,
