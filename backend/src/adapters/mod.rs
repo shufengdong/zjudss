@@ -1,6 +1,7 @@
 //! tensoreval 适配器是仿真内核与应用层之间的唯一边界。
 
 mod contract;
+pub mod helics;
 mod import;
 mod process;
 mod stub;

@@ -4,7 +4,7 @@
 
 mod capture;
 mod command;
-mod control;
+pub(crate) mod control;
 mod execution;
 mod import;
 mod monitor;

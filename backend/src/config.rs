@@ -16,6 +16,8 @@ pub struct RuntimeConfig {
     pub database_url: String,
     pub data_dir: PathBuf,
     pub sparrowzz_dir: PathBuf,
+    /// 可选的 HELICS 发行二进制；未配置时 HELICS 功能不可用，tensoreval 不受影响。
+    pub psa_helics_bin: Option<PathBuf>,
     pub session_ttl: Duration,
     pub session_cookie_secure: bool,
     pub agent_max_concurrent_runs: usize,
@@ -125,6 +127,8 @@ impl RuntimeConfig {
             ));
         }
 
+        let psa_helics_bin = get("PSA_HELICS_BIN").map(|value| absolute_path(base_dir, value));
+
         let session_ttl_days = positive_u64(&values, "SESSION_TTL_DAYS", 30)?;
         let session_ttl = Duration::from_secs(
             session_ttl_days
@@ -158,6 +162,7 @@ impl RuntimeConfig {
             database_url,
             data_dir,
             sparrowzz_dir,
+            psa_helics_bin,
             session_ttl,
             session_cookie_secure,
             agent_max_concurrent_runs: positive_usize(&values, "AGENT_MAX_CONCURRENT_RUNS", 8)?,

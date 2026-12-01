@@ -44,6 +44,12 @@ async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let llm = LlmConfig::from_env();
     let process_engine = adapters::ProcessEngine::from_env()?;
     let binary_sha256 = process_engine.binary_sha256().to_string();
+    let cosim_engine = match runtime.psa_helics_bin.as_ref() {
+        Some(bin) => Some(std::sync::Arc::new(
+            adapters::helics::HelicsProcessEngine::from_bin(bin.clone(), &runtime.sparrowzz_dir)?,
+        ) as std::sync::Arc<dyn adapters::helics::CosimEngine>),
+        None => None,
+    };
     let knowledge = AgentKnowledge::load_embedded(&runtime.agent_bundle_version)?;
     zjudss::tools::validate_tool_catalog(&knowledge.manifest)?;
     let engine_resources = EngineResourceRegistry::load(&runtime.sparrowzz_dir)?;
@@ -73,6 +79,15 @@ async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             .count(),
     );
     eprintln!("[config] tensoreval sha256 = {binary_sha256}");
+    match cosim_engine.as_ref() {
+        Some(engine) => eprintln!(
+            "[config] helics = {} ({}, {} platforms)",
+            engine.binary_sha256(),
+            engine.capabilities().engine_contract,
+            engine.capabilities().platforms.len()
+        ),
+        None => eprintln!("[config] helics = disabled (PSA_HELICS_BIN 未配置)"),
+    }
 
     let knowledge = std::sync::Arc::new(knowledge);
     let storage_limits = StorageLimits {
@@ -121,6 +136,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         AppStateDependencies {
             pool,
             engine,
+            cosim_engine,
             agent_factory: std::sync::Arc::new(LlmAgentFactory::new(llm)),
             agent_knowledge: knowledge,
             auth,
