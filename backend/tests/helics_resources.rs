@@ -430,3 +430,20 @@ fn case_manifest_hash_mismatch_fails() {
         .expect_err("案例哈希不一致必须失败");
     assert_eq!(error.code(), "helics_case_hash_mismatch");
 }
+
+#[cfg(feature = "release-test")]
+#[test]
+fn real_published_resources_load_with_generated_docs() {
+    let sparrowzz = std::env::var_os("SPARROWZZ_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| panic!("release_helics_missing:SPARROWZZ_DIR"));
+    let mut capabilities = capabilities();
+    capabilities.capabilities.push("rms".into());
+    let snapshot = HelicsResourceSnapshot::load(&sparrowzz, &capabilities).expect("real resources");
+    assert!(snapshot.cases.len() >= 2);
+    assert!(snapshot.sections.iter().any(|section| section.id == "docs.overview"));
+    assert!(snapshot.sections.iter().any(|section| section.id.starts_with("result.")));
+    let ids: Vec<_> = snapshot.cases.iter().map(|case| case.case_id.as_str()).collect();
+    assert!(ids.contains(&"ieee34_one_microgrid"));
+    assert!(ids.contains(&"ieee34_three_microgrids"));
+}

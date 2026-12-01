@@ -266,6 +266,7 @@ pub trait CosimEngine: Send + Sync {
     async fn validate(&self, spec: CosimValidateSpec) -> Result<InspectOutcome, AdapterError>;
     async fn compose(&self, spec: CosimComposeSpec) -> Result<CosimComposed, AdapterError>;
     async fn run(&self, spec: CosimRunSpec) -> Result<CosimRunOutput, AdapterError>;
+    async fn replay(&self, report_dir: &Path) -> Result<serde_json::Value, AdapterError>;
 }
 
 #[async_trait]
@@ -464,6 +465,32 @@ impl CosimEngine for HelicsProcessEngine {
             datasets: validated.datasets,
             result_manifest: manifest,
         })
+    }
+
+    async fn replay(&self, report_dir: &Path) -> Result<serde_json::Value, AdapterError> {
+        ensure_binary(&self.config.bin)?;
+        if !report_dir.is_dir() {
+            return Err(AdapterError::new(
+                "helics_run_missing",
+                ErrorCategory::Io,
+                "report-dir 不存在",
+            ));
+        }
+        let mut command = Command::new(&self.config.bin);
+        command.args(["cosim", "replay", "--run-dir"]).arg(report_dir);
+        let outcome = run_command(&mut command, self.config.process_output_max_bytes, None).await?;
+        if !outcome.status.success() {
+            return Err(exit_error(&outcome));
+        }
+        let manifest = read_manifest(&report_dir.join("replay-report.json"))?;
+        if manifest.get("matched").and_then(serde_json::Value::as_bool) != Some(true) {
+            return Err(AdapterError::new(
+                "helics_replay_mismatch",
+                ErrorCategory::Solver,
+                "重放结果与记录不一致",
+            ));
+        }
+        Ok(manifest)
     }
 }
 

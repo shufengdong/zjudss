@@ -1759,6 +1759,12 @@
     - runner: release
       file: backend/tests/helics_workflow.rs
       name: confirmed_models_compose_run_and_publish_results
+    - runner: release
+      file: backend/tests/helics_release_cases.rs
+      name: published_cases_project_validate_run_and_replay
+    - runner: release
+      file: backend/tests/helics_resources.rs
+      name: real_published_resources_load_with_generated_docs
     - runner: vitest
       file: frontend/src/components/studies/CosimStudyWorkbench.test.tsx
       name: shows confirmed study runs and previews result rows
