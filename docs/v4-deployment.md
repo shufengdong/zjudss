@@ -14,13 +14,15 @@ V4 不迁移或兼容任何旧数据库。切换前停止服务，备份后同�
 ## Required configuration
 
 生产必须配置 `DATABASE_URL`、持久化 `DATA_DIR`、`TENSOREVAL_BIN`、`SPARROWZZ_DIR`，以及所选 LLM provider 的配置。
+需要 HELICS 联合仿真时还必须显式配置 `PSA_HELICS_BIN`；未配置时 HELICS 功能不可用，tensoreval 行为不变。
 监听地址由 `BIND_ADDR` 设置，默认 `127.0.0.1:8080`，DellServer 使用 `127.0.0.1:809`。
 binary 必须支持命名 Parquet input、`--result-dir`、`--output-format parquet` 与两种模型 import profile；RSS
 语法不由 zjudss 静态校验。资源目录必须包含受支持 schema 的 catalog、可安全读取的文档与案例。启动从当前目录动态计算资源
 snapshot，不固定 eig-rs/sparrowzz commit、binary SHA、资源 hash 或案例数量。生产没有 stub 回退，也不会自动
 checkout、pull、reset、clean、构建或改写配置的 eig-rs 工作树。
 
-启动顺序固定为：先功能性探测 `TENSOREVAL_BIN`，再从 `SPARROWZZ_DIR` load 资源 snapshot，最后校验源 hash 并原子
+启动顺序固定为：先功能性探测 `TENSOREVAL_BIN`；若配置 `PSA_HELICS_BIN`，再探测 HELICS binary 并加载
+`SPARROWZZ_DIR/dss/helics` docs/catalog/案例；随后从 `SPARROWZZ_DIR` load tensoreval 资源 snapshot，最后校验源 hash 并原子
 publish。binary capability 与资源目录合同分别失败关闭；资源 load 不接收 binary feature 集合，也不会因 capability
 结果裁剪 catalog、文档或案例。任一步失败都不会开始监听 HTTP。
 
@@ -42,6 +44,7 @@ publish。binary capability 与资源目录合同分别失败关闭；资源 loa
 | `ARCHIVE_MAX_ENTRIES` / `ARCHIVE_MAX_EXPANDED_BYTES` / `ARCHIVE_MAX_COMPRESSION_RATIO` | `1000` / `2147483648` / `100` |
 | `USER_ARTIFACT_LIMIT` / `USER_STORAGE_LIMIT_BYTES` / `STORAGE_WARNING_RATIO` | `20000` / `21474836480` / `0.8` |
 | `RESULT_MAX_FILES` / `RESULT_MAX_FILE_BYTES` / `RESULT_MAX_TOTAL_BYTES` | `100` / `2147483648` / `8589934592` |
+| `PSA_HELICS_BIN` | 未配置（HELICS 不可用） |
 
 `LLM_PROVIDER=deepseek` 使用 `DEEPSEEK_API_KEY`。`LLM_PROVIDER=bailian` 使用百炼的 OpenAI-compatible Chat
 Completions，并要求显式配置 `LLM_MODEL`、`BAILIAN_API_KEY` 和 `BAILIAN_BASE_URL`；例如北京共享 endpoint 为

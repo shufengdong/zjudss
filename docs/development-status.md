@@ -30,6 +30,7 @@
 | Task 14：确定性全链路测试与功能追溯 | complete | 32 条 Playwright 旅程；当前门禁数量以 `check-functional-coverage` 本次输出为准 |
 | Task 15：文档、真实依赖门禁与发布切换 | implemented / gate blocked | V4 文档与空库合同已实现；真实百炼语义旅程通过，当前 eig-rs 资源树全案例 projector 为 171/193，严格候选发布仍阻塞 |
 | 用户配置图表工作台 | complete | 六类受控配置、capability/预览/保存/会话发现/删除七条 API、不可变 Snappy Parquet Plot Data、来源删除后恢复、390px 与跨用户浏览器旅程；不授予 LLM 图表权限 |
+| HELICS 联合仿真适配器 | adapter complete / product pending | `PSA_HELICS_BIN` 可选配置；独立 `CosimEngine` 完成 project/validate/run、Parquet 清单/哈希与进程组取消；docs/catalog/案例不可变快照按 section 检索。多网络研究配置、API、前端与 Agent 工具仍属 Z5–Z8 |
 
 旧模型导入前端协议和旧确认界面已经移除，不提供兼容层。Playwright 已统一使用 V4 upload batch、
 数据资源和受管研究全链路旅程。
@@ -58,6 +59,10 @@ V4 已直接替换未上线的旧版本。当前产品合同是模型版本、�
   `zjudss::`。
 - Agent bundle：`v4.5.0`，目录 `backend/resources/agent/v4`；研究规划 skill 为 `study-planning@1.5.0`，结果分析 skill 为 `result-analysis@1.3.0`。
 - LLM provider：缺省为 DeepSeek；也可通过 `LLM_PROVIDER=bailian`、显式模型、同地域 API Key 和 OpenAI-compatible endpoint 使用百炼。两者共用同一 Agent、工具和 ScriptAuthor 合同。
+- HELICS engine contract：`psa-helics-parquet-v1`。配置 `PSA_HELICS_BIN` 时启动预检
+  `capabilities --json`，对已发布 QSTS 案例执行 project + 命名 Parquet validate，再加载
+  `SPARROWZZ_DIR/dss/helics/docs/catalog` 与案例并发布独立不可变快照；未配置时 HELICS 不可用，
+  tensoreval 不受影响。联合仿真 product 路由/前端/Agent 工具尚未接入。
 - Engine contract：`tensoreval-parquet-v3`；每次启动从当前 `SPARROWZZ_DIR` 动态发现并验证
   `dss/docs/catalog`（含 case projection schema v2）与 `dss/rssbundle` manifest schema v2/v3，按实际读取字节计算不可变 snapshot 并发布到 DATA_DIR。
 - 每次 tensoreval 调用均由统一 adapter 流式排空 stdout/stderr；每流按 `ENGINE_PROCESS_OUTPUT_MAX_BYTES` 保留等额首尾并
