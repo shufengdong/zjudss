@@ -7,14 +7,19 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::auth::{CurrentUser, UserId};
-use crate::db::repositories::{DataResourceRepo, PromoteDatasetInput, RepoError, ResourcePageRow};
+use crate::db::repositories::{
+    DataResourceRepo, NewStrategyResourceInput, PromoteDatasetInput, RepoError, ResourcePageRow,
+};
 use crate::engine_resources::EngineResourceSnapshot;
+use crate::ingestion::{ExtractedTree, validate_aoe_bundle, write_canonical_aoe_bundle};
 
 use super::dataframe_reader::{DataFrameReadError, DataFrameReadSource, ParquetDataFrameReader};
 use super::resource_alias::{
     AliasError, AliasPurpose, ResourceAliasPolicy, default_alias, normalize_alias,
 };
-use super::{ArtifactError, ArtifactService, CandidatePurpose, UploadBatchError, now_ms};
+use super::{
+    ArtifactError, ArtifactMetadata, ArtifactService, CandidatePurpose, UploadBatchError, now_ms,
+};
 
 #[path = "data_resource_deletion.rs"]
 mod data_resource_deletion;
@@ -36,6 +41,7 @@ pub struct DataResourceView {
     pub status: String,
     pub declared_schema_ref: Option<String>,
     pub source_kind: String,
+    pub resource_kind: String,
     pub schema: Value,
     pub schema_hash: String,
     pub content_hash: String,
@@ -302,6 +308,88 @@ impl DataResourceService {
         Ok(view(self.repo.find(&user.id, id, true).await?))
     }
 
+    /// 当前会话可绑定的 AOE 策略包（只含 live 资源）。
+    pub async fn strategy_bundles(
+        &self,
+        user: &UserId,
+        session_id: i32,
+    ) -> Result<Vec<crate::db::models::DataResourceRecord>, DataResourceError> {
+        Ok(self
+            .repo
+            .compatible_for_session(user, session_id, "frames.strategy")
+            .await?
+            .into_iter()
+            .filter(|resource| resource.resource_kind == "aoe_strategy_bundle")
+            .collect())
+    }
+
+    /// Agent 读取策略包内一个受控文本文件，最多 64 KiB。
+    pub async fn read_strategy_file(
+        &self,
+        user: &CurrentUser,
+        id: &str,
+        logical_name: &str,
+    ) -> Result<String, DataResourceError> {
+        let row = self.repo.find(&user.id, id, false).await?;
+        if row.resource.resource_kind != "aoe_strategy_bundle" {
+            return Err(Self::invalid(
+                "strategy_resource_invalid",
+                "资源不是 AOE 策略包",
+            ));
+        }
+        let artifact_id = row
+            .resource
+            .normalized_artifact_id
+            .ok_or_else(|| Self::invalid("strategy_resource_invalid", "策略包 artifact 不存在"))?;
+        let name = match logical_name {
+            "manifest" => "manifest.json".to_string(),
+            "points" => "points.csv".to_string(),
+            "" => {
+                return Err(Self::invalid(
+                    "strategy_file_invalid",
+                    "必须指定 manifest、points 或模型路径",
+                ));
+            }
+            other => {
+                let relative = crate::ingestion::safe_relative(other)
+                    .map_err(|error| Self::invalid(error.code(), &error.to_string()))?;
+                if !relative.starts_with("models/")
+                    || !relative.to_ascii_lowercase().ends_with(".csv")
+                {
+                    return Err(Self::invalid(
+                        "strategy_file_invalid",
+                        "只允许读取 manifest、points 或 models/*.csv",
+                    ));
+                }
+                relative
+            }
+        };
+        let file = self
+            .artifacts
+            .open_owned(user.storage_scope_id, artifact_id)
+            .await?;
+        let mut archive = zip::ZipArchive::new(file)
+            .map_err(|error| Self::invalid("strategy_resource_invalid", &error.to_string()))?;
+        let mut entry = archive
+            .by_name(&name)
+            .map_err(|_| Self::invalid("strategy_file_invalid", "策略包内不存在该文件"))?;
+        use std::io::Read;
+        let mut bytes = Vec::new();
+        entry
+            .by_ref()
+            .take(64 * 1024 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(DataResourceError::Io)?;
+        if bytes.len() > 64 * 1024 {
+            return Err(Self::invalid(
+                "strategy_file_too_large",
+                "策略文件超过 64 KiB 读取上限",
+            ));
+        }
+        String::from_utf8(bytes)
+            .map_err(|_| Self::invalid("strategy_file_invalid", "策略文件不是 UTF-8"))
+    }
+
     pub async fn rename_alias(
         &self,
         user: &CurrentUser,
@@ -361,6 +449,188 @@ impl DataResourceService {
         self.get(user, &record.id).await
     }
 
+    /// Agent 生成 AOE 策略包：服务端生成 manifest/canonical ZIP 并发布不可变资源。
+    #[allow(clippy::too_many_arguments)]
+    pub async fn publish_strategy_bundle_from_parts(
+        &self,
+        user: &CurrentUser,
+        session_id: i32,
+        display_name: String,
+        alias: String,
+        models: Vec<(String, String)>,
+        points_csv: String,
+        case_json: Option<String>,
+    ) -> Result<DataResourceView, DataResourceError> {
+        let display_name = display_name.trim();
+        if display_name.is_empty() {
+            return Err(Self::invalid(
+                "strategy_resource_invalid",
+                "displayName 不能为空",
+            ));
+        }
+        self.validate_alias(
+            &alias,
+            CandidatePurpose::DataResource,
+            Some("frames.strategy"),
+        )?;
+        if models.is_empty() || models.len() > 64 {
+            return Err(Self::invalid(
+                "strategy_limit_exceeded",
+                "策略模型文件数量必须在 1..=64",
+            ));
+        }
+        if points_csv.trim().is_empty() {
+            return Err(Self::invalid(
+                "strategy_bundle_invalid",
+                "points.csv 不能为空",
+            ));
+        }
+        let case_json =
+            case_json.unwrap_or_else(|| "{\"case_id\":\"zjudss_agent_strategy\"}".to_string());
+        let work = self
+            .artifacts
+            .store()
+            .data_dir()
+            .join("strategy-work")
+            .join(format!("{}-{}", now_ms(), std::process::id()));
+        if work.exists() {
+            std::fs::remove_dir_all(&work).map_err(DataResourceError::Io)?;
+        }
+        let files_root = work.join("files");
+        std::fs::create_dir_all(files_root.join("models")).map_err(DataResourceError::Io)?;
+        let result = async {
+            let mut model_entries = Vec::new();
+            let mut paths = Vec::new();
+            let mut seen = std::collections::BTreeSet::new();
+            for (name, csv) in &models {
+                let name = name.trim();
+                if name.is_empty()
+                    || name.contains(['/', '\\'])
+                    || name.starts_with('.')
+                    || !name.to_ascii_lowercase().ends_with(".csv")
+                    || !seen.insert(name.to_ascii_lowercase())
+                {
+                    return Err(Self::invalid(
+                        "strategy_bundle_invalid",
+                        "模型文件名必须是唯一的单元格 CSV 文件名",
+                    ));
+                }
+                let relative = format!("models/{name}");
+                let path = files_root.join(&relative);
+                std::fs::write(&path, csv.as_bytes()).map_err(DataResourceError::Io)?;
+                let sha = hex::encode(Sha256::digest(csv.as_bytes()));
+                model_entries.push(serde_json::json!({
+                    "path": relative,
+                    "sha256": sha,
+                }));
+                paths.push((relative, path));
+            }
+            let points_path = files_root.join("points.csv");
+            std::fs::write(&points_path, points_csv.as_bytes()).map_err(DataResourceError::Io)?;
+            paths.push(("points.csv".into(), points_path));
+            let case_path = files_root.join("case.json");
+            std::fs::write(&case_path, case_json.as_bytes()).map_err(DataResourceError::Io)?;
+            paths.push(("case.json".into(), case_path));
+            let manifest = serde_json::json!({
+                "schema": "psa.aoe.strategy.bundle.v2",
+                "policy_version": crate::ingestion::AOE_STRATEGY_POLICY_VERSION,
+                "points": {"path": "points.csv", "sha256": hex::encode(Sha256::digest(points_csv.as_bytes()))},
+                "case": {"path": "case.json", "sha256": hex::encode(Sha256::digest(case_json.as_bytes()))},
+                "models": model_entries,
+            });
+            let manifest_path = files_root.join("manifest.json");
+            std::fs::write(
+                &manifest_path,
+                serde_json::to_vec(&manifest)
+                    .map_err(|error| Self::invalid("strategy_bundle_invalid", &error.to_string()))?,
+            )
+            .map_err(DataResourceError::Io)?;
+            paths.push(("manifest.json".into(), manifest_path));
+            let tree = ExtractedTree::from_files(files_root.clone(), paths)
+                .map_err(|error| Self::invalid(error.code(), &error.to_string()))?;
+            let bundle = validate_aoe_bundle(&tree)
+                .map_err(|error| Self::invalid(error.code(), &error.to_string()))?;
+            let canonical = work.join("bundle.zip");
+            write_canonical_aoe_bundle(&tree, &bundle, &canonical)
+                .map_err(|error| Self::invalid(error.code(), &error.to_string()))?;
+            let staged = self
+                .artifacts
+                .store()
+                .stage(
+                    File::open(&canonical).map_err(DataResourceError::Io)?,
+                    crate::storage::StageLimits::default(),
+                )
+                .map_err(ArtifactError::from)?;
+            let artifact = self
+                .artifacts
+                .commit(
+                    user.storage_scope_id,
+                    staged,
+                    ArtifactMetadata {
+                        format: "aoe-strategy-bundle".into(),
+                        media_type: Some("application/zip".into()),
+                    },
+                )
+                .await?;
+            let schema_json = serde_json::json!({
+                "kind": "aoe_strategy_bundle",
+                "manifestSchema": &bundle.manifest_schema,
+                "policyVersion": bundle.policy_version,
+                "manifestSha256": &bundle.manifest_sha256,
+                "contentHash": &bundle.content_hash,
+                "rootPrefix": &bundle.root_prefix,
+                "models": bundle.models.iter().map(|file| serde_json::json!({
+                    "path": file.path,
+                    "sha256": file.sha256,
+                    "sizeBytes": file.size_bytes,
+                })).collect::<Vec<_>>(),
+                "points": {"path": &bundle.points.path, "sha256": &bundle.points.sha256, "sizeBytes": bundle.points.size_bytes},
+                "case": {"path": &bundle.case.path, "sha256": &bundle.case.sha256, "sizeBytes": bundle.case.size_bytes},
+                "totalBytes": bundle.total_bytes,
+            })
+            .to_string();
+            let schema_hash = hex::encode(Sha256::digest(schema_json.as_bytes()));
+            let resource_id = format!(
+                "dr_{}",
+                &hex::encode(Sha256::digest(
+                    format!("{session_id}:{alias}:{}", bundle.content_hash).as_bytes()
+                ))[..24]
+            );
+            let result = self
+                .repo
+                .publish_strategy_bundle(
+                    &user.id,
+                    NewStrategyResourceInput {
+                        session_id,
+                        resource_id: resource_id.clone(),
+                        display_name: display_name.to_string(),
+                        alias: alias.clone(),
+                        normalized_alias: normalize_alias(&alias),
+                        artifact_id: artifact.id,
+                        schema_json,
+                        schema_hash,
+                        lineage_json: serde_json::json!({
+                            "origin": "agent",
+                            "manifestSchema": &bundle.manifest_schema,
+                            "contentHash": &bundle.content_hash,
+                            "models": bundle.models.len(),
+                        })
+                        .to_string(),
+                        now_ms: now_ms(),
+                    },
+                )
+                .await;
+            if result.is_err() {
+                let _ = self.artifacts.release(user.storage_scope_id, artifact.id).await;
+            }
+            result.map_err(DataResourceError::from)
+        }
+        .await;
+        let _ = std::fs::remove_dir_all(&work);
+        let record = result?;
+        self.get(user, &record.id).await
+    }
+
     pub async fn update(
         &self,
         user: &CurrentUser,
@@ -409,6 +679,12 @@ impl DataResourceService {
         columns: Vec<String>,
     ) -> Result<DataResourceRows, DataResourceError> {
         let row = self.repo.find(&user.id, id, false).await?;
+        if row.resource.resource_kind == "aoe_strategy_bundle" {
+            return Err(Self::invalid(
+                "data_resource_not_tabular",
+                "AOE 策略包不是表格资源，请使用策略包预览或下载",
+            ));
+        }
         let source = read_source(&row);
         let page = self
             .reader
@@ -430,6 +706,27 @@ impl DataResourceService {
         original: bool,
     ) -> Result<DataResourceDownload, DataResourceError> {
         let row = self.repo.find(&user.id, id, false).await?;
+        if row.resource.resource_kind == "aoe_strategy_bundle" {
+            let artifact = if original {
+                row.resource
+                    .source_artifact_id
+                    .or(row.resource.normalized_artifact_id)
+            } else {
+                row.resource.normalized_artifact_id
+            }
+            .ok_or_else(|| {
+                Self::invalid("data_resource_artifact_missing", "策略包 artifact 不存在")
+            })?;
+            let file = self
+                .artifacts
+                .open_owned(user.storage_scope_id, artifact)
+                .await?;
+            return Ok(DataResourceDownload {
+                file,
+                file_name: format!("{}.zip", safe_name(&row.resource.display_name, "strategy")),
+                media_type: "application/zip",
+            });
+        }
         if original {
             let artifact = row
                 .resource
@@ -518,6 +815,7 @@ pub(super) fn view(row: ResourcePageRow) -> DataResourceView {
         status: row.resource.status,
         declared_schema_ref: row.resource.declared_schema_ref,
         source_kind: row.resource.source_kind,
+        resource_kind: row.resource.resource_kind,
         schema: serde_json::from_str(&row.resource.schema_json).unwrap_or(Value::Null),
         schema_hash: row.resource.schema_hash,
         content_hash: row.normalized_sha256,

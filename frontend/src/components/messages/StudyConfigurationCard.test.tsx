@@ -421,4 +421,48 @@ describe('StudyConfigurationCard', () => {
     fireEvent.click(screen.getByRole('button', { name: '确认并生成脚本' }))
     await waitFor(() => expect(confirmStudyConfiguration).toHaveBeenCalledWith('41', 7, expect.any(String)))
   })
+
+  it('routes the 34th strategy input to the AOE card and gates sidecar results', () => {
+    const collecting = configuration({
+      status: 'collecting_inputs',
+      inputs: [{
+        inputId: 'strategy', alias: 'strategy', kind: 'data', schemaRef: 'frames.strategy',
+        required: false, position: 34, binding: {resourceId: null},
+        resourceOptions: [{resourceId: 'dr_strategy', displayName: '电压策略', alias: 'voltage_cap', contentHash: '0123456789abcdef', rowCount: 0}],
+      }],
+      results: {
+        available: [
+          {id: 'bus_voltage', name: 'bus_voltage', schemaRef: 'qsts_outputs.bus_voltage', description: '母线电压', recommended: true},
+          {id: 'strategy_summary', name: 'strategy_summary', schemaRef: 'qsts_outputs.strategy_summary', description: '策略汇总', recommended: false},
+        ],
+        selected: ['bus_voltage'], constraints: [],
+      },
+    })
+    render(<StudyConfigurationCard message={message(collecting)} notify={vi.fn()} />)
+
+    expect(screen.getByText('自定义控制策略（AOE）')).toBeInTheDocument()
+    expect(screen.getByRole('combobox', {name: 'AOE 策略包'})).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', {name: /strategy_summary/})).toBeDisabled()
+  })
+
+  it('keeps the optional strategy selector available at ready_to_confirm', () => {
+    const ready = configuration({
+      status: 'ready_to_confirm',
+      inputs: [{
+        inputId: 'strategy', alias: 'strategy', kind: 'data', schemaRef: 'frames.strategy',
+        required: false, position: 34, binding: {resourceId: null},
+        resourceOptions: [{resourceId: 'dr_strategy', displayName: '电压策略', alias: 'voltage_cap', contentHash: '0123456789abcdef', rowCount: 0}],
+      }],
+      results: {
+        available: [
+          {id: 'bus_voltage', name: 'bus_voltage', schemaRef: 'qsts_outputs.bus_voltage', description: '母线电压', recommended: true},
+        ],
+        selected: ['bus_voltage'], constraints: [],
+      },
+    })
+    render(<StudyConfigurationCard message={message(ready)} notify={vi.fn()} />)
+
+    expect(screen.getByText('自定义控制策略（AOE）')).toBeInTheDocument()
+    expect(screen.getByRole('button', {name: '确认并生成脚本'})).toBeInTheDocument()
+  })
 })

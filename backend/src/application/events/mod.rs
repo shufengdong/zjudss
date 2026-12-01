@@ -639,6 +639,7 @@ mod tests {
             id: 7,
             run_id: Some(2),
             analysis_run_id: None,
+            cosim_run_id: None,
             artifact_id: Some(3),
             result_name: "voltage".into(),
             schema_json: serde_json::json!([{

@@ -7,6 +7,7 @@ import ConfigurationSummaryCard from '../studies/ConfigurationSummaryCard'
 import FacadeChoiceCard from '../studies/FacadeChoiceCard'
 import ResourceBindingCard from '../studies/ResourceBindingCard'
 import ResultSelectionCard from '../studies/ResultSelectionCard'
+import StrategyInputCard from '../studies/StrategyInputCard'
 import StructParameterCard from '../studies/StructParameterCard'
 
 const id = () => crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`
@@ -36,6 +37,7 @@ function StudyInputSection({ input, busy, onBind, onMap, onStruct }: {
   onStruct: (values: Record<string, unknown>) => void
 }) {
   if (input.kind === 'model') return <ReadyInput input={input} text={input.binding.modelTableName ? '已就绪' : '等待 active 模型'} />
+  if (input.schemaRef === 'frames.strategy') return <StrategyInputCard input={input} busy={busy} onSave={onBind} />
   if (mappingFlag(input, 'selectionRequired')) return <ResourceBindingCard input={input} busy={busy} onSave={onBind} />
   if (input.kind === 'struct' && input.structCard) return <StructParameterCard input={input} busy={busy} onSave={onStruct} />
   if (input.binding.resourceId) return <ReadyInput input={input} />
@@ -47,6 +49,7 @@ function StudyInputSection({ input, busy, onBind, onMap, onStruct }: {
 export default function StudyConfigurationCard({ message, onWorkflowStarted, notify }: { message: StudyConfigMessage; onWorkflowStarted?: () => void; notify: (text: string) => void }) {
   const { configuration, busy, error, mutate } = useStudyConfiguration(message.card.actionCard)
   const configId = String(configuration.id), collapseKey = `study-configuration:${message.card.configurationId}:collapsed`
+  const strategyBound = configuration.inputs.some(input => input.schemaRef === 'frames.strategy' && Boolean(input.binding.resourceId))
   const [collapsed, setCollapsed] = useState(() => readCollapsed(collapseKey))
   const run = async (action: Parameters<typeof mutate>[0], successText?: string) => { const result = await mutate(action); if (result === null && error) notify(error); else if (successText) notify(successText) }
   useEffect(() => { if (error) { writeCollapsed(collapseKey, false); setCollapsed(false) } }, [collapseKey, error])
@@ -68,7 +71,15 @@ export default function StudyConfigurationCard({ message, onWorkflowStarted, not
         onStruct={(values) => void run((current) => updateStudyStruct(configId, input.inputId, { expectedRevision: current.revision, values }), '参数已保存 ✓')}
         onMap={(sourceResourceId, mappings) => void run((current) => mapStudyResource(configId, input.inputId, { expectedRevision: current.revision, sourceResourceId, displayName: `${input.alias} 映射`, alias: `${input.alias}_mapped`, mappings }), '映射已生成 ✓')}
       />)}
-      {['collecting_inputs', 'ready_to_confirm'].includes(configuration.status) && <ResultSelectionCard card={configuration.results} busy={busy} onSave={(results) => void run((current) => selectStudyResults(configId, current.revision, results), '结果已更新 ✓')} />}
+      {configuration.status === 'ready_to_confirm' && configuration.inputs.filter((input) => input.schemaRef === 'frames.strategy').map((input) => <StudyInputSection
+        key={input.inputId}
+        input={input}
+        busy={busy}
+        onBind={(resourceId) => void run((current) => bindStudyResource(configId, input.inputId, current.revision, resourceId), '策略选择已更新 ✓')}
+        onStruct={() => undefined}
+        onMap={() => undefined}
+      />)}
+      {['collecting_inputs', 'ready_to_confirm'].includes(configuration.status) && <ResultSelectionCard card={configuration.results} busy={busy} strategyEnabled={strategyBound} onSave={(results) => void run((current) => selectStudyResults(configId, current.revision, results), '结果已更新 ✓')} />}
       {configuration.status === 'ready_to_confirm' && <ConfigurationSummaryCard configuration={configuration} busy={busy} onConfirm={() => void (async () => { try { await confirmStudyConfiguration(configId, configuration.revision, id()); notify('已确认，正在生成并执行脚本'); onWorkflowStarted?.() } catch (cause) { notify(cause instanceof Error ? cause.message : '确认失败') } })()} />}
     </>}
   </article>

@@ -86,7 +86,27 @@ impl EngineResourceSnapshot {
         contract_version: impl Into<String>,
         source_root: PathBuf,
     ) -> Self {
-        let catalog_json = serde_json::json!({
+        Self::minimal_with_strategy(id, contract_version, source_root, false)
+    }
+
+    /// 带 AOE 第 34 个 strategy 输入与侧车结果的测试快照。
+    #[cfg(any(test, feature = "e2e-test"))]
+    pub(crate) fn minimal_strategy(
+        id: impl Into<String>,
+        contract_version: impl Into<String>,
+        source_root: PathBuf,
+    ) -> Self {
+        Self::minimal_with_strategy(id, contract_version, source_root, true)
+    }
+
+    #[cfg(any(test, feature = "e2e-test"))]
+    fn minimal_with_strategy(
+        id: impl Into<String>,
+        contract_version: impl Into<String>,
+        source_root: PathBuf,
+        include_strategy: bool,
+    ) -> Self {
+        let mut catalog_json = serde_json::json!({
             "schema_version": 3,
             "frames": {
                 "table": {"contract": {
@@ -101,7 +121,8 @@ impl EngineResourceSnapshot {
                     "columnPolicy":{"mode":"open","unknownColumns":"ignored"},
                     "columns":[
                         {"name":"base_frequency_hz","dtype":"f64","required":false,"nullable":true,"unit":"Hz","card":{"default":{"state":"omitted"},"unit":{"state":"value","value":"Hz"},"range":{"state":"bounded","minimum":0,"maximum":null,"minimumInclusive":false,"maximumInclusive":false},"enum":{"state":"not_applicable"},"visibleWhen":{"state":"always"},"enabledWhen":{"state":"always"}}},
-                        {"name":"max_iter","dtype":"u32","required":false,"nullable":true,"unit":"not_applicable","card":{"default":{"state":"value","value":100},"unit":{"state":"not_applicable"},"range":{"state":"bounded","minimum":0,"maximum":null,"minimumInclusive":false,"maximumInclusive":false},"enum":{"state":"not_applicable"},"visibleWhen":{"state":"always"},"enabledWhen":{"state":"always"}}}
+                        {"name":"max_iter","dtype":"u32","required":false,"nullable":true,"unit":"not_applicable","card":{"default":{"state":"value","value":100},"unit":{"state":"not_applicable"},"range":{"state":"bounded","minimum":0,"maximum":null,"minimumInclusive":false,"maximumInclusive":false},"enum":{"state":"not_applicable"},"visibleWhen":{"state":"always"},"enabledWhen":{"state":"always"}}},
+                        {"name":"line_model","dtype":"str","required":false,"nullable":true,"unit":"not_applicable","card":{"default":{"state":"value","value":"modified"},"unit":{"state":"not_applicable"},"range":{"state":"not_applicable"},"enum":{"state":"values","values":["modified","exact"],"caseInsensitive":true},"visibleWhen":{"state":"always"},"enabledWhen":{"state":"always"}}}
                     ],
                     "stableKeys":[], "sortKeys":[], "columnAliases":{},
                     "allowedConversions":[], "rules":[], "source":["zjudss://test"]
@@ -118,11 +139,105 @@ impl EngineResourceSnapshot {
             },
             "dtype_grammar": {
                 "version":1,
-                "primitives":{"str":{"arrow":"Utf8"},"f64":{"arrow":"Float64"},"u32":{"arrow":"UInt32"}},
+                "primitives":{"str":{"arrow":"Utf8"},"f64":{"arrow":"Float64"},"u32":{"arrow":"UInt32"},"u64":{"arrow":"UInt64"},"bool":{"arrow":"Boolean"}},
                 "constructors":{}, "semantic_types":{}, "upload_conversions":{}
             }
         });
-        let study_facades_json = serde_json::json!({
+        if include_strategy {
+            catalog_json["frames"]["strategy"] = serde_json::json!({
+                "contract": {
+                    "kind":"data", "rowCount":"zero_or_one", "shape":"uniform",
+                    "columnPolicy":{"mode":"closed","unknownColumns":"forbidden"},
+                    "columns":[
+                        {"name":"strategy_dir","dtype":"str","required":true,"nullable":false,"unit":"not_applicable"},
+                        {"name":"enabled","dtype":"bool","required":false,"nullable":false,"unit":"not_applicable"}
+                    ],
+                    "stableKeys":[], "sortKeys":[], "columnAliases":{},
+                    "allowedConversions":[], "rules":[], "source":["zjudss://test"]
+                }
+            });
+            catalog_json["frames"]["para"]["contract"]["columns"]
+                .as_array_mut()
+                .expect("minimal para columns")
+                .push(serde_json::json!({
+                    "name":"result","dtype":"str","required":false,"nullable":true,"unit":"not_applicable",
+                    "card":{
+                        "default":{"state":"omitted"},"unit":{"state":"not_applicable"},
+                        "range":{"state":"not_applicable"},"enum":{"state":"not_applicable"},
+                        "visibleWhen":{"state":"always"},"enabledWhen":{"state":"always"}
+                    }
+                }));
+            catalog_json["frames"]["solution"] = serde_json::json!({
+                "contract": {
+                    "kind":"struct", "rowCount":"zero_or_one", "shape":"uniform",
+                    "columnPolicy":{"mode":"open","unknownColumns":"ignored"},
+                    "columns":[
+                        {"name":"control_mode","dtype":"str","required":false,"nullable":true,"unit":"not_applicable",
+                         "card":{
+                            "default":{"state":"value","value":"STATIC"},
+                            "unit":{"state":"not_applicable"},
+                            "range":{"state":"not_applicable"},
+                            "enum":{"state":"values","values":["STATIC","TIME"],"caseInsensitive":true},
+                            "visibleWhen":{"state":"always"},"enabledWhen":{"state":"always"}
+                         }}
+                    ],
+                    "stableKeys":[], "sortKeys":[], "columnAliases":{},
+                    "allowedConversions":[], "rules":[], "source":["zjudss://test"]
+                }
+            });
+            catalog_json["frames"]["fault"] = serde_json::json!({
+                "contract": {
+                    "kind":"data", "rowCount":"zero_or_more", "shape":"uniform",
+                    "columnPolicy":{"mode":"open","unknownColumns":"ignored"},
+                    "columns":[
+                        {"name":"bus","dtype":"str","required":true,"nullable":false,"unit":"not_applicable"},
+                        {"name":"kind","dtype":"str","required":true,"nullable":false,"unit":"not_applicable"}
+                    ],
+                    "stableKeys":[], "sortKeys":[], "columnAliases":{},
+                    "allowedConversions":[], "rules":[], "source":["zjudss://test"]
+                }
+            });
+            catalog_json["result_frames"]["strategy_summary"] = serde_json::json!({
+                "contract": {
+                    "kind":"result", "rowCount":"one", "shape":"uniform",
+                    "columnPolicy":{"mode":"closed","unknownColumns":"forbidden"},
+                    "columns":[
+                        {"name":"scan_count","dtype":"u64","required":true,"nullable":false,"unit":"not_applicable"},
+                        {"name":"skipped_count","dtype":"u64","required":true,"nullable":false,"unit":"not_applicable"}
+                    ],
+                    "stableKeys":[], "sortKeys":[], "columnAliases":{},
+                    "allowedConversions":[], "rules":[], "source":["zjudss://test"]
+                }
+            });
+            catalog_json["result_frames"]["strategy_step"] = serde_json::json!({
+                "contract": {
+                    "kind":"result", "rowCount":"zero_or_more", "shape":"uniform",
+                    "columnPolicy":{"mode":"closed","unknownColumns":"forbidden"},
+                    "columns":[
+                        {"name":"step_index","dtype":"u64","required":true,"nullable":false,"unit":"not_applicable"},
+                        {"name":"planned_time_s","dtype":"f64","required":true,"nullable":false,"unit":"s"},
+                        {"name":"control_time_s","dtype":"f64","required":true,"nullable":false,"unit":"s"},
+                        {"name":"candidate_version","dtype":"u64","required":true,"nullable":false,"unit":"not_applicable"},
+                        {"name":"model_id","dtype":"u64","required":true,"nullable":true,"unit":"not_applicable"},
+                        {"name":"row_kind","dtype":"str","required":true,"nullable":false,"unit":"not_applicable"}
+                    ],
+                    "stableKeys":[], "sortKeys":[], "columnAliases":{},
+                    "allowedConversions":[], "rules":[], "source":["zjudss://test"]
+                }
+            });
+            catalog_json["result_frames"]["execution_trace"] = serde_json::json!({
+                "contract": {
+                    "kind":"result", "rowCount":"zero_or_more", "shape":"uniform",
+                    "columnPolicy":{"mode":"closed","unknownColumns":"forbidden"},
+                    "columns":[
+                        {"name":"step_index","dtype":"u64","required":true,"nullable":false,"unit":"not_applicable"}
+                    ],
+                    "stableKeys":[], "sortKeys":[], "columnAliases":{},
+                    "allowedConversions":[], "rules":[], "source":["zjudss://test"]
+                }
+            });
+        }
+        let mut study_facades_json = serde_json::json!({
             "schema_version":1,
             "facades":[{
                 "id":"test", "function":"test", "family":"test", "title":"测试",
@@ -155,6 +270,58 @@ impl EngineResourceSnapshot {
                 "resultSelector":{"input":"para","field":"result","valueSource":"profile.resultMap(manifest.projection.results)"}
             }]
         });
+        if include_strategy {
+            let facade = &mut study_facades_json["facades"][0];
+            facade["inputs"]
+                .as_array_mut()
+                .expect("minimal facade inputs")
+                .push(serde_json::json!({
+                    "id":"strategy","alias":"strategy","inputKind":"data",
+                    "schemaRef":"frames.strategy","required":true,"position":3
+                }));
+            facade["inputs"]
+                .as_array_mut()
+                .expect("minimal facade inputs")
+                .push(serde_json::json!({
+                    "id":"solution","alias":"solution","inputKind":"struct",
+                    "schemaRef":"frames.solution","required":false,"position":4
+                }));
+            facade["inputs"]
+                .as_array_mut()
+                .expect("minimal facade inputs")
+                .push(serde_json::json!({
+                    "id":"fault","alias":"fault","inputKind":"data",
+                    "schemaRef":"frames.fault","required":false,"position":5
+                }));
+            facade["results"]
+                .as_array_mut()
+                .expect("minimal facade results")
+                .push(serde_json::json!({
+                    "id":"strategy_summary","name":"strategy_summary",
+                    "schemaRef":"result_frames.strategy_summary",
+                    "description":"AOE 策略汇总","recommended":false
+                }));
+            facade["results"]
+                .as_array_mut()
+                .expect("minimal facade results")
+                .push(serde_json::json!({
+                    "id":"strategy_step","name":"strategy_step",
+                    "schemaRef":"result_frames.strategy_step",
+                    "description":"AOE 策略逐步审计","recommended":false
+                }));
+            facade["results"]
+                .as_array_mut()
+                .expect("minimal facade results")
+                .push(serde_json::json!({
+                    "id":"execution_trace","name":"execution_trace",
+                    "schemaRef":"result_frames.execution_trace",
+                    "description":"执行轨迹","recommended":false
+                }));
+            facade["resultConstraints"] = serde_json::json!([
+                {"type":"default_results","results":["result"]},
+                {"type":"ordered_unique_selection","selector":"para.result","minimum":1,"bindingCount":"selected_result_count"}
+            ]);
+        }
         let mut schemas = SchemaRegistry::from_catalog(&catalog_json)
             .expect("embedded minimal schema catalog must be valid");
         let facades = FacadeRegistry::from_catalogs(&study_facades_json, &mut schemas)

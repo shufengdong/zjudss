@@ -1,7 +1,7 @@
-//! Z4：`sparrowzz/dss/helics` 文档/catalog/案例快照与按需知识。
+//! Z4：`sparrowzz/dss/helics` 案例与 `sparrowzz/dss/docs` HELICS 文档/catalog 快照。
 //!
 //! 该快照与 tensoreval 的 `EngineResourceSnapshot` 完全独立：只在配置
-//! `PSA_HELICS_BIN` 时加载，校验 `docs/catalog`、已发布案例和发行二进制能力，
+//! `PSA_HELICS_BIN` 时加载，校验 HELICS docs catalog、已发布案例和发行二进制能力，
 //! 并按本次实际读取字节发布不可变身份。文档不是案例；案例发现必须与 catalog
 //! 精确一致。
 
@@ -60,7 +60,7 @@ pub struct HelicsPccDefault {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// 文档章节；`id` 来自 `document_index.json`，跨版本稳定。
+/// 文档章节；`id` 来自 `helics-document_index.json`，跨版本稳定。
 pub struct HelicsDocSection {
     pub id: String,
     pub title: String,
@@ -96,11 +96,17 @@ pub struct HelicsResourceSnapshot {
 }
 
 impl HelicsResourceSnapshot {
-    /// 从 `SPARROWZZ_DIR/dss/helics` 加载并验证文档、catalog 与全部案例。
+    /// 从 `SPARROWZZ_DIR/dss/helics` 与 `SPARROWZZ_DIR/dss/docs` 加载并验证案例、文档和 catalog。
     pub fn load(
         sparrowzz_dir: &Path,
         capabilities: &HelicsCapabilities,
     ) -> Result<Self, EngineResourceError> {
+        let sparrowzz_dir = sparrowzz_dir.canonicalize().map_err(|error| {
+            EngineResourceError::new(
+                "helics_resource_root_invalid",
+                format!("{} 不可用：{error}", sparrowzz_dir.display()),
+            )
+        })?;
         let root = sparrowzz_dir.join("dss/helics");
         let root = root.canonicalize().map_err(|error| {
             EngineResourceError::new(
@@ -114,7 +120,19 @@ impl HelicsResourceSnapshot {
                 "dss/helics 不是目录",
             ));
         }
-        let docs_root = root.join("docs");
+        let docs_root = sparrowzz_dir.join("dss/docs");
+        let docs_root = docs_root.canonicalize().map_err(|error| {
+            EngineResourceError::new(
+                "helics_resource_root_invalid",
+                format!("{} 不可用：{error}", docs_root.display()),
+            )
+        })?;
+        if !docs_root.is_dir() {
+            return Err(EngineResourceError::new(
+                "helics_resource_root_invalid",
+                "dss/docs 不是目录",
+            ));
+        }
         let (docs_manifest, docs_manifest_sha256) = load_docs_manifest(&docs_root)?;
         check_engine_contract(&docs_root, capabilities, &docs_manifest)?;
         let sections = load_docs_sections(&docs_root, &docs_manifest)?;
@@ -346,7 +364,7 @@ struct CaseFile {
 }
 
 fn load_docs_manifest(docs_root: &Path) -> Result<(DocsManifest, String), EngineResourceError> {
-    let path = docs_root.join("catalog/manifest.json");
+    let path = docs_root.join("catalog/helics-manifest.json");
     let bytes = fs::read(&path).map_err(|error| {
         EngineResourceError::new(
             "helics_docs_missing",
@@ -410,7 +428,7 @@ fn load_docs_manifest(docs_root: &Path) -> Result<(DocsManifest, String), Engine
             ));
         }
     }
-    let index_path = docs_root.join("catalog/document_index.json");
+    let index_path = docs_root.join("catalog/helics-document_index.json");
     let index: DocumentIndex = read_json(&index_path)?;
     if index.schema_id != "psa-helics.docs.index" || index.schema_version != DOCS_SCHEMA_VERSION {
         return Err(EngineResourceError::new(
@@ -439,27 +457,7 @@ fn load_docs_manifest(docs_root: &Path) -> Result<(DocsManifest, String), Engine
             ));
         }
     }
-    verify_docs_tree(docs_root, &seen)?;
     Ok((manifest, sha256(&bytes)))
-}
-
-fn verify_docs_tree(
-    docs_root: &Path,
-    listed: &BTreeSet<String>,
-) -> Result<(), EngineResourceError> {
-    let mut actual = BTreeSet::new();
-    collect_relative(docs_root, docs_root, &mut actual)?;
-    actual.remove("catalog/manifest.json");
-    if actual != *listed {
-        return Err(EngineResourceError::new(
-            "helics_docs_invalid",
-            format!(
-                "docs 文件集合与 manifest 不一致：{:?}",
-                actual.difference(listed).collect::<Vec<_>>()
-            ),
-        ));
-    }
-    Ok(())
 }
 
 fn load_docs_sections(
@@ -497,7 +495,7 @@ fn check_engine_contract(
     capabilities: &HelicsCapabilities,
     manifest: &DocsManifest,
 ) -> Result<(), EngineResourceError> {
-    let engine: EngineJson = read_json(&docs_root.join("catalog/engine.json"))?;
+    let engine: EngineJson = read_json(&docs_root.join("catalog/helics-engine.json"))?;
     if engine.engine_kind != capabilities.engine_kind
         || engine.engine_contract != capabilities.engine_contract
         || engine.engine_contract != manifest.engine_contract
@@ -516,31 +514,40 @@ fn check_engine_contract(
             "文档 case schema 与发行二进制不一致",
         ));
     }
-    let declared: BTreeSet<_> = engine.capabilities.iter().map(String::as_str).collect();
-    let binary: BTreeSet<_> = capabilities
+    let binary_capabilities: BTreeSet<_> = capabilities
         .capabilities
         .iter()
         .map(String::as_str)
         .collect();
-    if declared != binary {
-        return Err(EngineResourceError::new(
-            "helics_docs_contract_mismatch",
-            "文档能力集合与发行二进制不一致",
-        ));
+    for capability in &engine.capabilities {
+        if !binary_capabilities.contains(capability.as_str()) {
+            return Err(EngineResourceError::new(
+                "helics_docs_contract_mismatch",
+                format!("文档声明了发行二进制不具备的能力 {capability}"),
+            ));
+        }
     }
+    let binary_roles: BTreeSet<_> = capabilities.roles.iter().map(String::as_str).collect();
     for role in &engine.roles {
-        if !capabilities.roles.iter().any(|value| value == role) {
+        if !binary_roles.contains(role.as_str()) {
             return Err(EngineResourceError::new(
                 "helics_docs_contract_mismatch",
                 format!("文档声明的角色 {role} 不在发行二进制中"),
             ));
         }
     }
-    if !engine.output_formats.iter().any(|value| value == "parquet") {
-        return Err(EngineResourceError::new(
-            "helics_docs_contract_mismatch",
-            "文档未声明 parquet 输出",
-        ));
+    let binary_formats: BTreeSet<_> = capabilities
+        .output_formats
+        .iter()
+        .map(String::as_str)
+        .collect();
+    for format in &engine.output_formats {
+        if !binary_formats.contains(format.as_str()) {
+            return Err(EngineResourceError::new(
+                "helics_docs_contract_mismatch",
+                format!("文档声明了发行二进制不支持的输出格式 {format}"),
+            ));
+        }
     }
     Ok(())
 }
@@ -700,12 +707,16 @@ struct AssetsMicrogrid {
     id: String,
     #[serde(default)]
     pcc_bus: String,
-    #[serde(default)]
-    pcc_low_bus: String,
+    #[serde(default = "default_microgrid_bus")]
+    microgrid_bus: String,
     #[serde(default)]
     interface_zb_r: f64,
     #[serde(default)]
     interface_zb_x: f64,
+}
+
+fn default_microgrid_bus() -> String {
+    "650".into()
 }
 
 #[derive(Deserialize)]
@@ -793,7 +804,7 @@ fn case_layout(
             .map(|grid| HelicsPccDefault {
                 microgrid: grid.id.clone(),
                 distribution_bus: grid.pcc_bus.clone(),
-                microgrid_bus: grid.pcc_low_bus.clone(),
+                microgrid_bus: grid.microgrid_bus.clone(),
                 zb_r: grid.interface_zb_r,
                 zb_x: grid.interface_zb_x,
             })

@@ -49,8 +49,17 @@ pub fn build_argument_signature(aliases: &[String]) -> String {
     aliases.join(", ")
 }
 
-pub fn build_result_binding(_result_names: &[String]) -> String {
-    "result".to_string()
+pub fn build_result_binding(result_names: &[String]) -> String {
+    if result_names.len() == 1 && simple_binding_name(&result_names[0]) {
+        return result_names[0].clone();
+    }
+    format!("[{}]", result_names.join(", "))
+}
+
+fn simple_binding_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    matches!(chars.next(), Some('a'..='z' | 'A'..='Z' | '_'))
+        && chars.all(|character| character.is_ascii_alphanumeric() || character == '_')
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -231,19 +240,18 @@ mod tests {
 
     #[test]
     fn builds_argument_signature_and_result_binding() {
-        let aliases = vec![
-            "bus".into(),
-            "line".into(),
-            "monitor_input".into(),
-        ];
+        let aliases = vec!["bus".into(), "line".into(), "monitor_input".into()];
         assert_eq!(
             build_argument_signature(&aliases),
             "bus, line, monitor_input"
         );
         assert_eq!(build_result_binding(&["result".into()]), "result");
         assert_eq!(
-            build_result_binding(&["execution.bus_voltage".into(), "fault_study.fault_result".into()]),
-            "result"
+            build_result_binding(&[
+                "execution.bus_voltage".into(),
+                "fault_study.fault_result".into()
+            ]),
+            "[execution.bus_voltage, fault_study.fault_result]"
         );
     }
 }

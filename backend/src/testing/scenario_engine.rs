@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use arrow_array::builder::{Float64Builder, LargeListBuilder, ListBuilder};
-use arrow_array::{ArrayRef, Float64Array, RecordBatch, StringArray, StringViewArray};
+use arrow_array::{ArrayRef, Float64Array, RecordBatch, StringArray, StringViewArray, UInt64Array};
 use arrow_schema::{DataType, Field, Schema};
 use async_trait::async_trait;
 use parquet::arrow::ArrowWriter;
@@ -42,6 +42,11 @@ pub enum EngineScenario {
     Success(Vec<DatasetFixture>),
     IdSuccess(Vec<IdDatasetFixture>),
     BusVoltageSuccess,
+    /// 按名称写入 AOE 策略研究主结果与侧车结果；可选地把输入树快照到测试目录。
+    StrategySuccess {
+        names: Vec<String>,
+        capture_input: Option<PathBuf>,
+    },
     ChartWorkbenchSuccess,
     InspectFailure,
     RunFailure,
@@ -218,6 +223,34 @@ impl ScenarioEngine {
             EngineScenario::IdSuccess(fixtures) => {
                 for fixture in fixtures {
                     write_id_fixture(&spec.result_dir, &fixture)?;
+                }
+                validate_outputs(&spec.result_dir, self.inner.limits)
+            }
+            EngineScenario::StrategySuccess {
+                names,
+                capture_input,
+            } => {
+                if let Some(capture) = capture_input {
+                    copy_tree(&spec.input_tree, capture.as_path())?;                }
+                for name in &names {
+                    match name.as_str() {
+                        "result" => write_id_fixture(
+                            &spec.result_dir,
+                            &IdDatasetFixture {
+                                name: name.clone(),
+                                ids: vec!["row-1".into()],
+                            },
+                        )?,
+                        "strategy_summary" => write_strategy_summary_fixture(&spec.result_dir, name)?,
+                        "strategy_step" => write_strategy_step_fixture(&spec.result_dir, name)?,
+                        "execution_trace" => write_execution_trace_fixture(&spec.result_dir, name)?,
+                        _ => {
+                            return Err(failure(
+                                "scenario_fixture_invalid",
+                                format!("未知策略结果: {name}"),
+                            ));
+                        }
+                    }
                 }
                 validate_outputs(&spec.result_dir, self.inner.limits)
             }
@@ -462,6 +495,111 @@ fn write_id_fixture(
         .map_err(|error| failure("scenario_write_failed", error.to_string()))
 }
 
+fn copy_tree(source: &std::path::Path, target: &std::path::Path) -> Result<(), AdapterError> {
+    std::fs::create_dir_all(target)
+        .map_err(|error| io_failure("scenario_capture_failed", error))?;
+    for entry in
+        std::fs::read_dir(source).map_err(|error| io_failure("scenario_capture_failed", error))?
+    {
+        let entry = entry.map_err(|error| io_failure("scenario_capture_failed", error))?;
+        let path = entry.path();
+        let destination = target.join(entry.file_name());
+        if path.is_dir() {
+            copy_tree(&path, &destination)?;
+        } else {
+            std::fs::copy(&path, &destination)
+                .map_err(|error| io_failure("scenario_capture_failed", error))?;
+        }
+    }
+    Ok(())
+}
+
+fn write_strategy_summary_fixture(
+    result_dir: &std::path::Path,
+    name: &str,
+) -> Result<(), AdapterError> {
+    validate_fixture_name(name)?;
+    let schema = Arc::new(Schema::new(vec![
+        Field::new("scan_count", DataType::UInt64, false),
+        Field::new("skipped_count", DataType::UInt64, false),
+    ]));
+    let batch = RecordBatch::try_new(
+        schema.clone(),
+        vec![
+            Arc::new(UInt64Array::from(vec![2])) as ArrayRef,
+            Arc::new(UInt64Array::from(vec![0])) as ArrayRef,
+        ],
+    )
+    .map_err(|error| failure("scenario_fixture_invalid", error.to_string()))?;
+    write_strategy_batch(result_dir, name, schema, &batch)
+}
+
+fn write_strategy_step_fixture(
+    result_dir: &std::path::Path,
+    name: &str,
+) -> Result<(), AdapterError> {
+    validate_fixture_name(name)?;
+    let schema = Arc::new(Schema::new(vec![
+        Field::new("step_index", DataType::UInt64, false),
+        Field::new("planned_time_s", DataType::Float64, false),
+        Field::new("control_time_s", DataType::Float64, false),
+        Field::new("candidate_version", DataType::UInt64, false),
+        Field::new("model_id", DataType::UInt64, true),
+        Field::new("row_kind", DataType::Utf8, false),
+    ]));
+    let batch = RecordBatch::try_new(
+        schema.clone(),
+        vec![
+            Arc::new(UInt64Array::from(vec![0])) as ArrayRef,
+            Arc::new(Float64Array::from(vec![60.0])) as ArrayRef,
+            Arc::new(Float64Array::from(vec![60.0])) as ArrayRef,
+            Arc::new(UInt64Array::from(vec![1])) as ArrayRef,
+            Arc::new(UInt64Array::from(vec![Some(1)])) as ArrayRef,
+            Arc::new(StringArray::from(vec!["control"])) as ArrayRef,
+        ],
+    )
+    .map_err(|error| failure("scenario_fixture_invalid", error.to_string()))?;
+    write_strategy_batch(result_dir, name, schema, &batch)
+}
+
+fn write_execution_trace_fixture(
+    result_dir: &std::path::Path,
+    name: &str,
+) -> Result<(), AdapterError> {
+    validate_fixture_name(name)?;
+    let schema = Arc::new(Schema::new(vec![Field::new(
+        "step_index",
+        DataType::UInt64,
+        false,
+    )]));
+    let batch = RecordBatch::try_new(
+        schema.clone(),
+        vec![Arc::new(UInt64Array::from(vec![0])) as ArrayRef],
+    )
+    .map_err(|error| failure("scenario_fixture_invalid", error.to_string()))?;
+    write_strategy_batch(result_dir, name, schema, &batch)
+}
+
+fn write_strategy_batch(
+    result_dir: &std::path::Path,
+    name: &str,
+    schema: Arc<Schema>,
+    batch: &RecordBatch,
+) -> Result<(), AdapterError> {
+    let file = std::fs::File::create(result_dir.join(format!("{name}.parquet")))
+        .map_err(|error| io_failure("scenario_write_failed", error))?;
+    let properties = WriterProperties::builder()
+        .set_compression(Compression::SNAPPY)
+        .set_created_by("scenario-engine-v1".to_string())
+        .build();
+    let mut writer = ArrowWriter::try_new(file, schema, Some(properties))
+        .map_err(|error| failure("scenario_write_failed", error.to_string()))?;
+    writer
+        .write(batch)
+        .and_then(|_| writer.close().map(|_| ()))
+        .map_err(|error| failure("scenario_write_failed", error.to_string()))
+}
+
 fn write_bus_voltage_fixture(result_dir: &std::path::Path) -> Result<(), AdapterError> {
     let mut value_metadata = HashMap::new();
     value_metadata.insert("unit".to_string(), "V".to_string());
@@ -573,6 +711,7 @@ fn scenario_name(scenario: &EngineScenario) -> &'static str {
         EngineScenario::Success(_) => "success",
         EngineScenario::IdSuccess(_) => "id_success",
         EngineScenario::BusVoltageSuccess => "bus_voltage_success",
+        EngineScenario::StrategySuccess { .. } => "strategy_success",
         EngineScenario::ChartWorkbenchSuccess => "chart_workbench_success",
         EngineScenario::InspectFailure => "inspect_failure",
         EngineScenario::RunFailure => "run_failure",

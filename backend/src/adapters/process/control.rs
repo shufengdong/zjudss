@@ -22,7 +22,11 @@ pub(crate) async fn run_command(
     retained_limit: usize,
     monitored_result_dir: Option<(&Path, OutputLimits)>,
 ) -> Result<ProcessOutcome, AdapterError> {
-    let directories = monitored_result_dir.map(|(path, limits)| MonitoredDirectory { path, limits, report: false });
+    let directories = monitored_result_dir.map(|(path, limits)| MonitoredDirectory {
+        path,
+        limits,
+        report: false,
+    });
     run_command_monitored(command, retained_limit, directories.as_slice()).await
 }
 
@@ -63,7 +67,10 @@ pub(crate) async fn run_command_monitored(
     })?;
     let stdout_task = tokio::spawn(capture_stream(stdout, retained_limit));
     let stderr_task = tokio::spawn(capture_stream(stderr, retained_limit));
-    let cleanup_target = directories.iter().map(|directory| directory.path.to_path_buf()).collect();
+    let cleanup_target = directories
+        .iter()
+        .map(|directory| directory.path.to_path_buf())
+        .collect();
     let mut guard = ProcessGroupGuard::new(pid, cleanup_target);
 
     let wait_result = if !directories.is_empty() {
@@ -200,12 +207,18 @@ mod tests {
         let redirect = if close_pipes { ">/dev/null 2>&1" } else { "" };
         let mut command = Command::new("/bin/sh");
         command.arg("-c").arg(format!(
-            "sleep 60 {redirect} & echo $! > '{}' ; exit 0", pid_file.display()
+            "sleep 60 {redirect} & echo $! > '{}' ; exit 0",
+            pid_file.display()
         ));
         let result = tokio::time::timeout(
-            Duration::from_secs(2), run_command(&mut command, 1024, None)
-        ).await;
-        let pid = std::fs::read_to_string(pid_file).unwrap().trim().to_string();
+            Duration::from_secs(2),
+            run_command(&mut command, 1024, None),
+        )
+        .await;
+        let pid = std::fs::read_to_string(pid_file)
+            .unwrap()
+            .trim()
+            .to_string();
         let completed = result.is_ok();
         let inactive = tokio::time::timeout(Duration::from_secs(2), async {
             loop {
@@ -215,13 +228,19 @@ mod tests {
                 }
                 tokio::task::yield_now().await;
             }
-        }).await.is_ok();
+        })
+        .await
+        .is_ok();
         if !inactive {
             let _ = nix::sys::signal::kill(
-                nix::unistd::Pid::from_raw(pid.parse().unwrap()), nix::sys::signal::Signal::SIGKILL
+                nix::unistd::Pid::from_raw(pid.parse().unwrap()),
+                nix::sys::signal::Signal::SIGKILL,
             );
         }
-        assert!(completed, "父进程退出后必须先终止持有双流的子进程，再等待 EOF");
+        assert!(
+            completed,
+            "父进程退出后必须先终止持有双流的子进程，再等待 EOF"
+        );
         assert!(inactive, "父进程退出后关闭双流的子进程也必须终止");
         assert!(result.unwrap().unwrap().status.success());
     }

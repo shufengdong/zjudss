@@ -45,6 +45,7 @@ fn services_for_session(
         session_id,
         request_message_id: 0,
         publication_authorized: false,
+        cosim_run_authorized: false,
         semaphore: Arc::new(Semaphore::new(1)),
         scope: principal.id.clone(),
         principal,
@@ -364,7 +365,7 @@ async fn data_resource_tools_list_read_rename_and_promote_owned_session_resource
 
 #[test]
 fn manifest_allowed_tools_equal_runtime_registry() {
-    let knowledge = AgentKnowledge::load_embedded("v4.5.0").unwrap();
+    let knowledge = AgentKnowledge::load_embedded("v5.0.0").unwrap();
     let mut manifest = knowledge.manifest.allowed_tools.clone();
     let mut runtime = tools::tool_implementation_names()
         .iter()
@@ -373,13 +374,17 @@ fn manifest_allowed_tools_equal_runtime_registry() {
     manifest.sort();
     runtime.sort();
 
-    assert_eq!(
-        runtime.len(),
-        31,
-        "runtime registry must contain 31 unique tools"
+    let registered_count = runtime.len();
+    assert!(
+        !runtime.iter().any(|tool| tool == "confirm_cosim_study"),
+        "最终用户确认不得暴露为 Agent 工具"
     );
     runtime.dedup();
-    assert_eq!(runtime.len(), 31, "runtime tool names must be unique");
+    assert_eq!(
+        runtime.len(),
+        registered_count,
+        "runtime tool names must be unique"
+    );
     assert!(!runtime.iter().any(|tool| tool == "create_dataset_view"));
     assert!(runtime.iter().any(|tool| tool == "publish_model_version"));
     assert!(runtime.iter().any(|tool| tool == "update_study_results"));
@@ -392,7 +397,7 @@ fn manifest_allowed_tools_equal_runtime_registry() {
 
 #[test]
 fn tool_catalog_rejects_a_manifest_tool_without_an_implementation() {
-    let mut knowledge = AgentKnowledge::load_embedded("v4.5.0").unwrap();
+    let mut knowledge = AgentKnowledge::load_embedded("v5.0.0").unwrap();
     knowledge
         .manifest
         .allowed_tools
@@ -1132,4 +1137,299 @@ async fn get_storage_usage_returns_current_scope_only() {
     assert_eq!(value["warningRatio"], 0.8);
     assert_eq!(value["isWarning"], false);
     assert_eq!(value["isExceeded"], false);
+}
+
+#[test]
+fn cosim_authorization_is_limited_to_an_explicit_current_command() {
+    for command in [
+        "启动联合仿真",
+        "请运行联合仿真。",
+        "run the confirmed cosimulation",
+    ] {
+        assert!(tools::cosim_run_intent_authorized(command), "{command}");
+    }
+    for message in [
+        "",
+        "不要启动联合仿真",
+        "如何运行联合仿真？",
+        "请准备联合仿真",
+        "之前我说启动联合仿真",
+        "启动联合仿真了吗",
+        "confirm and run cosimulation",
+    ] {
+        assert!(!tools::cosim_run_intent_authorized(message), "{message}");
+    }
+}
+
+#[tokio::test]
+async fn cosim_tools_enforce_current_session_and_explicit_run_authorization() {
+    use zjudss::tools::cosim::{
+        GetCosimRunTool, GetRunArgs, ReadCosimDatasetTool, ReadDatasetArgs, RunArgs,
+        RunCosimStudyTool, UpdateArgs, UpdateCosimStudyTool,
+    };
+    let app = TestApp::builder()
+        .cosim_engine(Arc::new(zjudss::testing::ScenarioCosimEngine::default()))
+        .spawn()
+        .await;
+    let user = principal("alice");
+    let first = app
+        .state
+        .session_repo
+        .create(&user.id, "当前会话", 1)
+        .await
+        .unwrap()
+        .id;
+    let other = app
+        .state
+        .session_repo
+        .create(&user.id, "其他会话", 1)
+        .await
+        .unwrap()
+        .id;
+    let service = app.state.cosim_study_service.as_ref().unwrap();
+    let study = service
+        .create(
+            &user.id,
+            zjudss::application::CreateCosimStudyRequest {
+                session_id: other,
+                template_case_id: "ieee34_one_microgrid".into(),
+                intent: serde_json::json!({}),
+            },
+        )
+        .await
+        .unwrap();
+    let scoped = services_for_session(&app, user.clone(), first);
+    let mut context = ToolContext::new();
+    let error = UpdateCosimStudyTool::new(scoped.clone())
+        .call(
+            &mut context,
+            UpdateArgs {
+                study_id: study.id,
+                expected_revision: 1,
+                federates: study.config.federates.clone(),
+                data_bindings: None,
+                structs: None,
+                pccs: None,
+                result_selection: None,
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, "not_found");
+    let error = RunCosimStudyTool::new(scoped.clone())
+        .call(
+            &mut context,
+            RunArgs {
+                study_id: study.id,
+                client_run_id: "foreign".into(),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, "not_found");
+    let scoped_other = services_for_session(&app, user.clone(), other);
+    let error = RunCosimStudyTool::new(scoped_other)
+        .call(
+            &mut context,
+            RunArgs {
+                study_id: study.id,
+                client_run_id: "unauthorized".into(),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, "cosim_run_authorization_required");
+    // 不伪造成功结果，仅建立真实仓储中的运行行以验证读取边界。
+    use zjudss::db::repositories::CosimRunRepo;
+    diesel::sql_query("INSERT INTO cosim_runs(session_id,study_id,study_revision,client_run_id,status,stage,helics_snapshot_id,config_sha256,work_dir,result_dir,report_dir,created_at_ms) VALUES(?1,?2,1,'read-boundary','queued','queued','e2e-cosim-snapshot',?3,'/tmp/unused','/tmp/unused/result','/tmp/unused/report',1)")
+        .bind::<diesel::sql_types::Integer,_>(other).bind::<diesel::sql_types::Integer,_>(study.id)
+        .bind::<diesel::sql_types::Text,_>("a".repeat(64)).execute(&mut app.pool.get().unwrap()).unwrap();
+    let run = CosimRunRepo::new(app.pool.clone())
+        .list_for_study(&user.id, study.id)
+        .await
+        .unwrap()
+        .remove(0);
+    let error = GetCosimRunTool::new(scoped.clone())
+        .call(&mut context, GetRunArgs { run_id: run.run.id })
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, "not_found");
+    let error = ReadCosimDatasetTool::new(scoped)
+        .call(
+            &mut context,
+            ReadDatasetArgs {
+                run_id: run.run.id,
+                dataset: "bus_voltage".into(),
+                offset: None,
+                limit: None,
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, "not_found");
+    assert_eq!(
+        CosimRunRepo::new(app.pool.clone())
+            .list_for_study(&user.id, study.id)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+const STRATEGY_MODEL: &str = "AOE ID,Enabled,AOE name,Trigger Type,Trigger Parameter,Variable Definition,\n70001,TRUE,cap,Event_Drive,,,\n,,,,,,\nAOE ID,event ID,Name,Type,Timeout(ms),Expression,\n70001,1,low,Condition,0,load_v < 228,\n70001,2,done,Condition,0,1,\n,,,,,,\nAOE ID,Source and Target Node,Name,Fail Mode,Type,Action Parameters1,Action Parameters2\n70001,1;2,close,DEFAULT,SET_POINTS,cap:1,\n";
+const STRATEGY_POINTS: &str = "alias,kind,element,phase,command,delay_s\ncap,capacitor_states,Capacitor.cap,,true,60\nload_v,bus_vmag,load,avg,false,\n";
+
+#[tokio::test]
+async fn strategy_tools_require_skill_publish_read_and_bind_owned_bundles() {
+    let app = TestApp::builder()
+        .catalog_mode(zjudss::testing::E2eCatalogMode::Strategy)
+        .spawn()
+        .await;
+    let user = principal("alice@example.com");
+    let session = app
+        .state
+        .session_repo
+        .create(&user.id, "strategy tools", 1)
+        .await
+        .unwrap();
+    let configuration = app
+        .state
+        .study_configuration_service
+        .prepare(
+            &user,
+            session.id,
+            zjudss::application::PrepareStudyRequest {
+                facade_id: "test".into(),
+                intent: serde_json::json!({"request":"AOE 策略工具"}),
+                derived_from_workflow_id: None,
+            },
+        )
+        .await
+        .unwrap();
+    let services = services_for_session(&app, user.clone(), session.id);
+    let mut context = ToolContext::new();
+
+    let create_args = || tools::strategy::CreateArgs {
+        display_name: "工具策略".into(),
+        alias: "tool_strategy".into(),
+        models: vec![tools::strategy::ModelArg {
+            name: "01.csv".into(),
+            csv: STRATEGY_MODEL.into(),
+        }],
+        points_csv: STRATEGY_POINTS.into(),
+        case_json: None,
+        explanation: "在低电压时投入电容。".into(),
+    };
+    let denied = tools::strategy::CreateStrategyBundleTool::new(services.clone())
+        .call(&mut context, create_args())
+        .await
+        .unwrap_err();
+    assert_eq!(denied.code, "skill_required");
+    let loaded = tools::load_agent_skill::LoadAgentSkillTool::new(services.clone())
+        .call(
+            &mut context,
+            tools::load_agent_skill::Args {
+                skill_id: "aoe-strategy".into(),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(loaded["id"], "aoe-strategy");
+
+    let created = tools::strategy::CreateStrategyBundleTool::new(services.clone())
+        .call(&mut context, create_args())
+        .await
+        .unwrap();
+    assert_eq!(created["resourceKind"], "aoe_strategy_bundle");
+    assert_eq!(created["declaredSchemaRef"], "frames.strategy");
+    let resource_id = created["id"].as_str().unwrap().to_string();
+    assert_eq!(created["lineage"]["origin"], "agent");
+
+    let listed = tools::strategy::ListStrategyBundlesTool::new(services.clone())
+        .call(&mut context, tools::strategy::ListArgs { limit: Some(10) })
+        .await
+        .unwrap();
+    let bundle = listed["bundles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|bundle| bundle["id"] == resource_id)
+        .unwrap();
+    assert_eq!(bundle["alias"], "tool_strategy");
+    assert!(bundle.get("schemaJson").is_none());
+    assert!(bundle.get("path").is_none());
+
+    let read = tools::strategy::ReadStrategyBundleTool::new(services.clone())
+        .call(
+            &mut context,
+            tools::strategy::ReadArgs {
+                resource_id: resource_id.clone(),
+                file: "models/01.csv".into(),
+            },
+        )
+        .await
+        .unwrap();
+    assert!(read["content"].as_str().unwrap().contains("AOE ID"));
+    let read_points = tools::strategy::ReadStrategyBundleTool::new(services.clone())
+        .call(
+            &mut context,
+            tools::strategy::ReadArgs {
+                resource_id: resource_id.clone(),
+                file: "points".into(),
+            },
+        )
+        .await
+        .unwrap();
+    assert!(read_points["content"].as_str().unwrap().contains("load_v"));
+    let forbidden = tools::strategy::ReadStrategyBundleTool::new(services.clone())
+        .call(
+            &mut context,
+            tools::strategy::ReadArgs {
+                resource_id: resource_id.clone(),
+                file: "case.json".into(),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(forbidden.code, "strategy_file_invalid");
+
+    let bound = tools::strategy::BindStudyStrategyTool::new(services.clone())
+        .call(
+            &mut context,
+            tools::strategy::BindArgs {
+                configuration_id: configuration.id,
+                expected_revision: configuration.revision,
+                strategy_resource_id: Some(resource_id.clone()),
+            },
+        )
+        .await
+        .unwrap();
+    let strategy_input = bound["inputs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|input| input["inputId"] == "strategy")
+        .unwrap();
+    assert_eq!(strategy_input["binding"]["resourceId"], resource_id);
+    assert_eq!(bound["revision"], configuration.revision + 1);
+
+    let unbound = tools::strategy::BindStudyStrategyTool::new(services)
+        .call(
+            &mut context,
+            tools::strategy::BindArgs {
+                configuration_id: configuration.id,
+                expected_revision: configuration.revision + 1,
+                strategy_resource_id: None,
+            },
+        )
+        .await
+        .unwrap();
+    let strategy_input = unbound["inputs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|input| input["inputId"] == "strategy")
+        .unwrap();
+    assert!(strategy_input["binding"]["resourceId"].is_null());
 }

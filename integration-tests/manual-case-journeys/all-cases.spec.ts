@@ -24,7 +24,7 @@ import {
 test.setTimeout(12 * 60 * 60_000)
 
 async function agentBundleEvidence() {
-  const root = resolve(process.cwd(), '../backend/resources/agent/v4')
+  const root = resolve(process.cwd(), '../backend/resources/agent/v5')
   const files: string[] = []
   const visit = async (directory: string, prefix = '') => {
     for (const entry of await readdir(directory, { withFileTypes: true })) {

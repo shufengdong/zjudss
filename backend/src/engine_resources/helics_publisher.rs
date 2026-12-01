@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use super::tree::{hash_bytes, hash_file, safe_file};
 use super::{EngineResourceError, HelicsResourceSnapshot};
 
-const SOURCE: &str = "source/dss/helics";
+const SOURCE: &str = "source";
 
 struct Staging(PathBuf);
 
@@ -57,7 +57,7 @@ pub(super) fn publish_snapshot(
 ) -> Result<PathBuf, EngineResourceError> {
     // 始终从已保存的身份锚点恢复预期集合，不能把变化后的源字节当作旧身份。
     let inventory = source_inventory(snapshot)?;
-    verify_source(&snapshot.root, &inventory)?;
+    verify_source(snapshot, &inventory)?;
     let parent = data_dir.join("helics-resources");
     fs::create_dir_all(&parent).map_err(EngineResourceError::io)?;
     let parent = parent.canonicalize().map_err(EngineResourceError::io)?;
@@ -70,7 +70,8 @@ pub(super) fn publish_snapshot(
         let frozen_root = staging.path().join(SOURCE);
         fs::create_dir_all(&frozen_root).map_err(EngineResourceError::io)?;
         for (relative, fingerprint) in &inventory {
-            let source = safe_file(&snapshot.root, relative)?;
+            let (source_root, source_relative) = source_location(snapshot, relative)?;
+            let source = safe_file(source_root, source_relative)?;
             let target = frozen_root.join(relative);
             fs::create_dir_all(target.parent().expect("资源文件有父目录"))
                 .map_err(EngineResourceError::io)?;
@@ -88,8 +89,8 @@ pub(super) fn publish_snapshot(
         }
         verify_published(&destination, &inventory, &metadata)?;
     }
-    snapshot.root = destination.join(SOURCE);
-    snapshot.docs_root = snapshot.root.join("docs");
+    snapshot.root = destination.join(SOURCE).join("dss/helics");
+    snapshot.docs_root = destination.join(SOURCE).join("dss/docs");
     for case in &mut snapshot.cases {
         case.root = snapshot.root.join(&case.case_id);
     }
@@ -100,35 +101,58 @@ fn source_inventory(
     snapshot: &HelicsResourceSnapshot,
 ) -> Result<BTreeMap<String, Fingerprint>, EngineResourceError> {
     require_directory(&snapshot.root)?;
+    require_directory(&snapshot.docs_root)?;
     let mut inventory = BTreeMap::new();
     add_anchor(
         &snapshot.root,
         "catalog.json",
+        "dss/helics/catalog.json",
         &snapshot.catalog_sha256,
         &mut inventory,
     )?;
     let docs = add_anchor(
-        &snapshot.root,
-        "docs/catalog/manifest.json",
+        &snapshot.docs_root,
+        "catalog/helics-manifest.json",
+        "dss/docs/catalog/helics-manifest.json",
         &snapshot.docs_manifest_sha256,
         &mut inventory,
     )?;
-    add_dependencies("docs", &docs, &mut inventory)?;
+    add_dependencies(&snapshot.docs_root, "dss/docs", &docs, &mut inventory)?;
     for case in &snapshot.cases {
         let manifest = add_anchor(
             &snapshot.root,
             &format!("{}/manifest.json", case.case_id),
+            &format!("dss/helics/{}/manifest.json", case.case_id),
             &case.manifest_sha256,
             &mut inventory,
         )?;
-        add_dependencies(&case.case_id, &manifest, &mut inventory)?;
+        add_dependencies(
+            &snapshot.root.join(&case.case_id),
+            &format!("dss/helics/{}", case.case_id),
+            &manifest,
+            &mut inventory,
+        )?;
     }
     Ok(inventory)
+}
+
+fn source_location<'a>(
+    snapshot: &'a HelicsResourceSnapshot,
+    relative: &'a str,
+) -> Result<(&'a Path, &'a str), EngineResourceError> {
+    if let Some(relative) = relative.strip_prefix("dss/helics/") {
+        return Ok((&snapshot.root, relative));
+    }
+    if let Some(relative) = relative.strip_prefix("dss/docs/") {
+        return Ok((&snapshot.docs_root, relative));
+    }
+    Err(invalid(format!("未知资源根：{relative}")))
 }
 
 fn add_anchor(
     root: &Path,
     relative: &str,
+    key: &str,
     expected_hash: &str,
     inventory: &mut BTreeMap<String, Fingerprint>,
 ) -> Result<Vec<u8>, EngineResourceError> {
@@ -138,7 +162,7 @@ fn add_anchor(
     }
     insert_file(
         inventory,
-        relative.to_owned(),
+        key.to_owned(),
         Fingerprint {
             byte_size: bytes.len() as u64,
             sha256: expected_hash.to_owned(),
@@ -148,6 +172,7 @@ fn add_anchor(
 }
 
 fn add_dependencies(
+    root: &Path,
     prefix: &str,
     bytes: &[u8],
     inventory: &mut BTreeMap<String, Fingerprint>,
@@ -165,6 +190,7 @@ fn add_dependencies(
         {
             return Err(invalid(format!("非法依赖路径：{}", file.path)));
         }
+        safe_file(root, &file.path)?;
         insert_file(inventory, relative, file.fingerprint)?;
     }
     Ok(())
@@ -182,23 +208,33 @@ fn insert_file(
 }
 
 fn verify_source(
-    root: &Path,
+    snapshot: &HelicsResourceSnapshot,
     inventory: &BTreeMap<String, Fingerprint>,
 ) -> Result<(), EngineResourceError> {
-    let mut actual = BTreeSet::new();
-    collect_files(root, root, &mut actual)?;
-    // 根目录 README 不参与引擎读取和身份，不进入冻结依赖。
-    actual.remove("README.md");
-    if actual != inventory.keys().cloned().collect() {
-        return Err(invalid("源资源文件闭包已变化"));
-    }
     for (relative, fingerprint) in inventory {
-        verify_file(root, relative, fingerprint)?;
+        let (root, path) = source_location(snapshot, relative)?;
+        verify_file(root, path, fingerprint)?;
+    }
+    // 案例根保持精确闭包；共享 docs 根还包含 AOE 等其它文档，只校验已声明的 HELICS 文件。
+    let mut actual = BTreeSet::new();
+    collect_files(&snapshot.root, &snapshot.root, &mut actual)?;
+    actual.remove("README.md");
+    let expected: BTreeSet<String> = inventory
+        .keys()
+        .filter_map(|relative| relative.strip_prefix("dss/helics/"))
+        .map(str::to_owned)
+        .collect();
+    if actual != expected {
+        return Err(invalid("源案例文件闭包已变化"));
     }
     Ok(())
 }
 
-fn verify_file(root: &Path, relative: &str, expected: &Fingerprint) -> Result<(), EngineResourceError> {
+fn verify_file(
+    root: &Path,
+    relative: &str,
+    expected: &Fingerprint,
+) -> Result<(), EngineResourceError> {
     let path = safe_file(root, relative)?;
     if fs::metadata(&path).map_err(EngineResourceError::io)?.len() != expected.byte_size
         || hash_file(&path)? != expected.sha256
@@ -217,7 +253,8 @@ fn snapshot_metadata(
         "schema_id": "psa-helics.zjudss-snapshot",
         "schema_version": 1,
         "id": snapshot.id,
-        "root": destination.join(SOURCE),
+        "root": destination.join(SOURCE).join("dss/helics"),
+        "docsRoot": destination.join(SOURCE).join("dss/docs"),
         "catalog_sha256": snapshot.catalog_sha256,
         "docs_manifest_sha256": snapshot.docs_manifest_sha256,
         "engine_kind": snapshot.engine_kind,
@@ -237,8 +274,8 @@ fn verify_published(
     metadata: &[u8],
 ) -> Result<(), EngineResourceError> {
     require_directory(destination)?;
-    let actual_metadata = fs::read(safe_file(destination, "manifest.json")?)
-        .map_err(EngineResourceError::io)?;
+    let actual_metadata =
+        fs::read(safe_file(destination, "manifest.json")?).map_err(EngineResourceError::io)?;
     if actual_metadata != metadata {
         return Err(invalid("已发布身份或文件清单不一致"));
     }
@@ -281,7 +318,10 @@ fn collect_files(
         } else if file_type.is_file() {
             files.insert(super::tree::portable_relative(root, &path)?);
         } else {
-            return Err(invalid(format!("资源只允许普通文件和目录：{}", path.display())));
+            return Err(invalid(format!(
+                "资源只允许普通文件和目录：{}",
+                path.display()
+            )));
         }
     }
     Ok(())

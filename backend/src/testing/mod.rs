@@ -25,3 +25,6 @@ pub use scripted_agent::{
     AgentTrace, AgentTraceCall, ScriptScenario, ScriptTurn, ScriptedAgentFactory,
 };
 pub use scripted_author::{AuthorTurn, ScriptedAuthor};
+
+mod scenario_cosim_engine;
+pub use scenario_cosim_engine::{CosimScenario, ScenarioCosimEngine, prepare_cosim_fixture};

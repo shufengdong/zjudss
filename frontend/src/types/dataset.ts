@@ -13,7 +13,7 @@ export type DatasetLineage =
   | DatasetLineageBase & {sourceKind:'data_resource';sourceDatasetId:null;sourceResourceId:string;modelVersionId:null;modelDataframeId:null}
   | DatasetLineageBase & {sourceKind:'active_model';sourceDatasetId:null;sourceResourceId:null;modelVersionId:string;modelDataframeId:string}
 export interface DatasetMetadata {
-  id:string; runId:string|null; analysisRunId:string|null; name:string; rowCount:number
+  id:string; runId:string|null; analysisRunId:string|null; cosimRunId?:string|null; name:string; rowCount:number
   sizeBytes:number; columns:ResultColumn[]; views:DatasetView[];schemaHash:string
   lineage:DatasetLineage[]
 }

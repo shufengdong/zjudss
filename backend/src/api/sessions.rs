@@ -195,6 +195,9 @@ pub async fn delete(
         .session_cancellations
         .cancel(&principal.id, session_id);
     state.events.unregister(session_id);
+    if let Some(cosim) = &state.cosim_execution_service {
+        cosim.stop_session(&principal.id, session_id).await;
+    }
     let artifacts = state.session_repo.delete(&principal.id, session_id).await?;
     for artifact_id in artifacts {
         let _ = state

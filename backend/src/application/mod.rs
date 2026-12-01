@@ -10,6 +10,7 @@ pub mod charting;
 pub mod chat;
 pub mod comparisons;
 pub mod cosim_execution;
+mod cosim_publication;
 pub mod cosim_studies;
 pub(crate) mod current_result_context;
 mod data_mapping;
@@ -43,7 +44,6 @@ pub mod upload_confirmation;
 mod upload_processing;
 pub mod uploads;
 pub mod versions;
-#[cfg(test)]
 mod workflow_result_contract;
 pub mod workflow_worker;
 
@@ -61,9 +61,9 @@ use crate::auth::AuthService;
 use crate::db::DbPool;
 use crate::db::repositories::{
     AnalysisRepo, ArtifactRepo, ChartViewRepo, ComparisonRepo, CosimRunRepo, CosimStudyRepo,
-    DataResourceRepo,
-    HistoryRepo, ManagedWorkflowRepo, MessageRepo, ResultRepo, RunRepo, ScriptRepo, SessionRepo,
-    StorageScopeRepo, StudyConfigurationRepo, UploadConfirmationRepo, UploadRepo, VersionRepo,
+    DataResourceRepo, HistoryRepo, ManagedWorkflowRepo, MessageRepo, ResultRepo, RunRepo,
+    ScriptRepo, SessionRepo, StorageScopeRepo, StudyConfigurationRepo, UploadConfirmationRepo,
+    UploadRepo, VersionRepo,
 };
 use crate::engine_resources::EngineResourceSnapshot;
 use crate::ingestion::ArchiveLimits;
@@ -80,16 +80,16 @@ pub use artifacts::{
 pub use case_import::{CaseImportError, CaseImportService};
 pub use charting::ChartService;
 pub use chat::ChatService;
+pub use comparisons::{ComparisonError, ComparisonService};
 pub use cosim_execution::{
-    CosimDatasetPage, CosimDatasetView, CosimExecutionService, CosimRunError, CosimRunView,
-    StartCosimRunRequest,
+    CosimDatasetPage, CosimDatasetView, CosimExecutionDependencies, CosimExecutionService,
+    CosimRunError, CosimRunView, StartCosimRunRequest,
 };
 pub use cosim_studies::{
     ConfirmCosimStudyRequest, CosimDataBinding, CosimFederate, CosimPcc, CosimPccTemplateView,
     CosimStructBinding, CosimStudyConfig, CosimStudyError, CosimStudyService, CosimStudyView,
     CosimTemplateView, CreateCosimStudyRequest, UpdateCosimStudyRequest,
 };
-pub use comparisons::{ComparisonError, ComparisonService};
 pub use data_mapping::{ColumnMapping, CreateMappedResourceRequest, DataMappingService};
 pub use data_resources::{
     DataResourceDeletionPreview, DataResourceDownload, DataResourceError, DataResourcePage,
@@ -427,16 +427,20 @@ impl AppState {
             )
         });
         let cosim_execution_service = match (cosim_engine.as_ref(), helics_resources.as_ref()) {
-            (Some(engine), Some(snapshot)) => Some(CosimExecutionService::new(
-                CosimRunRepo::new(pool.clone()),
-                CosimStudyRepo::new(pool.clone()),
-                VersionRepo::new(pool.clone()),
-                DataResourceRepo::new(pool.clone()),
-                artifact_service.clone(),
-                engine.clone(),
-                snapshot.clone(),
-                data_dir.clone(),
-            )),
+            (Some(engine), Some(snapshot)) => {
+                Some(CosimExecutionService::new(CosimExecutionDependencies {
+                    runs: CosimRunRepo::new(pool.clone()),
+                    studies: CosimStudyRepo::new(pool.clone()),
+                    versions: VersionRepo::new(pool.clone()),
+                    resources: DataResourceRepo::new(pool.clone()),
+                    artifacts: artifact_service.clone(),
+                    engine: engine.clone(),
+                    snapshot: snapshot.clone(),
+                    data_dir: data_dir.clone(),
+                    scheduler: scheduler.clone(),
+                    session_cancellations: session_cancellations.clone(),
+                }))
+            }
             _ => None,
         };
         let managed_workflow_service =

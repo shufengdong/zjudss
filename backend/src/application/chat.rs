@@ -109,6 +109,7 @@ impl ChatService {
             session_id,
             request_message_id: prompt_id,
             publication_authorized: tools::publication_intent_authorized(&prompt),
+            cosim_run_authorized: tools::cosim_run_intent_authorized(&prompt),
             semaphore: self.semaphore.clone(),
             scope: self.principal.id.clone(),
             principal: self.principal.clone(),

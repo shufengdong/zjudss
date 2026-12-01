@@ -5,7 +5,12 @@ set -eu
 : "${SPARROWZZ_DIR:?必须配置实际 sparrowzz 资源树}"
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$repo_root/backend"
-# 功能预检 + 单案例深度旅程，再对 catalog 中全部已发布 QSTS 案例执行
-# project→validate→run→5 类结果→replay。
-cargo test --locked --offline --features release-test --test helics_process_engine -- --test-threads=1 --nocapture
-cargo test --locked --offline --features release-test --test helics_release_cases -- --test-threads=1 --nocapture
+# 同一候选入口核验能力、真实资源、应用确认/组合/发布以及全案例重放。
+# real_engine_projects_validates_and_runs_one_microgrid
+# real_published_resources_load_with_generated_docs
+# confirmed_models_compose_run_and_publish_results
+# published_cases_project_validate_run_and_replay
+cargo test --locked --offline --features release-test \
+  --test helics_process_engine --test helics_resources \
+  --test helics_workflow --test helics_release_cases \
+  -- --test-threads=1 --nocapture

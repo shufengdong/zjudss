@@ -1083,7 +1083,7 @@
       name: cancellation_during_generation_execution_and_repair_stops_future_work
     - runner: rust
       file: backend/src/application/script_contract.rs
-      name: rejects_bracketed_binding_even_with_multiple_results
+      name: requires_bracketed_binding_for_multiple_results
   assertions: [initial generation runs immediately, generation and repair receive required RSS syntax before function-specific docs, each candidate and parent attempt is durable, 结构合同拒绝方括号多结果绑定，违规脚本不会进入 tensoreval, repair candidates consume the configured budget, three changed repairs permit at most four engine calls, nonzero exits and result contract violations are repairable, monitor path quota and infrastructure failures stop immediately, stderr sent to the model is sanitized and bounded while raw retained bytes remain audit only, failure analysis is bounded and cannot hide logs when unavailable, identical parent and repair hashes remain audited without another engine call, cancellation interrupts author or engine work, exact result names and schemas publish atomically without partial datasets]
   fixtures: [minimal dynamic facade, frozen model and Struct resource, scripted author, scenario engine]
   contracts:
@@ -1493,7 +1493,7 @@
     - runner: release
       file: scripts/test-release-integration
       name: real LLM provider and tensoreval complete the V4 semantic release journey
-  assertions: [the v4.5.0 conversational Agent loads result-analysis 1.3.0 and directly authors strict RSS without model-intake or ordinary script authority, read_result_dataset exposes only owned cursor projections bounded to 100 rows 32 columns and 64 KiB serialized success output, active model reads accept only the exact inspected active dataframe and report active_model_changed if activation changes before execution, mixed result inputs require the same unique model origin and shared lineage ancestors are memoized under the 64-edge limit, numeric literals cannot hide unknown wrong-arity or forbidden nested calls from zero-write preflight, rejected transactional creation releases its committed script reference, full-data assert_all and strict nonempty lockstep explode fail closed, each user request permits four analysis service calls within twelve Agent turns and rejects the fifth, analysis details add immutable script hash engine snapshot and ordered discriminated input snapshots without exposing paths, refresh restores the read-only details while cross-version failure creates no analysis run, the real release journey pages every time bus phase v_pu row and compares every non-null scalar value and phase identity against active bus facts and source magnitudes, source deletion retains tombstone lineage and the materialized output]
+  assertions: [the v5.0.0 conversational Agent loads result-analysis 1.3.0 and directly authors strict RSS without model-intake or ordinary script authority, read_result_dataset exposes only owned cursor projections bounded to 100 rows 32 columns and 64 KiB serialized success output, active model reads accept only the exact inspected active dataframe and report active_model_changed if activation changes before execution, mixed result inputs require the same unique model origin and shared lineage ancestors are memoized under the 64-edge limit, numeric literals cannot hide unknown wrong-arity or forbidden nested calls from zero-write preflight, rejected transactional creation releases its committed script reference, full-data assert_all and strict nonempty lockstep explode fail closed, each user request permits four analysis service calls within twelve Agent turns and rejects the fifth, analysis details add immutable script hash engine snapshot and ordered discriminated input snapshots without exposing paths, refresh restores the read-only details while cross-version failure creates no analysis run, the real release journey pages every time bus phase v_pu row and compares every non-null scalar value and phase identity against active bus facts and source magnitudes, source deletion retains tombstone lineage and the materialized output]
   fixtures: [active bus model table, same-version list-valued bus_voltage result, cross-version result, scripted repairable and nonrepairable failures, real eig-rs phase voltage analysis]
   contracts:
     - "route:GET /api/analysis-runs/{id}"
@@ -1711,6 +1711,118 @@
     - "error:result_path_escape"
     - "error:case_projection_output_mismatch"
 
+- id: AOE-STRATEGY-001
+  source: docs/api-design.md#aoe-strategy-bundles
+  title: Immutable AOE strategy bundles bind to QSTS and freeze canonical inputs
+  layers: [ingestion, database, application, api, agent, frontend]
+  lanes: [pr]
+  tests:
+    - runner: rust
+      file: backend/tests/aoe_strategy.rs
+      name: strategy_zip_becomes_an_immutable_bundle_resource
+    - runner: rust
+      file: backend/tests/aoe_strategy.rs
+      name: bound_strategy_freezes_bundle_and_executes_a_34th_input
+    - runner: rust
+      file: backend/tests/aoe_strategy.rs
+      name: unbound_strategy_keeps_native_call_and_rejects_sidecar_results
+    - runner: rust
+      file: backend/tests/aoe_strategy.rs
+      name: strategy_sidecars_require_time_mode_and_publish_multiple_results
+    - runner: rust
+      file: backend/tests/aoe_strategy.rs
+      name: non_empty_fault_blocks_strategy_confirmation
+    - runner: rust
+      file: backend/tests/aoe_strategy.rs
+      name: clearing_strategy_drops_sidecar_selection
+    - runner: rust
+      file: backend/tests/aoe_strategy.rs
+      name: aoe_engine_errors_are_terminal_and_not_repaired
+    - runner: rust
+      file: backend/src/application/workflow_worker.rs
+      name: classifies_all_documented_aoe_engine_families
+    - runner: rust
+      file: backend/src/ingestion/aoe_bundle.rs
+      name: accepts_documented_optional_point_columns_and_command_encodings
+    - runner: rust
+      file: backend/src/ingestion/aoe_bundle.rs
+      name: rejects_invalid_point_bindings
+    - runner: rust
+      file: backend/src/ingestion/aoe_bundle.rs
+      name: rejects_non_zero_event_timeout
+    - runner: rust
+      file: backend/src/ingestion/aoe_bundle.rs
+      name: accepts_documented_trigger_enabled_and_switch2_forms
+    - runner: rust
+      file: backend/src/ingestion/aoe_bundle.rs
+      name: rejects_invalid_trigger_period_and_self_action
+    - runner: rust
+      file: backend/src/ingestion/aoe_bundle.rs
+      name: accepts_disabled_model_rows_without_trigger_validation
+    - runner: rust
+      file: backend/tests/tool_manifest.rs
+      name: strategy_tools_require_skill_publish_read_and_bind_owned_bundles
+    - runner: vitest
+      file: frontend/src/components/studies/StrategyInputCard.test.tsx
+      name: binds a strategy option and restores the native QSTS choice
+    - runner: vitest
+      file: frontend/src/components/studies/ResultSelectionCard.test.tsx
+      name: keeps AOE sidecars unavailable until a strategy bundle is bound
+    - runner: vitest
+      file: frontend/src/components/messages/StudyConfigurationCard.test.tsx
+      name: routes the 34th strategy input to the AOE card and gates sidecar results
+    - runner: vitest
+      file: frontend/src/components/messages/StudyConfigurationCard.test.tsx
+      name: keeps the optional strategy selector available at ready_to_confirm
+    - runner: vitest
+      file: frontend/src/components/resources/DataResourceWorkbench.test.tsx
+      name: shows strategy bundle metadata and never requests Parquet rows
+  assertions: [AOE ZIP uploads are validated and published as immutable data_resources with frames.strategy, points accept optional alias/phase/terminal/winding with documented command and delay rules and reject read-only commands or non-zero event timeouts, bundle rows stay out of Parquet reads and downloads return the canonical ZIP, QSTS binding freezes the bundle artifact and stages a one-row strategy input under strategies/<alias>, unbound QSTS keeps the native call without the strategy alias, TIME mode and sidecar result gating are enforced, multiple result names publish independent datasets, strategy tools require the aoe-strategy skill and never expose server paths or case.json]
+  fixtures: [minimal strategy engine snapshot, uploaded AOE ZIP, agent-authored AOE CSV parts]
+  contracts:
+    - "skill:aoe-strategy"
+    - "tool:list_strategy_bundles"
+    - "tool:read_strategy_bundle"
+    - "tool:create_strategy_bundle"
+    - "tool:bind_study_strategy"
+    - "upload:aoe_strategy_bundle"
+    - "error:data_resource_not_tabular"
+    - "error:analysis_input_not_tabular"
+    - "error:aoe_strategy_bundle_missing"
+    - "error:aoe_strategy_evaluation_failed"
+    - "error:aoe_strategy_feature_disabled"
+    - "error:aoe_strategy_hash_mismatch"
+    - "error:aoe_strategy_invalid_input"
+    - "error:aoe_strategy_manifest_invalid"
+    - "error:aoe_strategy_not_enabled"
+    - "error:aoe_strategy_ownership_conflict"
+    - "error:aoe_strategy_path_invalid"
+    - "error:aoe_strategy_unknown_target"
+    - "error:aoe_strategy_unsupported_combination"
+    - "error:aoe_strategy_unsupported_mode"
+    - "error:strategy_bundle_invalid"
+    - "error:strategy_bundle_missing"
+    - "error:strategy_bundle_hash_mismatch"
+    - "error:strategy_explanation_invalid"
+    - "error:strategy_extract_failed"
+    - "error:strategy_manifest_read_failed"
+    - "error:strategy_model_read_failed"
+    - "error:strategy_points_read_failed"
+    - "error:strategy_file_invalid"
+    - "error:strategy_file_too_large"
+    - "error:strategy_hash_mismatch"
+    - "error:strategy_input_invalid"
+    - "error:strategy_limit_exceeded"
+    - "error:strategy_manifest_invalid"
+    - "error:strategy_model_invalid"
+    - "error:strategy_not_enabled"
+    - "error:strategy_path_invalid"
+    - "error:strategy_points_invalid"
+    - "error:strategy_publish_failed"
+    - "error:strategy_requires_time_mode"
+    - "error:strategy_resource_invalid"
+    - "error:strategy_unsupported_combination"
+
 - id: COSIM-001
   source: docs/api-design.md#helics-联合仿真研究配置
   title: Multi-network HELICS study configuration uses stable IDs and revisioned freezing
@@ -1747,6 +1859,15 @@
     - runner: rust
       file: backend/tests/helics_resources.rs
       name: loads_docs_cases_searches_and_publishes
+    - runner: rust
+      file: backend/tests/helics_resources.rs
+      name: docs_capabilities_may_be_a_subset_of_the_binary
+    - runner: rust
+      file: backend/tests/helics_resources.rs
+      name: undeclared_docs_capability_fails
+    - runner: rust
+      file: backend/tests/helics_resources.rs
+      name: shared_docs_outside_manifest_are_ignored_and_not_frozen
     - runner: release
       file: scripts/test-helics-release
       name: real_engine_projects_validates_and_runs_one_microgrid
@@ -1757,13 +1878,13 @@
       file: frontend/src/components/studies/CosimStudyWorkbench.test.tsx
       name: edits a PCC and confirms after saving
     - runner: release
-      file: backend/tests/helics_workflow.rs
+      file: scripts/test-helics-release
       name: confirmed_models_compose_run_and_publish_results
     - runner: release
-      file: backend/tests/helics_release_cases.rs
+      file: scripts/test-helics-release
       name: published_cases_project_validate_run_and_replay
     - runner: release
-      file: backend/tests/helics_resources.rs
+      file: scripts/test-helics-release
       name: real_published_resources_load_with_generated_docs
     - runner: vitest
       file: frontend/src/components/studies/CosimStudyWorkbench.test.tsx
@@ -1777,11 +1898,36 @@
     - runner: vitest
       file: frontend/src/components/studies/CosimStudyWorkbench.test.tsx
       name: restores a frozen configuration as read only without claiming execution
+    - runner: rust
+      file: backend/tests/cosim_studies.rs
+      name: history_pages_preserve_older_studies_and_user_isolation
+    - runner: rust
+      file: backend/tests/tool_manifest.rs
+      name: cosim_tools_enforce_current_session_and_explicit_run_authorization
+    - runner: rust
+      file: backend/tests/tool_manifest.rs
+      name: cosim_authorization_is_limited_to_an_explicit_current_command
+    - runner: vitest
+      file: frontend/src/components/studies/CosimStudyWorkbench.test.tsx
+      name: selects an older confirmed study after reopening a newer draft
+    - runner: vitest
+      file: frontend/src/components/studies/CosimStudyWorkbench.test.tsx
+      name: uses server nextOffset for result pagination and returns to the previous page
+    - runner: vitest
+      file: frontend/scripts/check-functional-coverage.test.ts
+      name: rejects fulfilled browser responses as route behavior evidence
+    - runner: rust
+      file: backend/tests/migrations.rs
+      name: result_datasets_cosim_migration_preserves_run_rows_and_backfills_artifacts
+    - runner: rust
+      file: backend/tests/cosim_runtime.rs
+      name: deleted_result_dataset_disappears_from_cosim_run_view_and_legacy_reads
   assertions: [template case and per-federate model versions are required before confirmation, same table names in different networks do not collide, PCC/result closure and stale revisions fail closed, cross-user IDs return not_found, frontend edits stable IDs and confirms the saved revision]
-  fixtures: [temporary SQLite V4 database, synthetic HELICS snapshot, published ieee34_one_microgrid resources]
+  fixtures: [temporary SQLite V4 database, isolated HELICS snapshot, external CosimEngine seam, real Snappy Parquet, published ieee34_one_microgrid resources]
   contracts:
     - "route:POST /api/cosim-studies"
     - "route:GET /api/cosim-studies"
+    - "route:GET /api/cosim-studies/history"
     - "route:GET /api/cosim-studies/templates"
     - "route:GET /api/cosim-studies/{id}"
     - "route:PUT /api/cosim-studies/{id}"
@@ -1796,11 +1942,12 @@
     - "tool:list_cosim_templates"
     - "tool:prepare_cosim_study"
     - "tool:update_cosim_study"
-    - "tool:confirm_cosim_study"
     - "tool:run_cosim_study"
     - "tool:get_cosim_run"
     - "tool:read_cosim_dataset"
     - "error:cosim_study_invalid"
+    - "error:cosim_snapshot_stale"
+    - "error:cosim_run_authorization_required"
     - "error:cosim_revision_stale"
     - "error:cosim_study_state"
     - "error:cosim_template_missing"

@@ -19,7 +19,7 @@ use crate::db::repositories::{
 };
 use crate::engine_resources::{
     EngineResourceSnapshot, FacadeContract, FacadeInputContract, FacadeInputKind,
-    FacadeSearchResult, ResultSelectionRule,
+    FacadeSearchResult, ResultSelectionRule, is_strategy_input,
 };
 
 use super::now_ms;
@@ -352,7 +352,8 @@ impl StudyConfigurationService {
         user: &CurrentUser,
         id: i32,
     ) -> Result<StudyConfigurationView, StudyConfigurationError> {
-        self.view(user, self.repo.find(&user.id, id).await?, Vec::new()).await
+        self.view(user, self.repo.find(&user.id, id).await?, Vec::new())
+            .await
     }
 
     pub(crate) async fn latest_mutable_id(
@@ -403,11 +404,15 @@ impl StudyConfigurationService {
                         &input.schema_ref,
                     )
                     .await?;
-                let unclaimed = self
-                    .resources
-                    .unclaimed_for_session(&user.id, aggregate.configuration.session_id)
-                    .await?;
-                compatible.extend(unclaimed);
+                if !is_strategy_input(input) {
+                    let unclaimed = self
+                        .resources
+                        .unclaimed_for_session(&user.id, aggregate.configuration.session_id)
+                        .await?;
+                    compatible.extend(unclaimed);
+                } else {
+                    compatible.retain(|resource| resource.resource_kind == "aoe_strategy_bundle");
+                }
                 for resource in fold_selector_only_resources(
                     compatible,
                     &result_selector_fields(&facade, input)?,
@@ -463,7 +468,7 @@ impl StudyConfigurationService {
                 alias: input.alias.clone(),
                 kind: kind_name(input.kind).into(),
                 schema_ref: input.schema_ref.clone(),
-                required: input.required,
+                required: input.required && !is_strategy_input(input),
                 position: input.position,
                 binding: StudyInputBindingView {
                     model_table_name: binding.model_table_name.clone(),
@@ -713,6 +718,7 @@ fn configuration_status(
             })?;
         let complete = match input.kind {
             FacadeInputKind::Model => binding.model_table_name.is_some() || !input.required,
+            FacadeInputKind::Data if is_strategy_input(input) => true,
             FacadeInputKind::Data => binding.resource_id.is_some() || !input.required,
             FacadeInputKind::Struct => {
                 let selector_fields = result_selector_fields(facade, input)?;

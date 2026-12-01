@@ -36,7 +36,8 @@ async fn published_cases_project_validate_run_and_replay() {
     let binary = required_path("PSA_HELICS_BIN");
     let sparrowzz = required_path("SPARROWZZ_DIR");
     let engine = HelicsProcessEngine::from_bin(binary, &sparrowzz).expect("HELICS 预检");
-    let snapshot = HelicsResourceSnapshot::load(&sparrowzz, engine.capabilities()).expect("资源快照");
+    let snapshot =
+        HelicsResourceSnapshot::load(&sparrowzz, engine.capabilities()).expect("资源快照");
     assert!(snapshot.cases.len() >= 2);
     for case in &snapshot.cases {
         if case.study != "qsts" {
@@ -76,7 +77,12 @@ async fn published_cases_project_validate_run_and_replay() {
             let source = projected
                 .datasets
                 .iter()
-                .find(|dataset| dataset.path.file_name().is_some_and(|value| value == file.as_str()))
+                .find(|dataset| {
+                    dataset
+                        .path
+                        .file_name()
+                        .is_some_and(|value| value == file.as_str())
+                })
                 .unwrap_or_else(|| panic!("{} 缺少投影文件 {file}", case.case_id));
             let target = inputs_dir.join(&file);
             fs::copy(&source.path, &target).unwrap();
@@ -105,18 +111,46 @@ async fn published_cases_project_validate_run_and_replay() {
             })
             .await
             .unwrap_or_else(|error| panic!("{} run 失败: {error}", case.case_id));
-        let names: Vec<_> = run.datasets.iter().map(|dataset| dataset.name.as_str()).collect();
-        for expected in ["bus_voltage", "pcc_exchange", "coupling_status", "event", "summary"] {
-            assert!(names.contains(&expected), "{} 缺少 {expected}", case.case_id);
+        let names: Vec<_> = run
+            .datasets
+            .iter()
+            .map(|dataset| dataset.name.as_str())
+            .collect();
+        for expected in [
+            "bus_voltage",
+            "pcc_exchange",
+            "coupling_status",
+            "event",
+            "summary",
+        ] {
+            assert!(
+                names.contains(&expected),
+                "{} 缺少 {expected}",
+                case.case_id
+            );
         }
         let comparison: serde_json::Value =
             serde_json::from_slice(&fs::read(report_dir.join("comparison.json")).unwrap()).unwrap();
-        assert_eq!(comparison["passed"], serde_json::json!(true), "{}", case.case_id);
+        assert_eq!(
+            comparison["passed"],
+            serde_json::json!(true),
+            "{}",
+            case.case_id
+        );
         let replay = engine.replay(&report_dir).await.expect("replay");
-        assert_eq!(replay["matched"], serde_json::json!(true), "{}", case.case_id);
+        assert_eq!(
+            replay["matched"],
+            serde_json::json!(true),
+            "{}",
+            case.case_id
+        );
         let result_manifest: serde_json::Value =
-            serde_json::from_slice(&fs::read(report_dir.join("result-manifest.json")).unwrap()).unwrap();
-        assert_eq!(result_manifest["datasets"].as_array().map(Vec::len), Some(5));
+            serde_json::from_slice(&fs::read(report_dir.join("result-manifest.json")).unwrap())
+                .unwrap();
+        assert_eq!(
+            result_manifest["datasets"].as_array().map(Vec::len),
+            Some(5)
+        );
         let _ = fs::remove_dir_all(root);
     }
 }

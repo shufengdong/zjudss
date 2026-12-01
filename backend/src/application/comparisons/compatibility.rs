@@ -191,6 +191,7 @@ mod tests {
             id,
             run_id: Some(id),
             analysis_run_id: None,
+            cosim_run_id: None,
             artifact_id: Some(id),
             result_name: "result".into(),
             schema_json: serde_json::to_string(&columns).unwrap(),

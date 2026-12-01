@@ -8,8 +8,9 @@
 V4 不迁移或兼容任何旧数据库。切换前停止服务，备份后同时移走旧 SQLite 文件和整个 `DATA_DIR`，再从空目录
 执行唯一 initial migration；只删除其中一项会留下无法解释的 artifact 或元数据，禁止启动。确认新版本稳定前保留备份，
 但不能把旧库或旧 artifact 混入 V4 目录。`backend/resources/init_users.csv` 必须为 `ID,NAME`；初始密码等于 ID。
-种子 SHA-256 变化会让已有库启动失败，此时也必须再次同时重置数据库和 `DATA_DIR`。v4.5.0 的直接结果分析合同改变
-唯一 initial schema；从更早的开发库切换时同样必须执行这套空库重置，不能只替换二进制或只清空其中一侧。
+种子 SHA-256 变化会让已有库启动失败，此时也必须再次同时重置数据库和 `DATA_DIR`。V5 新增 `00000000000005_aoe_strategy_bundle`、`00000000000006_source_kind_check` 和
+`00000000000007_result_datasets_cosim` 三个增量迁移；若开发库由更早 schema 构建，仍必须执行这套空库重置，不能只替换
+二进制或只清空其中一侧。
 
 ## Required configuration
 
@@ -22,8 +23,8 @@ snapshot，不固定 eig-rs/sparrowzz commit、binary SHA、资源 hash 或案�
 checkout、pull、reset、clean、构建或改写配置的 eig-rs 工作树。
 
 启动顺序固定为：先功能性探测 `TENSOREVAL_BIN`；若配置 `PSA_HELICS_BIN`，再探测 HELICS binary 并加载
-`SPARROWZZ_DIR/dss/helics` docs/catalog/案例；随后从 `SPARROWZZ_DIR` load tensoreval 资源 snapshot，最后校验源 hash 并原子
-publish。binary capability 与资源目录合同分别失败关闭；资源 load 不接收 binary feature 集合，也不会因 capability
+`SPARROWZZ_DIR/dss/helics` 案例/catalog 与 `SPARROWZZ_DIR/dss/docs` 下的 HELICS 文档/catalog；随后从
+`SPARROWZZ_DIR` load tensoreval 资源 snapshot，最后校验源 hash 并原子 publish。binary capability 与资源目录合同分别失败关闭；资源 load 不接收 binary feature 集合，也不会因 capability
 结果裁剪 catalog、文档或案例。任一步失败都不会开始监听 HTTP。
 
 HELICS 预检先读取 `capabilities --json` 和 `cosim contract --json`，再执行已发布 one-MG
@@ -34,9 +35,11 @@ HELICS 预检先读取 `capabilities --json` 和 `cosim contract --json`，再�
 HELICS 报告目录独立限制为 10,000 条目、单文件 2 GiB、合计 8 GiB，机器清单另限 1 MiB；
 运行中与退出后拒绝软链接和特殊文件。进程父任务结束时先终止遗留进程组，再等待日志管道关闭。
 资源复制并原子发布到 `DATA_DIR/helics-resources/<snapshotId>/`：`manifest.json` 为身份，
-`source/dss/helics` 为完整只读资源副本，后续读取全部指向该副本。复用必须核对文件集合、大小与哈希；
-来源树删除或变化不影响已发布副本。正式 `sparrowzz/dss/helics/docs/catalog` 尚未发布时，
-生产启动仍会失败关闭，不使用测试合成文档替代。
+`source/dss/helics` 是案例完整只读副本，`source/dss/docs` 只冻结 `helics-manifest.json` 声明的 HELICS
+文档与 catalog 文件；后续读取全部指向该副本。复用必须核对文件集合、大小与哈希；来源树删除或变化不影响已发布副本。
+`dss/docs/catalog/helics-engine.json` 的 capabilities/output_formats 是文档声明的子集，发行二进制仍必须通过
+`capabilities --json` 的 qsts/native_helics/parquet 与角色预检；案例 catalog 的 required capabilities
+还须全部存在于该二进制，否则启动失败关闭，不使用测试合成文档替代。
 
 应用配置及默认值如下；`TENSOREVAL_BIN`、`SPARROWZZ_DIR`、LLM secret 没有生产回退值。
 
@@ -46,7 +49,7 @@ HELICS 报告目录独立限制为 10,000 条目、单文件 2 GiB、合计 8 Gi
 | `DATABASE_URL` | `sqlite://backend.db` |
 | `DATA_DIR` | `data` |
 | `LLM_PROVIDER` / `LLM_MODEL` | `deepseek` / `deepseek-v4-pro` |
-| `AGENT_BUNDLE_VERSION` | `v4.5.0` |
+| `AGENT_BUNDLE_VERSION` | `v5.0.0` |
 | `SESSION_TTL_DAYS` / `SESSION_COOKIE_SECURE` | `30` / `false` |
 | `AGENT_MAX_CONCURRENT_RUNS` / `AGENT_MAX_USER_RUNS` / `AGENT_QUEUE_CAPACITY` | `8` / `2` / `32` |
 | `AGENT_MODEL_RETRY_MAX` | `2` |
@@ -221,13 +224,15 @@ workflow 每次检出 eig-rs 默认分支（含 submodule），构建当前
 
 ```bash
 cargo build --manifest-path target/eig-rs/Cargo.toml --release -p mems --bin tensoreval \
-  --no-default-features --features tensoreval-cli,with_dsa_mumps
+  --no-default-features --features tensoreval-cli,with_dsa_mumps,aoe-strategy
 ./scripts/test-release-integration
 ./scripts/check-functional-coverage --require-release
 ```
 
-`tensoreval-cli` 提供发布门禁使用的命令行入口，`with_dsa_mumps` 提供 DSA MUMPS 求解后端；候选发布不得使用
-eig-rs 默认 features 代替这组显式合同。Cargo 参数的正式拼写是 `--no-default-features`。
+`tensoreval-cli` 提供发布门禁使用的命令行入口，`with_dsa_mumps` 提供 DSA MUMPS 求解后端，`aoe-strategy`
+提供 RSDss 第 34 个 `strategy` 输入与 AOE 自定义策略执行；V5 候选发布不得省略 `aoe-strategy`，也不得用 eig-rs
+默认 features 代替这组显式合同。未启用该 feature 时 AOE 运行返回引擎 `aoe_strategy_feature_disabled`
+诊断，且不能标记 V5 AOE 门禁通过。Cargo 参数的正式拼写是 `--no-default-features`。
 
 真实旅程从固定用户登录开始，上传 21 个静态导入 DataFrame 并确认拆分为 20 张模型表和一个 `para` 普通资源，
 通过明确自然语言让 Agent 发布精确草稿并自动激活，让对话 Agent 通过动态目录建立研究配置，用户确认后由 ScriptAuthor 生成、执行并在需要时修正脚本；
@@ -241,7 +246,7 @@ bundle hash、`result-analysis@1.3.0` 版本/hash、用户 seed hash/数量、en
 发现的 study 类型、案例函数到门面的覆盖及代表运行。报告中的 `projectedExamples` 必须等于可导入和发现的 bundle 数，
 `projectionFailures` 必须为零，`caseProjections` 必须为每个稳定案例 ID 保存唯一的 Model/Data/Struct/diagnostic 数量摘要；
 原始 stderr、脚本和物理路径不进入报告。binary hash 和 snapshot 是本次证据，不是接收门槛。
-Agent bundle 报告版本与工具轨迹权限都必须读取本次 `backend/resources/agent/v4/manifest.json`；release shell、真实旅程和
+Agent bundle 报告版本与工具轨迹权限都必须读取本次 `backend/resources/agent/v5/manifest.json`；release shell、真实旅程和
 手工全案例旅程不得维护版本字符串或完整工具 allowlist 的镜像。
 真实门禁要求至少一个 rssbundle，且每个 manifest 案例都必须声明启用的 V4 门面和可执行的 Model/Data/Struct
 投影；`nonImportableExamples` 必须为零。动态门面必须 `enabled_count == catalog_entry_count` 且零诊断。

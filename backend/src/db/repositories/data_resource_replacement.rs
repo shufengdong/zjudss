@@ -249,6 +249,7 @@ impl DataResourceRepo {
                     updated_at_ms: now,
                     deleted_at_ms: None,
                     tombstone_json: None,
+                    resource_kind: "dataframe".into(),
                 };
                 diesel::insert_into(schema::data_resources::table)
                     .values(&record)

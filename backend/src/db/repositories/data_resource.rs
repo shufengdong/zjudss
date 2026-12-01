@@ -34,6 +34,19 @@ pub struct PromoteDatasetInput {
     pub now_ms: i64,
 }
 
+pub struct NewStrategyResourceInput {
+    pub session_id: i32,
+    pub resource_id: String,
+    pub display_name: String,
+    pub alias: String,
+    pub normalized_alias: String,
+    pub artifact_id: i32,
+    pub schema_json: String,
+    pub schema_hash: String,
+    pub lineage_json: String,
+    pub now_ms: i64,
+}
+
 #[derive(Clone)]
 pub struct DataResourceRepo {
     pub(super) pool: DbPool,
@@ -318,10 +331,12 @@ impl DataResourceRepo {
                     run_id: Option<i32>,
                     #[diesel(sql_type = diesel::sql_types::Nullable<Integer>)]
                     analysis_run_id: Option<i32>,
+                    #[diesel(sql_type = diesel::sql_types::Nullable<Integer>)]
+                    cosim_run_id: Option<i32>,
                     #[diesel(sql_type = Integer)]
                     source_session_id: i32,
                 }
-                let dataset = diesel::sql_query("SELECT d.artifact_id,d.result_name,d.schema_json,d.schema_hash,d.row_count,d.run_id,d.analysis_run_id,COALESCE(r.session_id,a.session_id) source_session_id FROM result_datasets d LEFT JOIN simulation_runs r ON r.id=d.run_id LEFT JOIN result_analysis_runs a ON a.id=d.analysis_run_id JOIN sessions s ON s.id=COALESCE(r.session_id,a.session_id) WHERE d.id=?1 AND s.user_id=?2 AND d.deleted_at_ms IS NULL AND d.artifact_id IS NOT NULL")
+                let dataset = diesel::sql_query("SELECT d.artifact_id,d.result_name,d.schema_json,d.schema_hash,d.row_count,d.run_id,d.analysis_run_id,d.cosim_run_id,src.session_id source_session_id FROM result_datasets d JOIN result_dataset_sources src ON src.dataset_id=d.id JOIN sessions s ON s.id=src.session_id WHERE d.id=?1 AND s.user_id=?2 AND d.deleted_at_ms IS NULL AND d.artifact_id IS NOT NULL")
                     .bind::<Integer, _>(dataset_id)
                     .bind::<Text, _>(&user)
                     .get_result::<Dataset>(conn)
@@ -373,6 +388,7 @@ impl DataResourceRepo {
                         "datasetId": dataset_id,
                         "runId": dataset.run_id,
                         "analysisRunId": dataset.analysis_run_id,
+                        "cosimRunId": dataset.cosim_run_id,
                         "resultName": dataset.result_name,
                     })
                     .to_string(),
@@ -380,6 +396,7 @@ impl DataResourceRepo {
                     updated_at_ms: now_ms,
                     deleted_at_ms: None,
                     tombstone_json: None,
+                    resource_kind: "dataframe".into(),
                 };
                 diesel::insert_into(schema::data_resources::table)
                     .values(&record)
@@ -390,6 +407,69 @@ impl DataResourceRepo {
                 )?;
                 super::artifact_refs::retain_ref_count(conn, scope_id, dataset.artifact_id, 1)?;
                 Ok(record)
+            })
+        })
+        .await
+        .map_err(RepoError::Join)?
+    }
+
+    /// 发布 Agent 生成的不可变 AOE 策略包资源。
+    pub async fn publish_strategy_bundle(
+        &self,
+        user: &UserId,
+        input: NewStrategyResourceInput,
+    ) -> RepoResult<DataResourceRecord> {
+        let pool = self.pool.clone();
+        let user = user.0.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut conn = pool.get().map_err(RepoError::Pool)?;
+            conn.immediate_transaction(|conn| {
+                ensure_session(conn, &user, input.session_id)?;
+                let conflict = schema::data_resources::table
+                    .filter(schema::data_resources::session_id.eq(input.session_id))
+                    .filter(schema::data_resources::normalized_alias.eq(&input.normalized_alias))
+                    .filter(schema::data_resources::status.eq_any(["live", "needs_rename"]))
+                    .select(schema::data_resources::id)
+                    .first::<String>(conn)
+                    .optional()?
+                    .is_some();
+                if conflict {
+                    return Err(RepoError::InvalidState("resource_alias_conflict".into()));
+                }
+                let record = DataResourceRecord {
+                    id: input.resource_id,
+                    session_id: input.session_id,
+                    display_name: input.display_name,
+                    alias: input.alias,
+                    normalized_alias: input.normalized_alias,
+                    status: "live".into(),
+                    declared_schema_ref: Some("frames.strategy".into()),
+                    source_kind: "upload".into(),
+                    normalized_artifact_id: Some(input.artifact_id),
+                    source_artifact_id: None,
+                    schema_json: input.schema_json,
+                    schema_hash: input.schema_hash,
+                    row_count: 0,
+                    source_batch_id: None,
+                    source_model_version_id: None,
+                    replaced_by_resource_id: None,
+                    lineage_json: input.lineage_json,
+                    created_at_ms: input.now_ms,
+                    updated_at_ms: input.now_ms,
+                    deleted_at_ms: None,
+                    tombstone_json: None,
+                    resource_kind: "aoe_strategy_bundle".into(),
+                };
+                match diesel::insert_into(schema::data_resources::table)
+                    .values(&record)
+                    .execute(conn)
+                {
+                    Ok(_) => Ok(record),
+                    Err(error) if error.to_string().contains("UNIQUE") => {
+                        Err(RepoError::InvalidState("resource_alias_conflict".into()))
+                    }
+                    Err(error) => Err(error.into()),
+                }
             })
         })
         .await

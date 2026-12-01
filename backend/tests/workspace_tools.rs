@@ -27,6 +27,7 @@ fn tool_services(app: &TestApp, principal: CurrentUser) -> Arc<ToolServices> {
         session_id: 0,
         request_message_id: 0,
         publication_authorized: false,
+        cosim_run_authorized: false,
         semaphore: Arc::new(Semaphore::new(1)),
         scope: principal.id.clone(),
         principal,

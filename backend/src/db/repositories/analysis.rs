@@ -295,7 +295,7 @@ fn owned_live_dataset(
         id: i32,
     }
     let found = diesel::sql_query(
-        "SELECT d.id FROM result_datasets d LEFT JOIN simulation_runs r ON r.id=d.run_id LEFT JOIN result_analysis_runs a ON a.id=d.analysis_run_id JOIN sessions s ON s.id=COALESCE(r.session_id,a.session_id) WHERE d.id=?1 AND s.id=?2 AND s.user_id=?3 AND s.deletion_status='live' AND d.deleted_at_ms IS NULL AND d.artifact_id IS NOT NULL",
+        "SELECT d.id FROM result_datasets d JOIN result_dataset_sources src ON src.dataset_id=d.id JOIN sessions s ON s.id=src.session_id WHERE d.id=?1 AND s.id=?2 AND s.user_id=?3 AND s.deletion_status='live' AND d.deleted_at_ms IS NULL AND d.artifact_id IS NOT NULL",
     )
     .bind::<diesel::sql_types::Integer, _>(dataset_id)
     .bind::<diesel::sql_types::Integer, _>(session_id)

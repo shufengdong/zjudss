@@ -36,6 +36,12 @@ impl DataResourceService {
         values: Value,
     ) -> Result<StructuredReplacementPreview, DataResourceError> {
         let current = self.repo.find(&user.id, id, false).await?;
+        if current.resource.resource_kind == "aoe_strategy_bundle" {
+            return Err(Self::invalid(
+                "data_resource_not_tabular",
+                "AOE 策略包不支持结构化替换，请发布新的策略包资源",
+            ));
+        }
         if current.normalized_sha256 != expected_content_hash {
             return Err(DataResourceError::Stale);
         }

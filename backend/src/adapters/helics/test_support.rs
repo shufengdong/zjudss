@@ -16,8 +16,14 @@ pub(super) fn write_executable_fixture(path: &Path, source: &str) {
         .spawn()
         .expect("启动夹具写入进程");
     let mut input = writer.stdin.take().expect("夹具写入进程 stdin");
-    input.write_all(source.as_bytes()).expect("写入完整夹具脚本");
+    input
+        .write_all(source.as_bytes())
+        .expect("写入完整夹具脚本");
     drop(input);
     let output = writer.wait_with_output().expect("等待夹具写入进程退出");
-    assert!(output.status.success(), "夹具发布失败：{}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "夹具发布失败：{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }

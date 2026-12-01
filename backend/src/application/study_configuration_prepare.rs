@@ -136,6 +136,9 @@ impl StudyConfigurationService {
                             .map(|frame| frame.table_name.clone())
                     });
                 }
+                FacadeInputKind::Data if is_strategy_input(input) => {
+                    // AOE 策略是产品可选输入；默认不自动绑定，用户在配置卡显式选择。
+                }
                 FacadeInputKind::Data | FacadeInputKind::Struct => {
                     let compatible = self
                         .resources

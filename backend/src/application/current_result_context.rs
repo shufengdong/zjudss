@@ -182,6 +182,7 @@ mod tests {
             id,
             run_id: Some(7),
             analysis_run_id: None,
+            cosim_run_id: None,
             artifact_id: Some(id + 100),
             result_name: name,
             schema_json: columns.to_string(),

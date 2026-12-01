@@ -1,96 +1,87 @@
+import { readFile } from 'node:fs/promises'
 import { test, expect } from './fixtures'
+import { createSessionFromPage } from './helpers/journeys'
+import { publishExampleModel } from './helpers/managedStudies'
 
-type Json = Record<string, unknown>
-
-function study(revision: number, status: string, modelVersions: boolean): Json {
-  return {
-    id: 1, sessionId: 1, status, revision, templateCaseId: 'ieee34_one_microgrid', snapshotId: 'snap-1',
-    intent: { text: 'IEEE34 接一个微电网' }, createdAtMs: 1, updatedAtMs: revision, confirmedAtMs: status === 'confirmed' ? revision : null,
-    config: {
-      engineKind: 'psa_helics', templateCaseId: 'ieee34_one_microgrid', snapshotId: 'snap-1',
-      federates: [
-        { federateId: 'dn', role: 'distribution', modelVersionId: modelVersions ? 7 : null, modelContentHash: modelVersions ? 'a'.repeat(64) : null },
-        { federateId: 'mg1', role: 'microgrid', modelVersionId: modelVersions ? 7 : null, modelContentHash: modelVersions ? 'a'.repeat(64) : null },
-      ],
-      dataBindings: [], structs: [{ inputName: 'study.time', schemaRef: 'psa-helics.input.study_time/1', values: { study: 'qsts', step_s: 60, end_s: 3600 } }],
-      pccs: [{ pccId: 'mg1', fromFederate: 'dn', toFederate: 'mg1', distributionBus: 'dn/824', microgridBus: 'mg1/650', zbR: 0.01, zbX: 0.03 }],
-      resultSelection: ['bus_voltage', 'pcc_exchange', 'coupling_status', 'event', 'summary'],
-    },
-    validationErrors: [],
-  }
-}
-
-function run(status: string, datasets: Json[] = []): Json {
-  return {
-    id: 9, sessionId: 1, studyId: 1, studyRevision: 3, clientRunId: 'browser-run', status, stage: status,
-    helicsSnapshotId: 'snap-1', configSha256: 'b'.repeat(64), createdAtMs: 1, startedAtMs: 1,
-    finishedAtMs: status === 'succeeded' ? 2 : null, error: null, datasets,
-  }
-}
-
-const dataset = {
-  name: 'bus_voltage', fileName: 'bus_voltage.parquet', schema: [{ name: 'tick', dtype: 'UInt64', nullable: false }],
-  schemaHash: 'c'.repeat(64), rowCount: 1, sizeBytes: 100, sha256: 'd'.repeat(64),
-}
-
-test('HELICS workbench selects models, edits PCC, confirms, runs and previews results', async ({ appPage }) => {
-  const { page } = await appPage({ subject: 'alice@example.com' })
-  let current = study(1, 'draft', false)
-  let runs: Json[] = []
-  await page.route('**/api/cosim-studies/templates', route => route.fulfill({
-    contentType: 'application/json',
-    body: JSON.stringify([{ caseId: 'ieee34_one_microgrid', study: 'qsts', variant: 'one_mg', networks: ['dn', 'mg1'], microgrids: ['mg1'], tickCount: 61, stepS: 60, pccDefaults: [{ microgrid: 'mg1', distributionBus: 'dn/824', microgridBus: 'mg1/650', zbR: 0.01, zbX: 0.03 }] }]),
-  }))
-  await page.route('**/api/sessions/*/versions', route => route.fulfill({
-    contentType: 'application/json',
-    body: JSON.stringify({ versions: [{ id: '7', workspaceId: '1', contentHash: 'a'.repeat(64), description: '版本 7', sourceSummary: {}, engineContractVersion: 'v1', tables: [], createdAt: 'now' }] }),
-  }))
-  await page.route('**/api/sessions/*/data-resources**', route => route.fulfill({
-    contentType: 'application/json', body: JSON.stringify({ resources: [], nextCursor: null }),
-  }))
-  await page.route('**/api/cosim-studies?**', route => route.fulfill({ contentType: 'application/json', body: 'null' }))
-  await page.route('**/api/cosim-studies', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify(current) }))
-  await page.route('**/api/cosim-studies/1/runs', async route => {
-    if (route.request().method() === 'POST') {
-      runs = [run('queued')]
-      return route.fulfill({ contentType: 'application/json', body: JSON.stringify(runs[0]) })
-    }
-    return route.fulfill({ contentType: 'application/json', body: JSON.stringify(runs) })
-  })
-  await page.route('**/api/cosim-studies/1', async route => {
-    if (route.request().method() === 'PUT') {
-      current = study(2, 'ready_to_confirm', true)
-      return route.fulfill({ contentType: 'application/json', body: JSON.stringify(current) })
-    }
-    return route.fulfill({ contentType: 'application/json', body: JSON.stringify(current) })
-  })
-  await page.route('**/api/cosim-studies/1/confirm', route => {
-    current = study(3, 'confirmed', true)
-    route.fulfill({ contentType: 'application/json', body: JSON.stringify(current) })
-  })
-  await page.route('**/api/cosim-runs/9/datasets/bus_voltage/rows**', route => route.fulfill({
-    contentType: 'application/json',
-    body: JSON.stringify({ columns: ['tick', 'v_mag_v'], rows: [[0, 24000]], offset: 0, nextOffset: null }),
-  }))
-
-  await page.goto('/')
-  await page.getByRole('button', { name: '联合仿真' }).click()
-  await expect(page.getByRole('dialog', { name: '联合仿真研究' })).toBeVisible()
+test('HELICS workbench selects models, edits PCC, confirms, runs and previews results', async ({ appPage, control }) => {
+  const { page, api } = await appPage({ subject: 'alice@example.com' })
+  const sessionId = await createSessionFromPage(page, '联合仿真真实HTTP合同')
+  await publishExampleModel(page, api, sessionId)
+  const workspace = await (await api.get(`/api/sessions/${sessionId}/workspace`)).json()
+  const versionId = String(workspace.active.id)
+  const closePanel = page.getByRole('button', { name: '关闭结果面板' })
+  if (await closePanel.isVisible()) await closePanel.click()
+  await page.getByRole('button', { name: '联合仿真', exact: true }).click()
   await expect(page.getByLabel('选择已发布 QSTS 模板')).toHaveValue('ieee34_one_microgrid')
+  const createdResponse = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/cosim-studies')
   await page.getByRole('button', { name: '创建研究配置' }).click()
-  await page.getByLabel('dn模型版本').selectOption('7')
-  await page.getByLabel('mg1模型版本').selectOption('7')
-  await page.getByLabel('mg1配网母线').fill('dn/834')
-  await page.getByRole('button', { name: '保存' }).click()
-  await expect(page.getByText(/ready_to_confirm · r2/)).toBeVisible()
+  const study = await (await createdResponse).json()
+  await page.getByLabel('dn模型版本').selectOption(versionId)
+  await page.getByLabel('mg1模型版本').selectOption(versionId)
+  await page.getByLabel('mg1ZbR').fill('0.025')
+  await page.getByRole('checkbox', { name: 'event', exact: true }).uncheck()
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(page.getByText('ready_to_confirm · r2', { exact: true })).toBeVisible()
+  const saved = await (await api.get(`/api/cosim-studies/${study.id}`)).json()
+  expect(saved.config.pccs[0].zbR).toBe(0.025)
+  expect(saved.config.resultSelection).not.toContain('event')
   await page.getByRole('button', { name: '确认冻结' }).click()
-  await expect(page.getByText(/confirmed · r3/)).toBeVisible()
-  await expect(page.getByText('运行与结果')).toBeVisible()
+  await expect(page.getByText('confirmed · r3', { exact: true })).toBeVisible()
+  await control.enqueueCosim({ kind: 'wait', barrier_id: 'cosim-history-a' })
+  const startResponse = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === `/api/cosim-studies/${study.id}/runs`)
   await page.getByRole('button', { name: '启动联合仿真' }).click()
-  await expect(page.getByText('queued · queued')).toBeVisible()
-  runs = [run('succeeded', [dataset])]
-  await expect(page.getByText('bus_voltage')).toBeVisible({ timeout: 10_000 })
-  await page.getByRole('button', { name: '查看' }).click()
-  await expect(page.getByText('v_mag_v')).toBeVisible()
-  await expect(page.getByText('24000')).toBeVisible()
+  const running = await (await startResponse).json()
+  await expect(page.getByText('running · running')).toBeVisible()
+  expect((await api.get(`/api/cosim-runs/${running.id}`)).ok()).toBe(true)
+  await page.getByRole('button', { name: '新建研究配置' }).click()
+  const nextResponse = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/cosim-studies')
+  await page.getByRole('button', { name: '创建研究配置' }).click()
+  const newer = await (await nextResponse).json()
+  await page.reload()
+  await page.getByRole('button', { name: '联合仿真', exact: true }).click()
+  await expect(page.getByLabel('研究历史')).toHaveValue(String(newer.id))
+  await page.getByLabel('研究历史').selectOption(String(study.id))
+  await expect(page.getByText(`运行 #${running.id}`, { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '取消', exact: true }).click()
+  await expect(page.getByText('cancelled · cancelled')).toBeVisible()
+
+  await control.enqueueCosim({ kind: 'failure' })
+  await page.getByRole('button', { name: '启动联合仿真' }).click()
+  await expect(page.getByText(/cosim_run_failed/)).toBeVisible()
+  await control.enqueueCosim({ kind: 'success' })
+  await page.getByRole('button', { name: '启动联合仿真' }).click()
+  await expect(page.getByText('succeeded · succeeded')).toBeVisible()
+  await expect(page.getByRole('button', { name: '查看', exact: true })).toHaveCount(4)
+  const voltage = page.locator('li').filter({ has: page.getByText('bus_voltage', { exact: true }) })
+  await voltage.getByRole('button', { name: '查看' }).click()
+  await expect(page.getByText('起始行 0')).toBeVisible()
+  await page.getByRole('button', { name: '下一页' }).click()
+  await expect(page.getByText('起始行 20')).toBeVisible()
+  await page.getByRole('button', { name: '上一页' }).click()
+  await expect(page.getByText('起始行 0')).toBeVisible()
+  const downloadPromise = page.waitForEvent('download')
+  await voltage.getByRole('link', { name: '下载' }).click()
+  const download = await downloadPromise
+  expect(await download.failure()).toBeNull()
+  expect(download.suggestedFilename()).toBe('bus_voltage.parquet')
+  const downloadPath = await download.path()
+  expect(downloadPath).not.toBeNull()
+  // 浏览器下载不保证发出 response 事件；用同一登录态的真实 HTTP 复核文件，证据不得由本地下载事件伪造。
+  const downloaded = await api.get(download.url())
+  expect(downloaded.status()).toBe(200)
+  expect(await downloaded.body()).toEqual(await readFile(downloadPath!))
+  const trace = await control.trace() as { cosim: Array<{ operation: string; pccs: Array<{ zb_r: number }> }> }
+  expect(trace.cosim.filter(call => call.operation === 'compose').every(call => call.pccs[0].zb_r === 0.025)).toBe(true)
+  await page.getByLabel('研究历史').selectOption(String(newer.id))
+  await page.getByRole('button', { name: '取消研究' }).click()
+  await expect(page.getByRole('dialog', { name: '联合仿真研究' })).not.toBeVisible()
+})
+
+test('fulfilled responses carry no server address and cannot prove HTTP contracts', async ({ appPage }) => {
+  const { page } = await appPage({ subject: 'alice@example.com' })
+  await page.goto('/')
+  await page.route('**/api/cosim-studies?sessionId=9999', route => route.fulfill({ contentType: 'application/json', body: 'null' }))
+  const observed = page.waitForResponse(response => new URL(response.url()).pathname === '/api/cosim-studies')
+  expect(await page.evaluate(async () => (await fetch('/api/cosim-studies?sessionId=9999')).status)).toBe(200)
+  expect(await (await observed).serverAddr()).toBeNull()
 })

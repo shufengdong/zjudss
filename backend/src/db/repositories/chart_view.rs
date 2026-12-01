@@ -387,9 +387,8 @@ fn live_source(
                 ar.sha256 source_content_hash
          FROM result_datasets d
          JOIN artifacts ar ON ar.id=d.artifact_id
-         LEFT JOIN simulation_runs r ON r.id=d.run_id
-         LEFT JOIN result_analysis_runs a ON a.id=d.analysis_run_id
-         JOIN sessions s ON s.id=COALESCE(r.session_id,a.session_id)
+         JOIN result_dataset_sources src ON src.dataset_id=d.id
+         JOIN sessions s ON s.id=src.session_id
          JOIN users u ON u.id=s.user_id
          WHERE d.id=?1 AND s.user_id=?2 AND s.deletion_status='live'
            AND d.deleted_at_ms IS NULL AND d.artifact_id IS NOT NULL",

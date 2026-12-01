@@ -30,9 +30,13 @@ pub struct SessionQuery {
 
 /// `GET /api/cosim-studies?sessionId=`：恢复当前用户会话最近保存的配置。
 pub async fn latest(
-    State(state): State<AppState>, user: CurrentUser, Query(query): Query<SessionQuery>,
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Query(query): Query<SessionQuery>,
 ) -> Result<Json<Option<CosimStudyView>>, ApiError> {
-    Ok(Json(service(&state)?.latest(&user.id, query.session_id).await?))
+    Ok(Json(
+        service(&state)?.latest(&user.id, query.session_id).await?,
+    ))
 }
 
 fn service(state: &AppState) -> Result<&CosimStudyService, ApiError> {
@@ -106,4 +110,32 @@ pub async fn templates(
     _user: CurrentUser,
 ) -> Result<Json<Vec<crate::application::CosimTemplateView>>, ApiError> {
     Ok(Json(service(&state)?.templates()))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HistoryQuery {
+    pub session_id: i32,
+    #[serde(default)]
+    pub offset: usize,
+    pub limit: Option<usize>,
+}
+
+/// `GET /api/cosim-studies/history`：按会话分页发现旧研究与其运行入口。
+pub async fn history(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Query(query): Query<HistoryQuery>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let (studies, next_offset) = service(&state)?
+        .history(
+            &user.id,
+            query.session_id,
+            query.offset,
+            query.limit.unwrap_or(20),
+        )
+        .await?;
+    Ok(Json(
+        serde_json::json!({"studies": studies, "nextOffset": next_offset}),
+    ))
 }

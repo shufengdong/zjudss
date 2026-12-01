@@ -21,6 +21,7 @@ vi.mock('../../api/client', () => ({
   createCosimStudy: vi.fn().mockResolvedValue(view),
   getCosimStudy: vi.fn().mockResolvedValue(view),
   getLatestCosimStudy: vi.fn().mockResolvedValue(null),
+  listCosimStudies: vi.fn().mockResolvedValue({studies:[],nextOffset:null}),
   updateCosimStudy: vi.fn().mockImplementation((_id, revision, config) => Promise.resolve({ ...view, revision: revision + 1, config })),
   confirmCosimStudy: vi.fn().mockImplementation((_id, revision) => Promise.resolve({ ...view, status: 'confirmed', revision, config: view.config })),
   cancelCosimStudy: vi.fn().mockResolvedValue(undefined),
@@ -35,8 +36,12 @@ import CosimStudyWorkbench from './CosimStudyWorkbench'
 
 beforeEach(async () => {
   vi.clearAllMocks()
-  const {getLatestCosimStudy} = await import('../../api/client')
+  const {getLatestCosimStudy,listCosimStudies,listCosimRuns,getCosimStudy,cosimRunRows} = await import('../../api/client')
   vi.mocked(getLatestCosimStudy).mockResolvedValue(null)
+  vi.mocked(getCosimStudy).mockResolvedValue(view)
+  vi.mocked(listCosimStudies).mockResolvedValue({studies:[],nextOffset:null})
+  vi.mocked(listCosimRuns).mockResolvedValue([])
+  vi.mocked(cosimRunRows).mockResolvedValue({columns:['tick','v_mag_v'],rows:[[0,1.0]],offset:0,nextOffset:null})
 })
 
 it('creates and saves a multi-network study with model versions', async () => {
@@ -113,8 +118,36 @@ it('shows confirmed study runs and previews result rows', async () => {
     datasets: [{ name: 'bus_voltage', fileName: 'bus_voltage.parquet', schema: [], schemaHash: 'b'.repeat(64), rowCount: 1, sizeBytes: 100, sha256: 'c'.repeat(64) }],
   }])
   render(<CosimStudyWorkbench sessionId="1" studyId={1} onClose={vi.fn()} notify={vi.fn()} />)
-  expect(await screen.findByText('bus_voltage')).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: '查看' }))
+  fireEvent.click(await screen.findByRole('button', { name: '查看' }))
   await waitFor(() => expect(cosimRunRows).toHaveBeenCalledWith(9, 'bus_voltage', 0, 20))
   expect(await screen.findByText('v_mag_v')).toBeInTheDocument()
+})
+
+
+it('selects an older confirmed study after reopening a newer draft', async () => {
+  const api = await import('../../api/client')
+  vi.mocked(api.getLatestCosimStudy).mockResolvedValue({...view,id:2})
+  vi.mocked(api.listCosimStudies).mockResolvedValue({studies:[{...view,id:2},{...view,status:'confirmed'}],nextOffset:null})
+  vi.mocked(api.getCosimStudy).mockResolvedValue({...view,status:'confirmed'})
+  render(<CosimStudyWorkbench sessionId="1" onClose={vi.fn()} notify={vi.fn()} />)
+  fireEvent.change(await screen.findByLabelText('研究历史'),{target:{value:'1'}})
+  expect(await screen.findByRole('button',{name:'启动联合仿真'})).toBeInTheDocument()
+  expect(api.getCosimStudy).toHaveBeenCalledWith(1)
+})
+
+it('uses server nextOffset for result pagination and returns to the previous page', async () => {
+  const api = await import('../../api/client')
+  vi.mocked(api.getCosimStudy).mockResolvedValue({...view,status:'confirmed'})
+  vi.mocked(api.listCosimRuns).mockResolvedValue([{
+    id: 9, sessionId: 1, studyId: 1, studyRevision: 1, clientRunId: 'run-1', status: 'succeeded', stage: 'succeeded',
+    helicsSnapshotId: 'snap-1', configSha256: 'a'.repeat(64), createdAtMs: 1, startedAtMs: 1, finishedAtMs: 2, error: null,
+    datasets: [{ name: 'bus_voltage', fileName: 'bus_voltage.parquet', schema: [], schemaHash: 'b'.repeat(64), rowCount: 1, sizeBytes: 100, sha256: 'c'.repeat(64) }],
+  }])
+  vi.mocked(api.cosimRunRows).mockImplementation(async (_run,_name,offset=0)=>({columns:['tick'],rows:[[offset]],offset,nextOffset:offset===0?37:null}))
+  render(<CosimStudyWorkbench sessionId="1" studyId={1} onClose={vi.fn()} notify={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('button',{name:'查看'}))
+  fireEvent.click(await screen.findByRole('button',{name:'下一页'}))
+  await waitFor(()=>expect(api.cosimRunRows).toHaveBeenLastCalledWith(9,'bus_voltage',37,20))
+  fireEvent.click(screen.getByRole('button',{name:'上一页'}))
+  await waitFor(()=>expect(api.cosimRunRows).toHaveBeenLastCalledWith(9,'bus_voltage',0,20))
 })

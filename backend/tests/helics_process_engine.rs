@@ -94,12 +94,24 @@ async fn real_engine_projects_validates_and_runs_one_microgrid() {
     assert!(!projected.datasets.is_empty());
     let named_dir = input_tree.join("inputs");
     std::fs::create_dir_all(&named_dir).unwrap();
-    let named = projected.manifest["inputs"].as_array().unwrap().iter().map(|entry| {
-        let file = entry["file"].as_str().unwrap();
-        let dataset = projected.datasets.iter().find(|dataset| dataset.path.file_name() == Path::new(file).file_name()).unwrap();
-        std::fs::copy(&dataset.path, named_dir.join(file)).unwrap();
-        CosimNamedInput { name: entry["name"].as_str().unwrap().into(), relative_path: PathBuf::from("inputs").join(file) }
-    }).collect::<Vec<_>>();
+    let named = projected.manifest["inputs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| {
+            let file = entry["file"].as_str().unwrap();
+            let dataset = projected
+                .datasets
+                .iter()
+                .find(|dataset| dataset.path.file_name() == Path::new(file).file_name())
+                .unwrap();
+            std::fs::copy(&dataset.path, named_dir.join(file)).unwrap();
+            CosimNamedInput {
+                name: entry["name"].as_str().unwrap().into(),
+                relative_path: PathBuf::from("inputs").join(file),
+            }
+        })
+        .collect::<Vec<_>>();
     assert_eq!(named.len(), projected.datasets.len());
     engine
         .validate(CosimValidateSpec {
@@ -138,10 +150,25 @@ async fn real_engine_projects_validates_and_runs_one_microgrid() {
         assert!(names.contains(&required), "缺少结果 {required}: {names:?}");
     }
     for dataset in &run.datasets {
-        if dataset.name != "event" { assert!(dataset.metadata.row_count > 0); }
+        if dataset.name != "event" {
+            assert!(dataset.metadata.row_count > 0);
+        }
     }
-    let bus = run.datasets.iter().find(|dataset| dataset.name == "bus_voltage").unwrap();
-    assert_eq!(bus.metadata.columns.iter().find(|column| column.name == "v_re_v").unwrap().unit.as_deref(), Some("V"));
+    let bus = run
+        .datasets
+        .iter()
+        .find(|dataset| dataset.name == "bus_voltage")
+        .unwrap();
+    assert_eq!(
+        bus.metadata
+            .columns
+            .iter()
+            .find(|column| column.name == "v_re_v")
+            .unwrap()
+            .unit
+            .as_deref(),
+        Some("V")
+    );
     assert!(
         run.result_manifest["datasets"]
             .as_array()

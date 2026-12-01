@@ -18,6 +18,7 @@ use super::engine_fixture::prepare_engine_fixture;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum E2eCatalogMode {
     Minimal,
+    Strategy,
     Full,
 }
 
@@ -31,6 +32,8 @@ pub struct E2eAppDependencies {
     pub data_dir: PathBuf,
     pub agent_factory: Arc<dyn AgentFactory>,
     pub engine: Arc<dyn SimEngine>,
+    pub cosim_engine: Option<Arc<dyn crate::adapters::helics::CosimEngine>>,
+    pub helics_resources: Option<Arc<crate::engine_resources::HelicsResourceSnapshot>>,
     pub auth: AuthService,
     pub engine_snapshot: Arc<EngineResourceSnapshot>,
     pub agent_knowledge: Arc<AgentKnowledge>,
@@ -52,18 +55,21 @@ pub fn build_e2e_app(
     engine: Arc<dyn SimEngine>,
     auth: AuthService,
     options: E2eAppOptions,
+    cosim_engine: Arc<super::ScenarioCosimEngine>,
 ) -> AppState {
     let (engine_snapshot, _) = prepare_engine_fixture(&data_dir, options.catalog_mode);
     let agent_knowledge = Arc::new(
-        AgentKnowledge::load_embedded("v4.5.0").expect("load embedded agent knowledge for E2E"),
+        AgentKnowledge::load_embedded("v5.0.0").expect("load embedded agent knowledge for E2E"),
     );
     crate::tools::validate_tool_catalog(&agent_knowledge.manifest)
         .expect("validate embedded agent tool catalog for E2E");
     assemble_e2e_app(
         E2eAppDependencies {
             pool,
-            data_dir,
+            data_dir: data_dir.clone(),
             agent_factory,
+            cosim_engine: Some(cosim_engine),
+            helics_resources: Some(super::prepare_cosim_fixture(&data_dir)),
             engine,
             auth,
             engine_snapshot,
@@ -79,6 +85,8 @@ pub fn assemble_e2e_app(dependencies: E2eAppDependencies, options: E2eAppOptions
         data_dir,
         agent_factory,
         engine,
+        cosim_engine,
+        helics_resources,
         auth,
         engine_snapshot,
         agent_knowledge,
@@ -138,8 +146,8 @@ pub fn assemble_e2e_app(dependencies: E2eAppDependencies, options: E2eAppOptions
         AppStateDependencies {
             pool,
             engine,
-            cosim_engine: None,
-            helics_resources: None,
+            cosim_engine,
+            helics_resources,
             agent_factory,
             agent_knowledge,
             auth,

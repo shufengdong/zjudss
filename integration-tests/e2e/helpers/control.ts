@@ -27,6 +27,10 @@ export class ControlClient {
     return this.call('/__e2e/llm-scenarios', { method: 'POST', body: JSON.stringify(scenario) })
   }
 
+  enqueueCosim(scenario: {kind:'success'|'failure'}|{kind:'wait';barrier_id:string}) {
+    return this.call('/__e2e/cosim-scenarios', { method: 'POST', body: JSON.stringify(scenario) })
+  }
+
   enqueueEngine(scenario: unknown) {
     return this.call('/__e2e/engine-scenarios', { method: 'POST', body: JSON.stringify(scenario) })
   }

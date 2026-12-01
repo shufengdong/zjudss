@@ -143,6 +143,12 @@ impl ResolvedAnalysisInputs {
                     if resource.resource.session_id != session_id {
                         return Err(AnalysisError::new("analysis_input_not_found", "资源不存在"));
                     }
+                    if resource.resource.resource_kind == "aoe_strategy_bundle" {
+                        return Err(AnalysisError::new(
+                            "analysis_input_not_tabular",
+                            "AOE 策略包不是可分析的表格资源",
+                        ));
+                    }
                     let artifact_id =
                         resource.resource.normalized_artifact_id.ok_or_else(|| {
                             AnalysisError::new("analysis_input_not_found", "资源不存在")
@@ -307,6 +313,7 @@ mod tests {
                 id: 7,
                 run_id: Some(5),
                 analysis_run_id: None,
+                cosim_run_id: None,
                 artifact_id: Some(11),
                 result_name: "power".into(),
                 schema_json: schema_json.clone(),

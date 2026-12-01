@@ -70,6 +70,8 @@ impl ResultSource {
     pub(crate) fn producer(&self) -> Value {
         if let Some(run_id) = self.dataset.run_id {
             json!({"kind":"run","runId":run_id.to_string()})
+        } else if let Some(cosim_run_id) = self.dataset.cosim_run_id {
+            json!({"kind":"cosim","cosimRunId":cosim_run_id.to_string()})
         } else {
             json!({
                 "kind":"analysis",
@@ -138,6 +140,7 @@ mod tests {
             id: 7,
             run_id,
             analysis_run_id,
+            cosim_run_id: None,
             artifact_id: Some(11),
             result_name: "power".into(),
             schema_json: json!([{

@@ -24,7 +24,7 @@
 - Playwright 只经真实 UI、Vite proxy 和 Axum 路由工作；ScenarioEngine 控制确定性外部行为，但不能替代 HTTP、持久化、
   浏览器交互或公共合同证据。
 
-当前确定性基线为 54 个 Vitest 文件/292 条用例、生产构建和 32 条 Playwright 旅程；Rust 全量套件的真实 eig-rs
+当前确定性基线为 60 个 Vitest 文件/320 条用例、生产构建和 32 条 Playwright 旅程；Rust 全量套件的真实 eig-rs
 验收断言若失败，必须单独报告实际无效案例，不能通过共享夹具自动跳过或改写资源合同。
 
 研究/workflow/run 维护性回归以公共 service/API 和真实 SQLite transaction 为证据：`managed_workflows.rs` 与
@@ -59,6 +59,13 @@ Task 10 另以 `backend/tests/script_repair.rs` 覆盖首次生成后立即执�
 默认折叠的自动修正记录。`script_contract.rs` 还直接验证两个及以上结果只有方括号解构才能通过 adapter 前的结构合同。
 `artifact_store.rs` 还验证没有数据库记录的崩溃遗留 CAS
 对象可由 GC 回收。这些是行为测试，不能由状态枚举注册测试替代。
+
+AOE-STRATEGY-001 由 `backend/tests/aoe_strategy.rs` 覆盖策略 ZIP 校验/确认/不可变资源/ZIP 下载与表格读取拒绝、
+未绑定策略的原生调用和结果门控、绑定后的 33/34 参数差异、canonical artifact 冻结/解包/哈希复核、TIME 模式与
+`execution_trace` 与非空 fault 拒绝、清除策略自动移除侧车选择、多结果独立数据集；`tool_manifest.rs` 覆盖 4 个策略工具的 skill gate、Agent 文本发布、
+有界读取与绑定/解绑；`migrations.rs` 覆盖 `result_datasets` cosim producer 的 up/down、既有 run 行保留、旧
+cosim artifact 回填、`result_dataset_id` 链接和 `result_dataset_sources` 视图。前端对应
+`StrategyInputCard`、`ResultSelectionCard`、`StudyConfigurationCard` 和 `DataResourceWorkbench` 组件测试。
 
 Artifact 引用边界另有一组事务证据：`artifact_refs` 单元测试覆盖重复 ID 按逻辑次数
 retain/release 但不重复计费、批量中间缺失 link 的整体回滚、非法/溢出/下溢计数失败关闭和
@@ -112,7 +119,7 @@ RUN-001 在 Rust 层验证创建、重放、列表和详情都返回绑定脚本
 `currentResultContext` 只提供有界稳定元数据、Agent 加载 `result-analysis`、实际调用 `run_result_analysis`，且数据库只冻结
 选中的一个 dataset ID；两个名称/列均可能匹配的结果则只要求选择，不产生分析记录。另一个场景证明较新的 running、failed
 和 succeeded-but-empty 运行不会遮蔽最近可用成功结果。上下文构造单元测试覆盖 64 KiB 总预算、32 列、256 字符与显式裁剪标志；
-Agent bundle/tool 合同测试锁定 `result-analysis@1.3.0`、31 个工具、三类互斥稳定来源、1 到 1000 字符审计 `intent`、
+Agent bundle/tool 合同测试锁定 `result-analysis@1.3.0`、30 个工具、三类互斥稳定来源、1 到 1000 字符审计 `intent`、
 四次 service 调用预算和 12 轮聊天上限；对象、空白和超长 intent 在分析写入前失败关闭。工具行为测试覆盖
 `read_result_dataset` 的 100 行/32 列/cursor 投影与 64 KiB 完整成功响应、active-only 模型读取、检查后版本切换的
 `active_model_changed`、共享祖先 DAG 的有界遍历、跨版本 `analysis_model_origin_mismatch`、数字后无空格嵌套函数的零写入预检、
@@ -171,7 +178,7 @@ Agent bundle 和发现/选择的案例集合；输入与输出为同一路径时
 候选发布执行 `scripts/test-release-integration`。脚本缺省使用 DeepSeek，也可通过 `LLM_PROVIDER=bailian`、
 `LLM_MODEL`、`BAILIAN_API_KEY` 和 `BAILIAN_BASE_URL` 切换到百炼；endpoint 与 API Key 必须同地域。报告记录测试 ID、Agent bundle hash、用户 seed hash/数量、engine
 contract、当前 binary hash、动态资源 snapshot 与案例分类数量；hash 是证据而非固定接收值，日志必须脱敏。
-Agent bundle 版本和完整工具权限只从 `backend/resources/agent/v4/manifest.json` 读取：真实与手工旅程把该次
+Agent bundle 版本和完整工具权限只从 `backend/resources/agent/v5/manifest.json` 读取：真实与手工旅程把该次
 `allowedTools` 传给语义轨迹断言，发布 shell 直接比较报告版本与同一 manifest，不维护第二份工具全集或版本常量。
 真实门禁必须覆盖模型导入/发布、目录驱动的研究门面检索、配置卡准备与最终确认、Agent 创建受管研究脚本、自动执行、结果分析/比较和只使用稳定 ID。门禁扫描全部
 manifest schema v2/v3 案例，要求不可导入案例为零，并对每个案例真实执行其 projector，逐项验证有序 Snappy Parquet
@@ -228,3 +235,5 @@ Vitest 文件、265/265 用例、生产构建、31/31 Playwright，以及 350/35
 配置测试使用真实 DataResourceView 与实际投影 Parquet，覆盖内容身份、时间合同、PCC 母线、
 实际数据校验、revision 竞争与用户隔离；前端覆盖关闭重开、刷新恢复及冻结只读。
 这些证明配置层和 adapter 合同，不代表尚未实现的应用执行/结果发布/Agent 工具旅程。
+
+联仿确定性浏览器测试不拦截领域 HTTP，使用生产 Router→application→SQLite/CAS；仅通过 e2e feature 的 `ScenarioCosimEngine` 控制外部引擎成功、失败及等待，结果均实际写入和检查 Snappy Parquet。旅程覆盖模型选择、PCC 保存与组合传递、用户确认、运行、A/B 历史刷新找回、取消、失败重试、结果翻页及下载。`e2e-routes.ndjson` 每个请求必须标记 `source=http` 才可作为合同证据；浏览器 `route.fulfill` 的响应通过缺失服务器地址识别并排除，历史无来源证据也不接受。真实电气引擎、真实 LLM、比较和图表范围继续独立验收，本轮没有将收费/外发 LLM 旅程标记完成。

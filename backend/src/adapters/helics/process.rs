@@ -5,11 +5,11 @@
 //! 边界回收，取消或 future drop 会终止 broker 与全部角色。
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Component, Path, PathBuf};
 use std::io::Read;
+use std::path::{Component, Path, PathBuf};
 
 use async_trait::async_trait;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::process::Command;
 
@@ -141,6 +141,19 @@ pub struct CosimNetworkDir {
     pub relative_path: PathBuf,
 }
 
+/// 已确认的 PCC 母线及接口阻抗；由组合进程写入私有案例。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CosimPccBinding {
+    pub pcc_id: String,
+    pub from_federate: String,
+    pub to_federate: String,
+    pub distribution_bus: String,
+    pub microgrid_bus: String,
+    pub zb_r: f64,
+    pub zb_x: f64,
+}
+
 /// 用各网络 owned 表组合新 QSTS 案例的规格。
 #[derive(Debug, Clone)]
 pub struct CosimComposeSpec {
@@ -149,6 +162,7 @@ pub struct CosimComposeSpec {
     pub case_out_relative: PathBuf,
     pub report_relative: PathBuf,
     pub networks: Vec<CosimNetworkDir>,
+    pub pccs: Vec<CosimPccBinding>,
     pub distribution_multiplier: Option<PathBuf>,
     pub microgrid_multiplier: Option<PathBuf>,
 }
@@ -298,8 +312,16 @@ impl CosimEngine for HelicsProcessEngine {
             &mut command,
             self.config.process_output_max_bytes,
             &[
-                MonitoredDirectory { path: &spec.result_dir, limits: self.config.output_limits, report: false },
-                MonitoredDirectory { path: &spec.report_dir, limits: self.config.report_limits, report: true },
+                MonitoredDirectory {
+                    path: &spec.result_dir,
+                    limits: self.config.output_limits,
+                    report: false,
+                },
+                MonitoredDirectory {
+                    path: &spec.report_dir,
+                    limits: self.config.report_limits,
+                    report: true,
+                },
             ],
         )
         .await?;
@@ -372,13 +394,11 @@ impl CosimEngine for HelicsProcessEngine {
             .arg("--report-dir")
             .arg(&report_dir);
         for network in &spec.networks {
-            command
-                .arg("--network")
-                .arg(format!(
-                    "{}={}",
-                    network.id,
-                    spec.input_tree.join(&network.relative_path).display()
-                ));
+            command.arg("--network").arg(format!(
+                "{}={}",
+                network.id,
+                spec.input_tree.join(&network.relative_path).display()
+            ));
         }
         if let Some(path) = &spec.distribution_multiplier {
             command
@@ -390,13 +410,48 @@ impl CosimEngine for HelicsProcessEngine {
                 .arg("--microgrid-multiplier")
                 .arg(spec.input_tree.join(path));
         }
+        if !spec.pccs.is_empty() {
+            let mut nonce = [0u8; 16];
+            getrandom::fill(&mut nonce).map_err(|error| {
+                AdapterError::new(
+                    "helics_input_write_failed",
+                    ErrorCategory::Io,
+                    error.to_string(),
+                )
+            })?;
+            let relative = PathBuf::from(format!(".pcc-bindings-{}.json", hex::encode(nonce)));
+            let path = safe_relative(&spec.input_tree, &relative, "pcc-bindings", false)?;
+            let bytes = serde_json::to_vec(&spec.pccs).map_err(|error| {
+                AdapterError::new(
+                    "helics_input_invalid",
+                    ErrorCategory::Model,
+                    error.to_string(),
+                )
+            })?;
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)
+                .and_then(|mut file| std::io::Write::write_all(&mut file, &bytes))
+                .map_err(|error| {
+                    AdapterError::new(
+                        "helics_input_write_failed",
+                        ErrorCategory::Io,
+                        error.to_string(),
+                    )
+                })?;
+            command.arg("--pcc-bindings").arg(path);
+        }
         let outcome = run_command(&mut command, self.config.process_output_max_bytes, None).await?;
         if !outcome.status.success() {
             return Err(exit_error(&outcome));
         }
         let mut validate = Command::new(&self.config.bin);
-        validate.args(["cosim", "validate", "--case"]).arg(&case_out);
-        let validated = run_command(&mut validate, self.config.process_output_max_bytes, None).await?;
+        validate
+            .args(["cosim", "validate", "--case"])
+            .arg(&case_out);
+        let validated =
+            run_command(&mut validate, self.config.process_output_max_bytes, None).await?;
         if !validated.status.success() {
             return Err(exit_error(&validated));
         }
@@ -434,8 +489,16 @@ impl CosimEngine for HelicsProcessEngine {
             &mut command,
             self.config.process_output_max_bytes,
             &[
-                MonitoredDirectory { path: &spec.result_dir, limits: self.config.output_limits, report: false },
-                MonitoredDirectory { path: &spec.report_dir, limits: self.config.report_limits, report: true },
+                MonitoredDirectory {
+                    path: &spec.result_dir,
+                    limits: self.config.output_limits,
+                    report: false,
+                },
+                MonitoredDirectory {
+                    path: &spec.report_dir,
+                    limits: self.config.report_limits,
+                    report: true,
+                },
             ],
         )
         .await?;
@@ -454,7 +517,8 @@ impl CosimEngine for HelicsProcessEngine {
             &spec.result_dir,
             false,
         )?;
-        let contract = ResultContract::load(&self.config.bin, self.config.process_output_max_bytes).await?;
+        let contract =
+            ResultContract::load(&self.config.bin, self.config.process_output_max_bytes).await?;
         let selected = contract.selected(&spec.input_tree, &spec.named_inputs)?;
         contract.validate(&manifest, &selected, &mut validated.datasets)?;
         cleanup.disarm();
@@ -477,7 +541,9 @@ impl CosimEngine for HelicsProcessEngine {
             ));
         }
         let mut command = Command::new(&self.config.bin);
-        command.args(["cosim", "replay", "--run-dir"]).arg(report_dir);
+        command
+            .args(["cosim", "replay", "--run-dir"])
+            .arg(report_dir);
         let outcome = run_command(&mut command, self.config.process_output_max_bytes, None).await?;
         if !outcome.status.success() {
             return Err(exit_error(&outcome));
@@ -494,7 +560,12 @@ impl CosimEngine for HelicsProcessEngine {
     }
 }
 
-fn safe_relative(root: &Path, relative: &Path, label: &str, must_exist: bool) -> Result<PathBuf, AdapterError> {
+fn safe_relative(
+    root: &Path,
+    relative: &Path,
+    label: &str,
+    must_exist: bool,
+) -> Result<PathBuf, AdapterError> {
     if !root.is_absolute()
         || relative.is_absolute()
         || relative
@@ -548,7 +619,11 @@ fn safe_relative(root: &Path, relative: &Path, label: &str, must_exist: bool) ->
         ));
     }
     let canonical = target.canonicalize().map_err(|error| {
-        AdapterError::new("helics_input_path_invalid", ErrorCategory::Io, error.to_string())
+        AdapterError::new(
+            "helics_input_path_invalid",
+            ErrorCategory::Io,
+            error.to_string(),
+        )
     })?;
     if !canonical.starts_with(&canonical_root) {
         return Err(AdapterError::new(
@@ -644,10 +719,19 @@ const MANIFEST_MAX_BYTES: u64 = 1024 * 1024;
 
 fn read_manifest(path: &Path) -> Result<serde_json::Value, AdapterError> {
     let metadata = std::fs::symlink_metadata(path).map_err(|error| {
-        AdapterError::new("helics_result_manifest_missing", ErrorCategory::Io, format!("读取 {} 失败：{error}", path.display()))
+        AdapterError::new(
+            "helics_result_manifest_missing",
+            ErrorCategory::Io,
+            format!("读取 {} 失败：{error}", path.display()),
+        )
     })?;
-    if !metadata.is_file() || metadata.file_type().is_symlink() || metadata.len() > MANIFEST_MAX_BYTES {
-        return Err(manifest_error("机器清单必须是上限 1 MiB 的普通文件，禁止符号链接"));
+    if !metadata.is_file()
+        || metadata.file_type().is_symlink()
+        || metadata.len() > MANIFEST_MAX_BYTES
+    {
+        return Err(manifest_error(
+            "机器清单必须是上限 1 MiB 的普通文件，禁止符号链接",
+        ));
     }
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
@@ -656,20 +740,33 @@ fn read_manifest(path: &Path) -> Result<serde_json::Value, AdapterError> {
         use std::os::unix::fs::OpenOptionsExt;
         options.custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK);
     }
-    let file = options.open(path).map_err(|error| manifest_error(error.to_string()))?;
-    if !file.metadata().map_err(|error| manifest_error(error.to_string()))?.is_file() {
+    let file = options
+        .open(path)
+        .map_err(|error| manifest_error(error.to_string()))?;
+    if !file
+        .metadata()
+        .map_err(|error| manifest_error(error.to_string()))?
+        .is_file()
+    {
         return Err(manifest_error("机器清单必须是普通文件"));
     }
     let mut bytes = Vec::new();
-    file.take(MANIFEST_MAX_BYTES + 1).read_to_end(&mut bytes).map_err(|error| manifest_error(error.to_string()))?;
+    file.take(MANIFEST_MAX_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| manifest_error(error.to_string()))?;
     if bytes.len() as u64 > MANIFEST_MAX_BYTES {
         return Err(manifest_error("机器清单超过 1 MiB"));
     }
-    serde_json::from_slice(&bytes).map_err(|error| manifest_error(format!("解析 {} 失败：{error}", path.display())))
+    serde_json::from_slice(&bytes)
+        .map_err(|error| manifest_error(format!("解析 {} 失败：{error}", path.display())))
 }
 
 pub(super) fn report_limits() -> OutputLimits {
-    OutputLimits { max_files: 10_000, max_file_bytes: 2 * 1024 * 1024 * 1024, max_total_bytes: 8 * 1024 * 1024 * 1024 }
+    OutputLimits {
+        max_files: 10_000,
+        max_file_bytes: 2 * 1024 * 1024 * 1024,
+        max_total_bytes: 8 * 1024 * 1024 * 1024,
+    }
 }
 
 struct OutputDirsGuard {
@@ -679,16 +776,23 @@ struct OutputDirsGuard {
 
 impl OutputDirsGuard {
     fn new(result: &Path, report: &Path) -> Self {
-        Self { paths: [result.to_path_buf(), report.to_path_buf()], armed: true }
+        Self {
+            paths: [result.to_path_buf(), report.to_path_buf()],
+            armed: true,
+        }
     }
 
-    fn disarm(&mut self) { self.armed = false; }
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
 }
 
 impl Drop for OutputDirsGuard {
     fn drop(&mut self) {
         if self.armed {
-            for path in &self.paths { let _ = std::fs::remove_dir_all(path); }
+            for path in &self.paths {
+                let _ = std::fs::remove_dir_all(path);
+            }
         }
     }
 }
@@ -719,11 +823,15 @@ fn verify_manifest(
     let mut expected = BTreeMap::new();
     for entry in entries {
         let path = Path::new(&entry.file);
-        if path.components().count() != 1 || !matches!(path.components().next(), Some(Component::Normal(_)))
-            || path.extension().and_then(|value| value.to_str()) != Some("parquet") || entry.file.contains('\\') {
+        if path.components().count() != 1
+            || !matches!(path.components().next(), Some(Component::Normal(_)))
+            || path.extension().and_then(|value| value.to_str()) != Some("parquet")
+            || entry.file.contains('\\')
+        {
             return Err(manifest_error("清单只允许平铺规范 Parquet 文件名"));
         }
-        let name = path.file_stem()
+        let name = path
+            .file_stem()
             .and_then(|value| value.to_str())
             .ok_or_else(|| manifest_error("清单文件名非法"))?
             .to_string();
@@ -762,12 +870,17 @@ fn verify_manifest(
             )));
         }
         // 只能读取已经扫描且与集合匹配的物理文件，清单路径不再参与文件定位。
-        let mut file = std::fs::File::open(&dataset.path).map_err(|error| manifest_error(error.to_string()))?;
+        let mut file = std::fs::File::open(&dataset.path)
+            .map_err(|error| manifest_error(error.to_string()))?;
         let mut hasher = Sha256::new();
         let mut buffer = [0_u8; 64 * 1024];
         loop {
-            let count = file.read(&mut buffer).map_err(|error| manifest_error(error.to_string()))?;
-            if count == 0 { break; }
+            let count = file
+                .read(&mut buffer)
+                .map_err(|error| manifest_error(error.to_string()))?;
+            if count == 0 {
+                break;
+            }
             hasher.update(&buffer[..count]);
         }
         let hash = hex::encode(hasher.finalize());
@@ -894,7 +1007,11 @@ mod tests {
     fn fake_engine(script: &str, fixture: &Path) -> (TempRoot, HelicsProcessEngine) {
         let root = TempRoot::new();
         let script_path = root.path().join("fake-helics.sh");
-        let wrapped = format!("#!/bin/sh\nif [ \"$1\" = cosim ] && [ \"$2\" = contract ]; then\ncat <<'CONTRACT'\n{}\nCONTRACT\nexit 0\nfi\nset -e\n{}", include_str!("fixtures/engine-contract.json"), script);
+        let wrapped = format!(
+            "#!/bin/sh\nif [ \"$1\" = cosim ] && [ \"$2\" = contract ]; then\ncat <<'CONTRACT'\n{}\nCONTRACT\nexit 0\nfi\nset -e\n{}",
+            include_str!("fixtures/engine-contract.json"),
+            script
+        );
         super::super::test_support::write_executable_fixture(&script_path, &wrapped);
         let engine = HelicsProcessEngine::new(HelicsEngineConfig {
             bin: script_path,
@@ -1035,84 +1152,150 @@ printf '%s' '{{"{key}":[{{"file":"a.parquet","rows":1,"byte_size":{bytes},"sha25
             for _ in 0..16 {
                 let barrier = barrier.clone();
                 workers.push(scope.spawn(move || {
-                    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+                    let runtime = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                        .unwrap();
                     barrier.wait();
                     for _ in 0..4 {
                         let root = TempRoot::new();
                         let fixture = root.path().join("fixture.parquet");
                         fixture_parquet(&fixture);
-                        let (_fake_root, engine) = fake_engine(&manifest_script(&fixture, "datasets", true), &fixture);
+                        let (_fake_root, engine) =
+                            fake_engine(&manifest_script(&fixture, "datasets", true), &fixture);
                         let (tree, case) = root.case_tree();
-                        let error = runtime.block_on(engine.run(CosimRunSpec {
-                            input_tree: tree, case_relative: case, named_inputs: vec![],
-                            result_dir: root.path().join("result"), report_dir: root.path().join("report"),
-                        })).expect_err("并发创建并立即启动的夹具也必须到达合同校验");
+                        let error = runtime
+                            .block_on(engine.run(CosimRunSpec {
+                                input_tree: tree,
+                                case_relative: case,
+                                named_inputs: vec![],
+                                result_dir: root.path().join("result"),
+                                report_dir: root.path().join("report"),
+                            }))
+                            .expect_err("并发创建并立即启动的夹具也必须到达合同校验");
                         assert_eq!(error.code, "helics_result_manifest_invalid", "{error:?}");
                     }
                 }));
             }
-            for worker in workers { worker.join().unwrap(); }
+            for worker in workers {
+                worker.join().unwrap();
+            }
         });
     }
 
-
     fn result_fixture(root: &Path, mutation: &str) -> String {
         use arrow_array::{ArrayRef, BooleanArray, Float64Array, StringArray, UInt64Array};
-        let contract: serde_json::Value = serde_json::from_str(include_str!("fixtures/engine-contract.json")).unwrap();
+        let contract: serde_json::Value =
+            serde_json::from_str(include_str!("fixtures/engine-contract.json")).unwrap();
         let results = contract["studies"][0]["results"].as_array().unwrap();
         let source = root.join("engine-results");
         std::fs::create_dir_all(&source).unwrap();
         let mut entries = vec![];
         for result in results {
             let name = result["dataset"].as_str().unwrap();
-            if mutation == "missing" && name == "event" { continue; }
-            let rows = if name == "event" || (mutation == "empty" && name == "bus_voltage") { 0 }
-                else if mutation == "keys" && name == "bus_voltage" { 2 } else { 1 };
+            if mutation == "missing" && name == "event" {
+                continue;
+            }
+            let rows = if name == "event" || (mutation == "empty" && name == "bus_voltage") {
+                0
+            } else if mutation == "keys" && name == "bus_voltage" {
+                2
+            } else {
+                1
+            };
             let mut fields = vec![];
             let mut arrays = Vec::<ArrayRef>::new();
             for (index, column) in result["columns"].as_array().unwrap().iter().enumerate() {
                 let column_name = column["name"].as_str().unwrap();
-                let (dtype, values): (DataType, ArrayRef) = match column["dtype"].as_str().unwrap() {
-                    "string" => (DataType::Utf8, Arc::new(StringArray::from(vec![
-                        if mutation == "null" && name == "bus_voltage" && index == 0 { None } else { Some("x") }; rows
-                    ]))),
-                    "u64" => (DataType::UInt64, Arc::new(UInt64Array::from(vec![1_u64; rows]))),
-                    "i64" => (DataType::Int64, Arc::new(Int64Array::from(vec![1_i64; rows]))),
-                    "bool" => (DataType::Boolean, Arc::new(BooleanArray::from(vec![true; rows]))),
-                    "f64" if mutation == "dtype" && name == "bus_voltage" =>
-                        (DataType::Int64, Arc::new(Int64Array::from(vec![1_i64; rows]))),
-                    "f64" => (DataType::Float64, Arc::new(Float64Array::from(vec![1.0; rows]))),
+                let (dtype, values): (DataType, ArrayRef) = match column["dtype"].as_str().unwrap()
+                {
+                    "string" => (
+                        DataType::Utf8,
+                        Arc::new(StringArray::from(vec![
+                            if mutation == "null" && name == "bus_voltage" && index == 0 {
+                                None
+                            } else {
+                                Some("x")
+                            };
+                            rows
+                        ])),
+                    ),
+                    "u64" => (
+                        DataType::UInt64,
+                        Arc::new(UInt64Array::from(vec![1_u64; rows])),
+                    ),
+                    "i64" => (
+                        DataType::Int64,
+                        Arc::new(Int64Array::from(vec![1_i64; rows])),
+                    ),
+                    "bool" => (
+                        DataType::Boolean,
+                        Arc::new(BooleanArray::from(vec![true; rows])),
+                    ),
+                    "f64" if mutation == "dtype" && name == "bus_voltage" => (
+                        DataType::Int64,
+                        Arc::new(Int64Array::from(vec![1_i64; rows])),
+                    ),
+                    "f64" => (
+                        DataType::Float64,
+                        Arc::new(Float64Array::from(vec![1.0; rows])),
+                    ),
                     other => panic!("未支持测试类型 {other}"),
                 };
-                let field_name = if mutation == "columns" && name == "bus_voltage" && index == 0 { "wrong" } else { column_name };
+                let field_name = if mutation == "columns" && name == "bus_voltage" && index == 0 {
+                    "wrong"
+                } else {
+                    column_name
+                };
                 let mut field = Field::new(field_name, dtype, true);
                 if mutation == "unit" && name == "bus_voltage" && column_name == "v_re_v" {
-                    field = field.with_metadata(std::collections::HashMap::from([("unit".into(), "kV".into())]));
+                    field = field.with_metadata(std::collections::HashMap::from([(
+                        "unit".into(),
+                        "kV".into(),
+                    )]));
                 }
                 fields.push(field);
                 arrays.push(values);
             }
-            if mutation == "order" && name == "bus_voltage" { fields.reverse(); arrays.reverse(); }
+            if mutation == "order" && name == "bus_voltage" {
+                fields.reverse();
+                arrays.reverse();
+            }
             let schema = Arc::new(Schema::new(fields));
             let batch = RecordBatch::try_new(schema.clone(), arrays).unwrap();
             let path = source.join(format!("{name}.parquet"));
-            let mut writer = ArrowWriter::try_new(std::fs::File::create(&path).unwrap(), schema,
-                Some(WriterProperties::builder().set_compression(Compression::SNAPPY).build())).unwrap();
-            writer.write(&batch).unwrap(); writer.close().unwrap();
-            let schema_id = if mutation == "schema" && name == "bus_voltage" { "psa-helics.result.invalid/1" }
-                else { result["schema_id"].as_str().unwrap() };
+            let mut writer = ArrowWriter::try_new(
+                std::fs::File::create(&path).unwrap(),
+                schema,
+                Some(
+                    WriterProperties::builder()
+                        .set_compression(Compression::SNAPPY)
+                        .build(),
+                ),
+            )
+            .unwrap();
+            writer.write(&batch).unwrap();
+            writer.close().unwrap();
+            let schema_id = if mutation == "schema" && name == "bus_voltage" {
+                "psa-helics.result.invalid/1"
+            } else {
+                result["schema_id"].as_str().unwrap()
+            };
             entries.push(serde_json::json!({"dataset":name,"schema_id":schema_id,"file":format!("{name}.parquet"),
                 "rows":rows,"byte_size":std::fs::metadata(&path).unwrap().len(),
                 "sha256":hex::encode(Sha256::digest(std::fs::read(path).unwrap()))}));
         }
-        if mutation == "missing_size" { entries[0].as_object_mut().unwrap().remove("byte_size"); }
+        if mutation == "missing_size" {
+            entries[0].as_object_mut().unwrap().remove("byte_size");
+        }
         let manifest = serde_json::json!({
             "schema_id":if mutation == "identity" { "other" } else { "psa-helics.result-manifest" },
             "schema_version":1,"study":"qsts","datasets":entries,
         });
         let manifest_path = root.join("manifest.json");
         std::fs::write(&manifest_path, manifest.to_string()).unwrap();
-        format!(r#"#!/bin/sh
+        format!(
+            r#"#!/bin/sh
 RESULT=""; REPORT=""
 while [ $# -gt 0 ]; do
  case "$1" in
@@ -1123,7 +1306,10 @@ while [ $# -gt 0 ]; do
 done
 cp '{source}'/*.parquet "$RESULT/"
 cp '{manifest}' "$REPORT/result-manifest.json"
-"#, source=source.display(), manifest=manifest_path.display())
+"#,
+            source = source.display(),
+            manifest = manifest_path.display()
+        )
     }
 
     #[tokio::test]
@@ -1132,44 +1318,111 @@ cp '{manifest}' "$REPORT/result-manifest.json"
         let script = result_fixture(root.path(), "valid");
         let (_fake_root, engine) = fake_engine(&script, root.path());
         let (tree, case) = root.case_tree();
-        let run = engine.run(CosimRunSpec {
-            input_tree: tree, case_relative: case, named_inputs: vec![],
-            result_dir: root.path().join("result"), report_dir: root.path().join("report"),
-        }).await.expect("真实注册表匹配的5个结果必须接受");
+        let run = engine
+            .run(CosimRunSpec {
+                input_tree: tree,
+                case_relative: case,
+                named_inputs: vec![],
+                result_dir: root.path().join("result"),
+                report_dir: root.path().join("report"),
+            })
+            .await
+            .expect("真实注册表匹配的5个结果必须接受");
         assert_eq!(run.datasets.len(), 5);
-        let bus = run.datasets.iter().find(|dataset| dataset.name == "bus_voltage").unwrap();
-        assert_eq!(bus.metadata.columns.iter().find(|column| column.name == "v_re_v").unwrap().unit.as_deref(), Some("V"));
+        let bus = run
+            .datasets
+            .iter()
+            .find(|dataset| dataset.name == "bus_voltage")
+            .unwrap();
+        assert_eq!(
+            bus.metadata
+                .columns
+                .iter()
+                .find(|column| column.name == "v_re_v")
+                .unwrap()
+                .unit
+                .as_deref(),
+            Some("V")
+        );
     }
 
     #[tokio::test]
     async fn registered_results_reject_schema_set_values_and_protocol_mutations() {
-        for mutation in ["columns", "order", "dtype", "unit", "null", "keys", "empty", "missing", "schema", "identity", "missing_size"] {
+        for mutation in [
+            "columns",
+            "order",
+            "dtype",
+            "unit",
+            "null",
+            "keys",
+            "empty",
+            "missing",
+            "schema",
+            "identity",
+            "missing_size",
+        ] {
             let root = TempRoot::new();
             let script = result_fixture(root.path(), mutation);
             let (_fake_root, engine) = fake_engine(&script, root.path());
             let (tree, case) = root.case_tree();
-            let error = engine.run(CosimRunSpec {
-                input_tree: tree, case_relative: case, named_inputs: vec![],
-                result_dir: root.path().join("result"), report_dir: root.path().join("report"),
-            }).await.expect_err(&format!("必须拒绝结果合同篡改：{mutation}"));
-            assert_eq!(error.code, "helics_result_manifest_invalid", "{mutation}: {error:?}");
-            assert!(!root.path().join("result").exists(), "合同失败不得留下可发布结果");
+            let error = engine
+                .run(CosimRunSpec {
+                    input_tree: tree,
+                    case_relative: case,
+                    named_inputs: vec![],
+                    result_dir: root.path().join("result"),
+                    report_dir: root.path().join("report"),
+                })
+                .await
+                .expect_err(&format!("必须拒绝结果合同篡改：{mutation}"));
+            assert_eq!(
+                error.code, "helics_result_manifest_invalid",
+                "{mutation}: {error:?}"
+            );
+            assert!(
+                !root.path().join("result").exists(),
+                "合同失败不得留下可发布结果"
+            );
         }
     }
 
-
     fn exclude_event_selection(tree: &Path) -> CosimNamedInput {
         use arrow_array::{BooleanArray, StringArray};
-        let schema = Arc::new(Schema::new(vec![Field::new("dataset", DataType::Utf8, false), Field::new("selected", DataType::Boolean, false)]));
-        let batch = RecordBatch::try_new(schema.clone(), vec![
-            Arc::new(StringArray::from(vec!["bus_voltage", "pcc_exchange", "coupling_status", "event", "summary"])),
-            Arc::new(BooleanArray::from(vec![true, true, true, false, true])),
-        ]).unwrap();
+        let schema = Arc::new(Schema::new(vec![
+            Field::new("dataset", DataType::Utf8, false),
+            Field::new("selected", DataType::Boolean, false),
+        ]));
+        let batch = RecordBatch::try_new(
+            schema.clone(),
+            vec![
+                Arc::new(StringArray::from(vec![
+                    "bus_voltage",
+                    "pcc_exchange",
+                    "coupling_status",
+                    "event",
+                    "summary",
+                ])),
+                Arc::new(BooleanArray::from(vec![true, true, true, false, true])),
+            ],
+        )
+        .unwrap();
         let file = tree.join("selection.parquet");
-        let mut writer = ArrowWriter::try_new(std::fs::File::create(file).unwrap(), schema,
-            Some(WriterProperties::builder().set_compression(Compression::SNAPPY).build())).unwrap();
-        writer.write(&batch).unwrap(); writer.close().unwrap();
-        CosimNamedInput { name: "study.result_selection".into(), relative_path: "selection.parquet".into() }
+        let mut writer = ArrowWriter::try_new(
+            std::fs::File::create(file).unwrap(),
+            schema,
+            Some(
+                WriterProperties::builder()
+                    .set_compression(Compression::SNAPPY)
+                    .build(),
+            ),
+        )
+        .unwrap();
+        writer.write(&batch).unwrap();
+        writer.close().unwrap();
+        CosimNamedInput {
+            name: "study.result_selection".into(),
+            relative_path: "selection.parquet".into(),
+        }
     }
 
     #[tokio::test]
@@ -1180,14 +1433,28 @@ cp '{manifest}' "$REPORT/result-manifest.json"
             let (_fake_root, engine) = fake_engine(&script, root.path());
             let (tree, case) = root.case_tree();
             let input = exclude_event_selection(&tree);
-            let result = engine.run(CosimRunSpec {
-                input_tree: tree, case_relative: case, named_inputs: vec![input],
-                result_dir: root.path().join("result"), report_dir: root.path().join("report"),
-            }).await;
+            let result = engine
+                .run(CosimRunSpec {
+                    input_tree: tree,
+                    case_relative: case,
+                    named_inputs: vec![input],
+                    result_dir: root.path().join("result"),
+                    report_dir: root.path().join("report"),
+                })
+                .await;
             if should_pass {
-                assert_eq!(result.expect("用户取消event时应接受精确4结果").datasets.len(), 4);
+                assert_eq!(
+                    result
+                        .expect("用户取消event时应接受精确4结果")
+                        .datasets
+                        .len(),
+                    4
+                );
             } else {
-                assert_eq!(result.expect_err("额外输出未选择event必须失败").code, "helics_result_manifest_invalid");
+                assert_eq!(
+                    result.expect_err("额外输出未选择event必须失败").code,
+                    "helics_result_manifest_invalid"
+                );
             }
         }
     }
@@ -1197,12 +1464,19 @@ cp '{manifest}' "$REPORT/result-manifest.json"
         let root = TempRoot::new();
         let fixture = root.path().join("fixture.parquet");
         fixture_parquet(&fixture);
-        let (_fake_root, engine) = fake_engine(&manifest_script(&fixture, "datasets", false), &fixture);
+        let (_fake_root, engine) =
+            fake_engine(&manifest_script(&fixture, "datasets", false), &fixture);
         let (tree, case) = root.case_tree();
-        let error = engine.run(CosimRunSpec {
-            input_tree: tree, case_relative: case, named_inputs: vec![],
-            result_dir: root.path().join("result"), report_dir: root.path().join("report"),
-        }).await.expect_err("自洽 value:Int64 文件不能冒充 HELICS 结果");
+        let error = engine
+            .run(CosimRunSpec {
+                input_tree: tree,
+                case_relative: case,
+                named_inputs: vec![],
+                result_dir: root.path().join("result"),
+                report_dir: root.path().join("report"),
+            })
+            .await
+            .expect_err("自洽 value:Int64 文件不能冒充 HELICS 结果");
         assert_eq!(error.code, "helics_result_manifest_invalid", "{error:?}");
     }
 
@@ -1219,8 +1493,10 @@ cp '{manifest}' "$REPORT/result-manifest.json"
         let hash = hex::encode(Sha256::digest(std::fs::read(&path).unwrap()));
         for file in ["../a.parquet".to_string(), outside.display().to_string()] {
             let manifest = serde_json::json!({"inputs":[{"file":file,"rows":1,"sha256":hash}]});
-            assert!(verify_manifest(&manifest, "inputs", &validated.datasets, &results, true).is_err(),
-                "清单不得通过文件 stem 匹配后转而读取目录外的同名文件");
+            assert!(
+                verify_manifest(&manifest, "inputs", &validated.datasets, &results, true).is_err(),
+                "清单不得通过文件 stem 匹配后转而读取目录外的同名文件"
+            );
         }
     }
 
@@ -1244,14 +1520,21 @@ cp '{manifest}' "$REPORT/result-manifest.json"
         let root = TempRoot::new();
         let fixture = root.path().join("fixture.parquet");
         fixture_parquet(&fixture);
-        let script = format!("{}\nmkdir -p \"$REPORT/nested\"\nln -s /dev/null \"$REPORT/nested/linked\"\n",
-            manifest_script(&fixture, "inputs", false));
+        let script = format!(
+            "{}\nmkdir -p \"$REPORT/nested\"\nln -s /dev/null \"$REPORT/nested/linked\"\n",
+            manifest_script(&fixture, "inputs", false)
+        );
         let (_fake_root, engine) = fake_engine(&script, &fixture);
         let (tree, case) = root.case_tree();
-        let error = engine.project(CosimProjectSpec {
-            input_tree: tree, case_relative: case,
-            result_dir: root.path().join("result"), report_dir: root.path().join("report"),
-        }).await.expect_err("报告树必须进行独立最终扫描");
+        let error = engine
+            .project(CosimProjectSpec {
+                input_tree: tree,
+                case_relative: case,
+                result_dir: root.path().join("result"),
+                report_dir: root.path().join("report"),
+            })
+            .await
+            .expect_err("报告树必须进行独立最终扫描");
         assert_eq!(error.code, "report_symlink_rejected", "{error:?}");
     }
 
@@ -1260,14 +1543,23 @@ cp '{manifest}' "$REPORT/result-manifest.json"
         let root = TempRoot::new();
         let fixture = root.path().join("fixture.parquet");
         fixture_parquet(&fixture);
-        let script = format!("{}\ntruncate -s 9663676416 \"$REPORT/oversize.log\"\nsleep 60\n",
-            manifest_script(&fixture, "inputs", false));
+        let script = format!(
+            "{}\ntruncate -s 9663676416 \"$REPORT/oversize.log\"\nsleep 60\n",
+            manifest_script(&fixture, "inputs", false)
+        );
         let (_fake_root, engine) = fake_engine(&script, &fixture);
         let (tree, case) = root.case_tree();
-        let result = tokio::time::timeout(Duration::from_secs(2), engine.project(CosimProjectSpec {
-            input_tree: tree, case_relative: case,
-            result_dir: root.path().join("result"), report_dir: root.path().join("report"),
-        })).await.expect("报告目录超限必须在进程运行中被发现");
+        let result = tokio::time::timeout(
+            Duration::from_secs(2),
+            engine.project(CosimProjectSpec {
+                input_tree: tree,
+                case_relative: case,
+                result_dir: root.path().join("result"),
+                report_dir: root.path().join("report"),
+            }),
+        )
+        .await
+        .expect("报告目录超限必须在进程运行中被发现");
         assert_eq!(result.unwrap_err().code, "report_file_too_large");
     }
 
@@ -1322,6 +1614,8 @@ cp '{manifest}' "$REPORT/result-manifest.json"
             while nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), None).is_ok() {
                 tokio::task::yield_now().await;
             }
-        }).await.expect("取消后进程组必须被回收");
+        })
+        .await
+        .expect("取消后进程组必须被回收");
     }
 }

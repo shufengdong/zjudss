@@ -21,6 +21,13 @@ impl StudyConfigurationService {
         }
         if let Some(resource_id) = request.resource_id.as_deref() {
             let resource = self.resources.find(&user.id, resource_id, false).await?;
+            let is_strategy_bundle = resource.resource.resource_kind == "aoe_strategy_bundle";
+            if is_strategy_input(input) != is_strategy_bundle {
+                return Err(Self::invalid(
+                    "study_binding_incompatible",
+                    "策略输入必须绑定 AOE 策略包，普通输入不能绑定策略包",
+                ));
+            }
             let schema_ok = resource
                 .resource
                 .declared_schema_ref
@@ -56,6 +63,15 @@ impl StudyConfigurationService {
                 .expect("struct inputs always have values")
                 .values_json = values.to_string();
             binding.mapping_json = Some(struct_metadata(&values).to_string());
+        }
+        if is_strategy_input(input) && binding.resource_id.is_none() {
+            // 未启用 AOE 策略时策略审计侧车结果不可用；清除策略时同步移除已选侧车。
+            aggregate.results.retain(|selection| {
+                !matches!(
+                    selection.result_name.as_str(),
+                    "strategy_summary" | "strategy_step"
+                )
+            });
         }
         let status = configuration_status(
             &facade,
@@ -164,6 +180,12 @@ impl StudyConfigurationService {
             .iter()
             .find(|input| input.id == input_id && input.kind == FacadeInputKind::Data)
             .ok_or_else(|| Self::invalid("study_input_not_found", "Data 输入不存在"))?;
+        if is_strategy_input(input) {
+            return Err(Self::invalid(
+                "study_binding_invalid",
+                "AOE 策略包不支持列映射，请直接绑定策略资源",
+            ));
+        }
         let mapped = self
             .data_mapping
             .create(

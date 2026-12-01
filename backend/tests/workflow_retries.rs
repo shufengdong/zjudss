@@ -2,7 +2,7 @@ mod common;
 
 use std::sync::Arc;
 
-use arrow_array::{Array, Float64Array, StringArray, UInt32Array};
+use arrow_array::{Array, Float64Array, StringViewArray, UInt32Array};
 use diesel::prelude::*;
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use serde_json::{Value, json};
@@ -843,7 +843,7 @@ async fn concurrent_replay_never_consumes_uncommitted_overlay_artifacts() {
     let result = batch
         .column(batch.schema().index_of("result").unwrap())
         .as_any()
-        .downcast_ref::<StringArray>()
+        .downcast_ref::<StringViewArray>()
         .unwrap();
     assert!(!result.is_null(0));
     assert_eq!(result.value(0), "bus_voltage");

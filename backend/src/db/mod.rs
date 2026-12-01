@@ -13,6 +13,7 @@ pub mod schema;
 use diesel::connection::SimpleConnection;
 use diesel::r2d2::{ConnectionManager, CustomizeConnection, Pool, PoolError};
 use diesel::sqlite::SqliteConnection;
+use diesel::{QueryableByName, RunQueryDsl};
 use diesel_migrations::{EmbeddedMigrations, MigrationHarness, embed_migrations};
 
 /// 编译期嵌入 `backend/migrations/` 下的所有迁移。
@@ -63,9 +64,20 @@ pub fn recover_interrupted_runs(
     conn: &mut SqliteConnection,
     now_ms: i64,
 ) -> Result<(), diesel::result::Error> {
+    #[derive(QueryableByName)]
+    struct WorkDir {
+        #[diesel(sql_type = diesel::sql_types::Text)]
+        work_dir: String,
+    }
+    let work_dirs = diesel::sql_query("SELECT r.work_dir FROM cosim_runs r WHERE r.status IN ('queued','running') AND NOT EXISTS (SELECT 1 FROM cosim_result_datasets d WHERE d.run_id=r.id)").load::<WorkDir>(conn)?;
     repositories::recover_interrupted_workflows(conn, now_ms)?;
     conn.batch_execute(&format!(
-        "UPDATE simulation_runs
+        "UPDATE cosim_runs
+         SET status='failed', stage='recovery',
+             error_json='{{\"code\":\"service_restarted\",\"message\":\"服务重启，运行已中止\"}}',
+             finished_at_ms={now_ms}
+         WHERE status IN ('queued','running');
+         UPDATE simulation_runs
          SET status='failed', stage='recovery',
              error_json='{{\"code\":\"service_restarted\",\"message\":\"服务重启，运行已中止\"}}',
              finished_at_ms={now_ms}
@@ -79,5 +91,45 @@ pub fn recover_interrupted_runs(
              error_json='{{\"code\":\"service_restarted\",\"message\":\"服务重启，运行已中止\"}}',
              finished_at_ms={now_ms}
          WHERE status IN ('pending','running');"
-    ))
+    ))?;
+    for dir in work_dirs {
+        cleanup_cosim_work_dir(&dir.work_dir);
+    }
+    Ok(())
+}
+
+/// 仅清理内部独占运行目录；历史成功结果的旧目录由 CAS 迁入后再回收。
+pub(crate) fn cleanup_cosim_work_dir(directory: &str) {
+    let path = std::path::Path::new(directory);
+    let safe_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| {
+            let current = name.strip_prefix("run-").is_some_and(|nonce| {
+                nonce.len() == 48 && nonce.bytes().all(|byte| byte.is_ascii_hexdigit())
+            });
+            let legacy = {
+                let parts = name.split('-').collect::<Vec<_>>();
+                parts.len() == 4
+                    && parts[0].bytes().all(|byte| byte.is_ascii_digit())
+                    && parts[1].strip_prefix('r').is_some_and(|value| {
+                        !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit())
+                    })
+                    && parts[2].bytes().all(|byte| byte.is_ascii_digit())
+                    && parts[3].bytes().all(|byte| byte.is_ascii_digit())
+            };
+            current || legacy
+        });
+    if path.parent().and_then(std::path::Path::file_name)
+        != Some(std::ffi::OsStr::new("cosim-runs"))
+        || !safe_name
+    {
+        return;
+    }
+    if let Ok(metadata) = std::fs::symlink_metadata(path)
+        && metadata.is_dir()
+        && !metadata.file_type().is_symlink()
+    {
+        let _ = std::fs::remove_dir_all(path);
+    }
 }

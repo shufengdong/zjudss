@@ -137,7 +137,7 @@ export const previewScriptRetry=(scriptId:string,clientRetryId:string)=>request<
 export const confirmScriptRetry=(previewId:string,confirmed=true)=>request<ManagedWorkflowView>(`/api/retry-previews/${previewId}/confirm`,{method:'POST',body:JSON.stringify({confirmed})})
 export const datasetDownloadUrl=(id:string)=>apiUrl(`/api/datasets/${id}/download`)
 export async function downloadDataResource(id:string,kind:'normalized'|'original',name='data-resource',signal?:AbortSignal){
-  const fallback=kind==='normalized'?`${name}.parquet`:name
+  const fallback=kind==='normalized'?(name.toLowerCase().endsWith('.zip')?name:`${name}.parquet`):name
   return download(`/api/data-resources/${id}/download${params({kind})}`,fallback,signal)
 }
 
@@ -186,3 +186,5 @@ export const getCosimRun=(id:number)=>request<import('../types').CosimRunView>(`
 export const cancelCosimRun=(id:number)=>request<void>(`/api/cosim-runs/${id}/cancel`,{method:'POST'},async()=>undefined)
 export const cosimRunRows=(id:number,name:string,offset=0,limit=100)=>request<import('../types').CosimDatasetPage>(`/api/cosim-runs/${id}/datasets/${encodeURIComponent(name)}/rows?offset=${offset}&limit=${limit}`)
 export const cosimRunDownloadUrl=(id:number,name:string)=>`/api/cosim-runs/${id}/datasets/${encodeURIComponent(name)}/download`
+
+export const listCosimStudies=(sessionId:string,offset=0,limit=20)=>request<import('../types').CosimStudyPage>(`/api/cosim-studies/history?sessionId=${encodeURIComponent(sessionId)}&offset=${offset}&limit=${limit}`)

@@ -172,6 +172,31 @@ schemaRef、规范字段和 expected content hash，确认前不创建资源，�
 确认后资源立即从普通读取隐藏、使未确认配置失效、清空 tombstone 行的 artifact 外键并释放直接引用。冻结工作流和
 已物化派生结果持有自己的引用或快照，因此删除不破坏历史；重复 DELETE 不重复释放。
 
+## AOE strategy bundles
+
+AOE 策略包是会话级不可变 `data_resources`，`resourceKind=aoe_strategy_bundle`、
+`declaredSchemaRef=frames.strategy`。上传入口接受根目录（或单层包裹目录）含 `manifest.json`、`points.csv`、
+`case.json` 和 `models/*.csv` 的 ZIP；manifest v1/v2、policy version 1、文件集合/路径/哈希、points
+（`kind`/`element` 必需，`alias` 可选并自动生成，其余列按名匹配；command 接受 true/false、1/0、yes/no；
+delay_s 有限非负且仅 command 行可非零）与模型七列（事件 `Timeout(ms)` 必须为 0）由服务端在发布前校验，
+并生成确定性 canonical ZIP artifact。候选用途固定为 `data_resource`，确认复用普通上传
+的资源子事务；策略包发布后不可原地修改，替换只能生成新资源。`GET /api/data-resources/{id}/rows`、
+图表和分析输入对策略包返回 `data_resource_not_tabular` / `analysis_input_not_tabular`；下载返回 canonical ZIP
+（`application/zip`）。
+
+Agent 工具 `list_strategy_bundles`、`read_strategy_bundle`、`create_strategy_bundle` 和 `bind_study_strategy`
+只在加载 `aoe-strategy` skill 后可用。读取工具只接受 `manifest`、`points` 或 `models/*.csv` 逻辑名，单文件最多
+64 KiB，不返回服务器路径，也不读取 `case.json`；创建工具接收受控 models/points CSV 文本并发布新资源，不接受路径、
+URL 或二进制。QSTS 的 `strategy` 输入是产品可选的第 34 个 Data 输入：未绑定时确认快照省略该 alias 并生成原生
+调用，绑定时冻结策略资源 ID、schema hash 和 canonical artifact hash。启用策略要求 `solution.control_mode=TIME`、
+`fault` 输入为空且结果不包含 `execution_trace`；未启用时选择 `strategy_summary`/`strategy_step` 返回
+`strategy_not_enabled`。运行期引擎 `aoe_strategy_feature_disabled`、`aoe_strategy_unsupported_mode`、
+`aoe_strategy_unsupported_combination`、`aoe_strategy_invalid_input`、`aoe_strategy_unknown_target`、
+`aoe_strategy_ownership_conflict`、`aoe_strategy_evaluation_failed` 等族名会进入终态错误和诊断，
+并标记为不可修复，不触发脚本自动修正。稳定错误包括 `strategy_bundle_invalid`、`strategy_bundle_hash_mismatch`、
+`strategy_requires_time_mode`、`strategy_unsupported_combination`、`strategy_resource_invalid` 和
+`strategy_limit_exceeded`。
+
 ## User-configured charts
 
 图表由固定 HTTP API 和确定性编译器生成，不经过对话 Agent。`chart-capabilities` 最多扫描 10,000 行来发现字段与
@@ -221,7 +246,12 @@ Struct 差异按 JSON 数值语义比较，`50` 与 `50.0` 不产生虚假的用
 
 Data 输入的 mapping 只接受源列到目标列的受控映射。服务端按目标 schema 转换为 Snappy Parquet，经统一上传发布
 事务创建 `sourceKind=mapping` 的新普通资源，并冻结源资源 ID、目标 schema 和映射血缘；不会修改源资源。结果集合
-必须有序、唯一、属于门面且满足 fixed/minimum/conditional 约束。
+必须有序、唯一、属于门面且满足 fixed/minimum/conditional 约束。AOE `strategy` 输入不要求普通资源即可确认；绑定策略包后
+确认会要求 TIME 模式、空 fault 和无 `execution_trace`，并把策略包作为 `input_kind=strategy` 冻结。执行输入树把
+canonical ZIP 解包到私有 `strategies/<alias>/`，生成单行 `inputs/strategy.parquet`
+（`strategy_dir="strategies/<alias>"`, `enabled=true`）；retry/rerun 复用冻结 artifact。单简单结果名以裸 RSS 标识符
+绑定，多结果或复杂名称使用 `[name1, name2]`；脚本合同校验目标顺序，执行结果按冻结结果名匹配后按合同顺序发布，
+不把结果目录的物理枚举顺序当作合同。每个实际结果名发布独立 `result_datasets` 行。
 
 `PUT /api/study-configurations/{id}/results` 与 Agent 工具 `update_study_results` 共用同一个
 `select_results` 领域操作。工具参数固定为 `{configurationId:string, expectedRevision:integer, results:string[]}`，其中
@@ -411,6 +441,7 @@ Z5 新增受控多网络研究配置路由；所有请求按当前用户与会�
 | `GET` | `/api/cosim-studies/templates` | 当前 HELICS snapshot 中的 QSTS 模板、网络/PCC 默认值 |
 | `POST` | `/api/cosim-studies` | 以 `sessionId`、`templateCaseId`、`intent` 创建 draft |
 | `GET` | `/api/cosim-studies?sessionId=` | 恢复当前用户会话最近的非 cancelled 配置；无配置返回 null，跨用户/不存在会话统一 404 |
+| `GET` | `/api/cosim-studies/history?sessionId=&offset=&limit=` | 按最近保存顺序分页发现旧研究，返回 `{studies,nextOffset}`；limit 1–100，跨用户/不存在会话统一404 |
 | `GET` | `/api/cosim-studies/{id}` | 读取配置、revision、状态与失效诊断 |
 | `PUT` | `/api/cosim-studies/{id}` | 整体更新配置；过期 revision 返回 409 `cosim_revision_stale` |
 | `DELETE` | `/api/cosim-studies/{id}?expectedRevision=` | 取消未确认配置 |
@@ -451,3 +482,14 @@ Arrow 字段允许可空标记，但必填列实际出现空值仍被拒绝；�
 运行只接受 `confirmed` 配置。执行器把每网络 model version Parquet 导出到
 `DATA_DIR/cosim-runs` 私有树，调用 `cosim compose` 生成案例，再通过
 `CosimEngine::run` 启动联邦；成功后才写入 dataset 行。失败或取消不发布部分结果。
+
+联仿最终确认只经用户操作的 REST/UI 完成，Agent 不暴露确认工具。Agent 的更新、启动、运行读取和结果读取均限当前会话；同用户跨会话资源返回 `not_found`。启动还要求当前消息明确仿真授权，否则工具返回 `cosim_run_authorization_required`；确认状态仍由运行服务验证。
+
+启动联仿时研究快照与当前启动快照不同返回 409 `cosim_snapshot_stale`；共享调度队列满复用 `run_queue_full`，结果发布超出存储预算复用 `storage_quota_exceeded`，结果整批回滚。
+
+成功运行的每个实际结果名同时发布为普通 `result_datasets`（producer `cosim_run_id`）并保留
+`cosim_result_datasets` 审计行；`CosimRunView.datasets[].datasetId` 可直接进入普通结果工作台的分页、下载、分析、
+图表与删除；删除后 `COSIM` 运行视图和兼容 rows/download 入口不再展示该 dataset，但保留
+`cosim_result_datasets` 审计指针。运行对比较仍是 run-based（`baselineRunId`/`candidateRunId`），cosim dataset-pair
+比较尚未提供。`datasets/{name}/rows|download` 保留为兼容读取入口，新 UI 不再依赖。`
+result_dataset_sources` 视图统一解析 run/analysis/cosim 的 session 与 model origin；跨用户仍统一 404。

@@ -322,6 +322,7 @@ impl RunService {
                     })
                     .collect(),
                 resources: Vec::new(),
+                strategy: None,
             },
         )
         .await

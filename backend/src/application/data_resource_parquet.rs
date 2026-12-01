@@ -98,7 +98,10 @@ fn struct_array(
                     )
                 })?)
             };
-            Ok((DataType::Utf8View, Arc::new(StringViewArray::from(vec![item]))))
+            Ok((
+                DataType::Utf8View,
+                Arc::new(StringViewArray::from(vec![item])),
+            ))
         }
         DataTypeContract::Primitive { name: kind } | DataTypeContract::Semantic { name: kind }
             if kind == "bool" =>
@@ -251,9 +254,8 @@ fn struct_array(
                 )
             };
             let inner_values = items.clone().unwrap_or_default();
-            let inner = StringViewArray::from(
-                inner_values.iter().map(|s| Some(*s)).collect::<Vec<_>>(),
-            );
+            let inner =
+                StringViewArray::from(inner_values.iter().map(|s| Some(*s)).collect::<Vec<_>>());
             let inner_len = inner.len();
             let scalar = ScalarBuffer::<i32>::from(vec![0i32, inner_len as i32]);
             let offsets = OffsetBuffer::<i32>::new(scalar);
@@ -262,7 +264,11 @@ fn struct_array(
                 list_field,
                 offsets,
                 Arc::new(inner),
-                if items.is_none() { Some(arrow_buffer::NullBuffer::from(vec![false])) } else { None },
+                if items.is_none() {
+                    Some(arrow_buffer::NullBuffer::from(vec![false]))
+                } else {
+                    None
+                },
             );
             Ok((array.data_type().clone(), Arc::new(array)))
         }

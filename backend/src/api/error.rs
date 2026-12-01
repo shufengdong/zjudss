@@ -529,6 +529,26 @@ impl From<CosimStudyError> for ApiError {
     }
 }
 
+impl From<CosimRunError> for ApiError {
+    fn from(error: CosimRunError) -> Self {
+        let code = error.code();
+        let status = match code {
+            "not_found" => StatusCode::NOT_FOUND,
+            "cosim_revision_stale"
+            | "cosim_snapshot_stale"
+            | "cosim_study_state"
+            | "cosim_run_state"
+            | "idempotency_conflict"
+            | "cosim_run_cancelled" => StatusCode::CONFLICT,
+            "run_queue_full" => StatusCode::TOO_MANY_REQUESTS,
+            "storage_quota_exceeded" => StatusCode::PAYLOAD_TOO_LARGE,
+            "internal_error" => StatusCode::INTERNAL_SERVER_ERROR,
+            _ => StatusCode::UNPROCESSABLE_ENTITY,
+        };
+        Self::public(status, code, error.to_string())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use axum::body::to_bytes;
@@ -540,6 +560,23 @@ mod tests {
     use crate::application::charting::{ChartError, ChartServiceError};
     use crate::application::{AppError, HistoryError, RunError};
     use crate::db::repositories::RepoError;
+
+    #[tokio::test]
+    async fn cosim_capacity_and_snapshot_errors_keep_the_public_status_contract() {
+        for (code, expected) in [
+            ("cosim_snapshot_stale", StatusCode::CONFLICT),
+            ("run_queue_full", StatusCode::TOO_MANY_REQUESTS),
+            ("storage_quota_exceeded", StatusCode::PAYLOAD_TOO_LARGE),
+        ] {
+            let error: ApiError =
+                crate::application::CosimRunError::new(code, "联仿领域错误").into();
+            let response = error.into_response();
+            assert_eq!(response.status(), expected, "{code}");
+            let body = to_bytes(response.into_body(), 16 * 1024).await.unwrap();
+            let body: Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(body["code"], code);
+        }
+    }
 
     #[tokio::test]
     async fn representative_domain_errors_keep_the_public_response_contract() {
@@ -657,20 +694,5 @@ mod tests {
             .expect("read API error response");
         let body: Value = serde_json::from_slice(&body).expect("parse API error response");
         assert_eq!(body["details"], expected);
-    }
-}
-
-impl From<CosimRunError> for ApiError {
-    fn from(error: CosimRunError) -> Self {
-        let code = error.code();
-        let status = match code {
-            "not_found" => StatusCode::NOT_FOUND,
-            "cosim_revision_stale" | "cosim_run_state" | "idempotency_conflict" | "cosim_run_cancelled" => {
-                StatusCode::CONFLICT
-            }
-            "internal_error" => StatusCode::INTERNAL_SERVER_ERROR,
-            _ => StatusCode::UNPROCESSABLE_ENTITY,
-        };
-        Self::public(status, code, error.to_string())
     }
 }

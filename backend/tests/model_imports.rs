@@ -216,6 +216,7 @@ async fn replacement_batch_uses_the_owned_resource_session() {
             updated_at_ms: 1,
             deleted_at_ms: None,
             tombstone_json: None,
+            resource_kind: "dataframe".into(),
         })
         .execute(&mut conn)
         .unwrap();

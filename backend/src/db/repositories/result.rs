@@ -219,7 +219,7 @@ impl ResultRepo {
         let user = user.0.clone();
         tokio::task::spawn_blocking(move || {
             let mut conn = pool.get().map_err(RepoError::Pool)?;
-            let owned = diesel::sql_query("SELECT count(*) count FROM result_datasets d LEFT JOIN simulation_runs r ON r.id=d.run_id LEFT JOIN result_analysis_runs a ON a.id=d.analysis_run_id JOIN sessions s ON s.id=COALESCE(r.session_id,a.session_id) WHERE d.id=?1 AND s.id=?2 AND s.user_id=?3 AND s.deletion_status='live' AND d.deleted_at_ms IS NULL AND d.artifact_id IS NOT NULL")
+            let owned = diesel::sql_query("SELECT count(*) count FROM result_datasets d JOIN result_dataset_sources src ON src.dataset_id=d.id JOIN sessions s ON s.id=src.session_id WHERE d.id=?1 AND s.id=?2 AND s.user_id=?3 AND s.deletion_status='live' AND d.deleted_at_ms IS NULL AND d.artifact_id IS NOT NULL")
                 .bind::<Integer, _>(dataset_id)
                 .bind::<Integer, _>(session_id)
                 .bind::<Text, _>(&user)
@@ -257,7 +257,7 @@ impl ResultRepo {
         let user = user.0.clone();
         tokio::task::spawn_blocking(move || {
             let mut conn = pool.get().map_err(RepoError::Pool)?;
-            diesel::sql_query("SELECT s.id AS value FROM result_datasets d LEFT JOIN simulation_runs r ON r.id=d.run_id LEFT JOIN result_analysis_runs a ON a.id=d.analysis_run_id JOIN sessions s ON s.id=COALESCE(r.session_id,a.session_id) WHERE d.id=?1 AND s.user_id=?2 AND s.deletion_status='live'")
+            diesel::sql_query("SELECT src.session_id AS value FROM result_datasets d JOIN result_dataset_sources src ON src.dataset_id=d.id JOIN sessions s ON s.id=src.session_id WHERE d.id=?1 AND s.user_id=?2 AND s.deletion_status='live'")
                 .bind::<Integer, _>(id)
                 .bind::<Text, _>(user)
                 .get_result::<IntValue>(&mut conn)
@@ -293,12 +293,14 @@ impl ResultRepo {
                 if busy > 0 {
                     return Err(DeleteResultError::Busy);
                 }
-                let session_id = diesel::sql_query("SELECT s.id AS value FROM result_datasets d LEFT JOIN simulation_runs r ON r.id=d.run_id LEFT JOIN result_analysis_runs a ON a.id=d.analysis_run_id JOIN sessions s ON s.id=COALESCE(r.session_id,a.session_id) WHERE d.id=?1")
+                let session_id = diesel::sql_query("SELECT src.session_id AS value FROM result_datasets d JOIN result_dataset_sources src ON src.dataset_id=d.id WHERE d.id=?1")
                     .bind::<Integer, _>(id)
                     .get_result::<IntValue>(conn)?
                     .value;
                 let producer = if let Some(run_id) = dataset.run_id {
                     serde_json::json!({"kind":"run","runId":run_id.to_string()})
+                } else if let Some(cosim_run_id) = dataset.cosim_run_id {
+                    serde_json::json!({"kind":"cosim","cosimRunId":cosim_run_id.to_string()})
                 } else {
                     serde_json::json!({"kind":"analysis","analysisRunId":dataset.analysis_run_id.map(|v|v.to_string())})
                 };
@@ -373,7 +375,7 @@ fn collect_model_origins(
     if !visiting.insert(dataset_id) {
         return Ok(None);
     }
-    let dataset = diesel::sql_query("SELECT d.run_id,r.model_version_id FROM result_datasets d LEFT JOIN simulation_runs r ON r.id=d.run_id LEFT JOIN result_analysis_runs a ON a.id=d.analysis_run_id WHERE d.id=?1 AND COALESCE(r.session_id,a.session_id)=?2")
+    let dataset = diesel::sql_query("SELECT d.run_id,r.model_version_id FROM result_datasets d JOIN result_dataset_sources src ON src.dataset_id=d.id LEFT JOIN simulation_runs r ON r.id=d.run_id WHERE d.id=?1 AND src.session_id=?2")
         .bind::<Integer, _>(dataset_id)
         .bind::<Integer, _>(session_id)
         .get_result::<OriginDatasetRow>(conn)
@@ -450,7 +452,7 @@ fn collect_model_origins(
 
 fn live_dataset_query() -> diesel::query_builder::SqlQuery {
     diesel::sql_query(
-        "SELECT d.* FROM result_datasets d LEFT JOIN simulation_runs r ON r.id=d.run_id LEFT JOIN result_analysis_runs a ON a.id=d.analysis_run_id JOIN sessions s ON s.id=COALESCE(r.session_id,a.session_id) WHERE d.id=?1 AND s.user_id=?2 AND s.deletion_status='live' AND d.deleted_at_ms IS NULL AND d.artifact_id IS NOT NULL",
+        "SELECT d.* FROM result_datasets d JOIN result_dataset_sources src ON src.dataset_id=d.id JOIN sessions s ON s.id=src.session_id WHERE d.id=?1 AND s.user_id=?2 AND s.deletion_status='live' AND d.deleted_at_ms IS NULL AND d.artifact_id IS NOT NULL",
     )
 }
 

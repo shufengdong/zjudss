@@ -3,11 +3,19 @@ use std::path::{Path, PathBuf};
 
 use std::sync::Arc;
 
-use arrow_array::{ArrayRef, RecordBatch, RecordBatchReader, StringViewArray};
 use crate::adapters::NamedInput;
 use crate::auth::CurrentUser;
+use crate::ingestion::{
+    ArchiveExtractor, ArchiveLimits, validate_aoe_bundle, write_canonical_aoe_bundle,
+};
+use arrow_array::{
+    ArrayRef, BooleanArray, RecordBatch, RecordBatchReader, StringArray, StringViewArray,
+};
+use arrow_schema::{DataType, Field, Schema};
 use parquet::arrow::ArrowWriter;
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
+use parquet::basic::Compression;
+use parquet::file::properties::WriterProperties;
 
 use super::{ArtifactError, ArtifactService};
 
@@ -18,10 +26,18 @@ pub(crate) struct ExecutionInputArtifact {
 }
 
 #[derive(Debug, Clone)]
+pub(crate) struct ExecutionInputStrategy {
+    pub alias: String,
+    pub bundle_artifact_id: i32,
+    pub content_hash: String,
+}
+
+#[derive(Debug, Clone)]
 pub(crate) struct ExecutionInputSpec {
     pub script_artifact_id: i32,
     pub model_frames: Vec<ExecutionInputArtifact>,
     pub resources: Vec<ExecutionInputArtifact>,
+    pub strategy: Option<ExecutionInputStrategy>,
 }
 
 #[derive(Debug)]
@@ -150,7 +166,102 @@ async fn populate_tree(
             relative_path: relative,
         });
     }
+    if let Some(strategy) = spec.strategy {
+        if !valid_alias(&strategy.alias) {
+            return Err(ExecutionInputError::Invalid(
+                "strategy_input_invalid",
+                "策略输入 alias 非法".into(),
+            ));
+        }
+        let staging_zip = tree.input_dir.join(".strategy-bundle.zip");
+        copy_artifact(user, artifacts, strategy.bundle_artifact_id, &staging_zip).await?;
+        let strategy_dir = tree.input_dir.join("strategies").join(&strategy.alias);
+        let extracted =
+            ArchiveExtractor::extract(&staging_zip, &strategy_dir, ArchiveLimits::default())
+                .map_err(|error| {
+                    ExecutionInputError::Invalid("strategy_extract_failed", error.to_string())
+                })?;
+        let _ = std::fs::remove_file(&staging_zip);
+        let bundle = validate_aoe_bundle(&extracted).map_err(|error| {
+            ExecutionInputError::Invalid("strategy_bundle_invalid", error.to_string())
+        })?;
+        verify_strategy_artifact_hash(
+            &tree.input_dir,
+            &extracted,
+            &bundle,
+            &strategy.content_hash,
+        )?;
+        let relative = PathBuf::from("inputs").join(format!("{}.parquet", strategy.alias));
+        write_strategy_table(
+            &tree.input_dir.join(&relative),
+            &format!("strategies/{}", strategy.alias),
+        )?;
+        tree.named_inputs.push(NamedInput {
+            alias: strategy.alias,
+            relative_path: relative,
+        });
+    }
     Ok(tree)
+}
+
+/// 冻结身份是发布时 canonical ZIP artifact 的 SHA-256；执行前由解包内容重建 canonical ZIP
+/// 并比对，确保运行使用的字节与研究确认时冻结的资源完全一致。
+fn verify_strategy_artifact_hash(
+    input_dir: &Path,
+    extracted: &crate::ingestion::ExtractedTree,
+    bundle: &crate::ingestion::ValidatedAoeBundle,
+    expected_sha256: &str,
+) -> Result<(), ExecutionInputError> {
+    use sha2::{Digest, Sha256};
+
+    let canonical = input_dir.join(".strategy-canonical.zip");
+    write_canonical_aoe_bundle(extracted, bundle, &canonical).map_err(|error| {
+        ExecutionInputError::Invalid("strategy_bundle_invalid", error.to_string())
+    })?;
+    let bytes = std::fs::read(&canonical).map_err(ExecutionInputError::Io)?;
+    let _ = std::fs::remove_file(&canonical);
+    let actual = hex::encode(Sha256::digest(&bytes));
+    if actual != expected_sha256 {
+        return Err(ExecutionInputError::Invalid(
+            "strategy_bundle_hash_mismatch",
+            "策略包内容与冻结 artifact 身份不一致".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn write_strategy_table(path: &Path, strategy_dir: &str) -> Result<(), ExecutionInputError> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(ExecutionInputError::Io)?;
+    }
+    let schema = Arc::new(Schema::new(vec![
+        Field::new("strategy_dir", DataType::Utf8, false),
+        Field::new("enabled", DataType::Boolean, false),
+    ]));
+    let batch = RecordBatch::try_new(
+        schema.clone(),
+        vec![
+            Arc::new(StringArray::from(vec![strategy_dir])) as ArrayRef,
+            Arc::new(BooleanArray::from(vec![true])) as ArrayRef,
+        ],
+    )
+    .map_err(|error| ExecutionInputError::Invalid("strategy_input_invalid", error.to_string()))?;
+    let properties = WriterProperties::builder()
+        .set_compression(Compression::SNAPPY)
+        .build();
+    let mut writer = ArrowWriter::try_new(
+        std::fs::File::create(path).map_err(ExecutionInputError::Io)?,
+        schema,
+        Some(properties),
+    )
+    .map_err(|error| ExecutionInputError::Invalid("strategy_input_invalid", error.to_string()))?;
+    writer.write(&batch).map_err(|error| {
+        ExecutionInputError::Invalid("strategy_input_invalid", error.to_string())
+    })?;
+    writer.close().map_err(|error| {
+        ExecutionInputError::Invalid("strategy_input_invalid", error.to_string())
+    })?;
+    Ok(())
 }
 
 fn enforce_para_line_model_exact(path: &Path) -> Result<(), ExecutionInputError> {
@@ -165,7 +276,10 @@ fn enforce_para_line_model_exact(path: &Path) -> Result<(), ExecutionInputError>
         .map_err(|e| ExecutionInputError::Invalid("para_read_error", e.to_string()))?;
 
     let line_model_idx = schema.index_of("line_model").map_err(|e| {
-        ExecutionInputError::Invalid("para_missing_line_model", format!("para 缺少 line_model 列: {e}"))
+        ExecutionInputError::Invalid(
+            "para_missing_line_model",
+            format!("para 缺少 line_model 列: {e}"),
+        )
     })?;
 
     let mut new_batches = Vec::with_capacity(batches.len());

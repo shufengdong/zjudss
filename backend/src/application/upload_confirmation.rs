@@ -527,6 +527,11 @@ impl UploadConfirmationService {
                     } else {
                         "upload".into()
                     },
+                    resource_kind: if candidate.evidence_json.contains("aoe_strategy_bundle") {
+                        "aoe_strategy_bundle".into()
+                    } else {
+                        "dataframe".into()
+                    },
                     lineage_json: if candidate.evidence_json.contains("controlled_mapping") {
                         candidate.evidence_json.clone()
                     } else {

@@ -30,7 +30,10 @@ impl ScriptContractInspector {
             .cloned()
             .collect::<Vec<_>>();
         if !overwritten.is_empty() {
-            eprintln!("[contract_violation] inputAliases overwritten: {:?}", overwritten);
+            eprintln!(
+                "[contract_violation] inputAliases overwritten: {:?}",
+                overwritten
+            );
             return Err(ContractViolation {
                 fields: vec!["inputAliases".into()],
                 diagnostic: json!({
@@ -57,7 +60,11 @@ impl ScriptContractInspector {
             .filter(|call| call.callee == locked.function)
             .collect::<Vec<_>>();
         if matches.len() != 1 {
-            eprintln!("[contract_violation] function: expected 1 direct call to {}, found {}", locked.function, matches.len());
+            eprintln!(
+                "[contract_violation] function: expected 1 direct call to {}, found {}",
+                locked.function,
+                matches.len()
+            );
             return Err(violation(
                 vec!["function"],
                 "脚本必须且只能直接调用一次锁定门面函数",
@@ -69,7 +76,11 @@ impl ScriptContractInspector {
             .count()
             != 1
         {
-            eprintln!("[contract_violation] function: {} called {} times", locked.function, calls.iter().filter(|n| *n == &locked.function).count());
+            eprintln!(
+                "[contract_violation] function: {} called {} times",
+                locked.function,
+                calls.iter().filter(|n| *n == &locked.function).count()
+            );
             return Err(violation(
                 vec!["function"],
                 "锁定门面函数不得嵌套、间接或重复调用",
@@ -77,7 +88,11 @@ impl ScriptContractInspector {
         }
         let call = &matches[0];
         if call.arguments != locked.input_aliases {
-            eprintln!("[contract_violation] arguments mismatch ({} vs {})", call.arguments.len(), locked.input_aliases.len());
+            eprintln!(
+                "[contract_violation] arguments mismatch ({} vs {})",
+                call.arguments.len(),
+                locked.input_aliases.len()
+            );
             eprintln!("  expected: {:?}", locked.input_aliases);
             eprintln!("  actual:   {:?}", call.arguments);
             let expected_str = locked.input_aliases.join(", ");
@@ -96,32 +111,50 @@ impl ScriptContractInspector {
                 }),
             });
         }
-        let expected_count = locked.results.len();
-        if call.targets_bracketed {
-            eprintln!("[contract_violation] targets_bracketed: expected false, got true; targets={:?}", call.targets);
+        let expected = locked
+            .results
+            .iter()
+            .map(|result| result.name.clone())
+            .collect::<Vec<_>>();
+        let single_simple = expected.len() == 1
+            && expected
+                .first()
+                .is_some_and(|name| simple_result_name(name));
+        let expected_bracketed = !single_simple;
+        if call.targets != expected || call.targets_bracketed != expected_bracketed {
+            eprintln!(
+                "[contract_violation] targets mismatch ({} vs {}); bracketed={} expected_bracketed={}",
+                call.targets.len(),
+                expected.len(),
+                call.targets_bracketed,
+                expected_bracketed
+            );
             return Err(ContractViolation {
                 fields: vec!["results".into()],
                 diagnostic: json!({
                     "code":"repair_contract_violated",
-                    "message":"单 DataFrame 返回值不得使用方括号解构",
-                    "targets": call.targets,
+                    "message":"脚本左值必须与冻结结果名称和顺序完全一致；单个简单名称使用裸标识符，多结果或复杂名称使用方括号",
+                    "expected": expected,
+                    "actual": call.targets,
+                    "expectedBracketed": expected_bracketed,
+                    "actualBracketed": call.targets_bracketed,
                 }),
             });
         }
-        if call.targets.len() != 1 {
-            eprintln!("[contract_violation] targets_count: expected 1, got {} (expected_results={})", call.targets.len(), expected_count);
-            return Err(ContractViolation {
-                fields: vec!["results".into()],
-                diagnostic: json!({
-                    "code":"repair_contract_violated",
-                    "message":"引擎函数始终返回单个 DataFrame，脚本左值必须是单个标识符",
-                    "targets": call.targets,
-                }),
-            });
-        }
-        eprintln!("[contract_ok] function={}, args={} targets={}", locked.function, call.arguments.len(), call.targets.len());
+        eprintln!(
+            "[contract_ok] function={}, args={} targets={}",
+            locked.function,
+            call.arguments.len(),
+            call.targets.len()
+        );
         Ok(())
     }
+}
+
+fn simple_result_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    matches!(chars.next(), Some('a'..='z' | 'A'..='Z' | '_'))
+        && chars.all(|character| character.is_ascii_alphanumeric() || character == '_')
 }
 
 fn violation(fields: Vec<&str>, message: impl Into<String>) -> ContractViolation {
@@ -183,36 +216,56 @@ mod tests {
     }
 
     #[test]
-    fn rejects_bracketed_binding_even_with_multiple_results() {
+    fn requires_bracketed_binding_for_multiple_results() {
         let locked = locked_with_results(&["first", "second"]);
-        let violation = ScriptContractInspector::inspect_candidate(
+        ScriptContractInspector::inspect_candidate(
             "[first, second] = solve(table, para);",
             &locked,
         )
-        .unwrap_err();
-        assert_eq!(violation.diagnostic["code"], "repair_contract_violated");
-        assert!(
-            violation.diagnostic["message"]
-                .as_str()
-                .unwrap()
-                .contains("方括号")
-        );
+        .unwrap();
 
-        let violation = ScriptContractInspector::inspect_candidate(
+        for source in [
             "first, second = solve(table, para);",
-            &locked,
-        )
-        .unwrap_err();
-        assert_eq!(violation.diagnostic["code"], "repair_contract_violated");
+            "result = solve(table, para);",
+            "[second, first] = solve(table, para);",
+        ] {
+            let violation =
+                ScriptContractInspector::inspect_candidate(source, &locked).unwrap_err();
+            assert_eq!(violation.diagnostic["code"], "repair_contract_violated");
+            assert!(
+                violation.diagnostic["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains("方括号")
+            );
+        }
     }
 
     #[test]
-    fn accepts_single_target_even_when_multiple_results_declared() {
+    fn rejects_single_target_when_multiple_results_declared() {
         let locked = locked_with_results(&["execution.bus_voltage", "fault_study.fault_result"]);
+        assert!(
+            ScriptContractInspector::inspect_candidate("result = solve(table, para);", &locked)
+                .is_err()
+        );
         ScriptContractInspector::inspect_candidate(
-            "result = solve(table, para);",
+            "[execution.bus_voltage, fault_study.fault_result] = solve(table, para);",
             &locked,
         )
         .unwrap();
+    }
+
+    #[test]
+    fn single_complex_result_requires_brackets() {
+        let locked = locked_with_results(&["execution.bus_voltage"]);
+        ScriptContractInspector::inspect_candidate(
+            "[execution.bus_voltage] = solve(table, para);",
+            &locked,
+        )
+        .unwrap();
+        assert!(
+            ScriptContractInspector::inspect_candidate("execution = solve(table, para);", &locked)
+                .is_err()
+        );
     }
 }

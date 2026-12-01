@@ -100,6 +100,38 @@ impl CosimStudyRepo {
         .map_err(RepoError::Join)?
     }
 
+    /// 按用户会话分页列出所有存活研究，包括旧的已确认研究。
+    pub async fn history(
+        &self,
+        user: &UserId,
+        session_id: i32,
+        offset: usize,
+        limit: usize,
+    ) -> RepoResult<Vec<CosimStudyAggregate>> {
+        let pool = self.pool.clone();
+        let user = user.0.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut conn = pool.get().map_err(RepoError::Pool)?;
+            ensure_session(&mut conn, &user, session_id)?;
+            let ids = schema::cosim_studies::table
+                .filter(schema::cosim_studies::session_id.eq(session_id))
+                .filter(schema::cosim_studies::status.ne("cancelled"))
+                .order((
+                    schema::cosim_studies::updated_at_ms.desc(),
+                    schema::cosim_studies::id.desc(),
+                ))
+                .offset(offset as i64)
+                .limit(limit as i64)
+                .select(schema::cosim_studies::id)
+                .load::<i32>(&mut conn)?;
+            ids.into_iter()
+                .map(|id| load_owned(&mut conn, &user, id))
+                .collect()
+        })
+        .await
+        .map_err(RepoError::Join)?
+    }
+
     pub async fn latest(
         &self,
         user: &UserId,
@@ -134,7 +166,13 @@ impl CosimStudyRepo {
     ) -> RepoResult<CosimStudyAggregate> {
         let pool = self.pool.clone();
         let user = user.0.clone();
-        let CosimStudyRevisionUpdate { expected_revision, status, config_json, config_sha256, now_ms } = input;
+        let CosimStudyRevisionUpdate {
+            expected_revision,
+            status,
+            config_json,
+            config_sha256,
+            now_ms,
+        } = input;
         tokio::task::spawn_blocking(move || {
             let mut conn = pool.get().map_err(RepoError::Pool)?;
             conn.immediate_transaction(|conn| {
@@ -255,12 +293,14 @@ impl CosimStudyRepo {
                 if !matches!(study.status.as_str(), "draft" | "ready_to_confirm") {
                     return Err(RepoError::InvalidState("研究配置已终态".into()));
                 }
-                diesel::update(schema::cosim_studies::table.filter(schema::cosim_studies::id.eq(id)))
-                    .set((
-                        schema::cosim_studies::status.eq("cancelled"),
-                        schema::cosim_studies::updated_at_ms.eq(now_ms),
-                    ))
-                    .execute(conn)?;
+                diesel::update(
+                    schema::cosim_studies::table.filter(schema::cosim_studies::id.eq(id)),
+                )
+                .set((
+                    schema::cosim_studies::status.eq("cancelled"),
+                    schema::cosim_studies::updated_at_ms.eq(now_ms),
+                ))
+                .execute(conn)?;
                 Ok(())
             })
         })

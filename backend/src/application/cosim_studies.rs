@@ -273,10 +273,43 @@ impl CosimStudyService {
         self.refresh_validity(user, view).await
     }
 
+    /// 历史分页保留已确认研究，供刷新后恢复旧运行入口。
+    pub async fn history(
+        &self,
+        user: &UserId,
+        session_id: i32,
+        offset: usize,
+        limit: usize,
+    ) -> Result<(Vec<CosimStudyView>, Option<usize>), CosimStudyError> {
+        let limit = limit.clamp(1, 100);
+        if offset > i64::MAX as usize {
+            return Err(CosimStudyError::new("cosim_study_invalid", "分页偏移超限"));
+        }
+        let mut rows = self
+            .repo
+            .history(user, session_id, offset, limit + 1)
+            .await
+            .map_err(map_repo)?;
+        let next = (rows.len() > limit).then_some(offset.saturating_add(limit));
+        rows.truncate(limit);
+        let mut views = Vec::new();
+        for row in rows {
+            views.push(self.refresh_validity(user, self.view(row)?).await?);
+        }
+        Ok((views, next))
+    }
+
     /// 按用户与会话恢复最近保存的配置；确认只表示配置冻结。
-    pub async fn latest(&self, user: &UserId, session_id: i32) -> Result<Option<CosimStudyView>, CosimStudyError> {
+    pub async fn latest(
+        &self,
+        user: &UserId,
+        session_id: i32,
+    ) -> Result<Option<CosimStudyView>, CosimStudyError> {
         match self.repo.latest(user, session_id).await.map_err(map_repo)? {
-            Some(aggregate) => self.refresh_validity(user, self.view(aggregate)?).await.map(Some),
+            Some(aggregate) => self
+                .refresh_validity(user, self.view(aggregate)?)
+                .await
+                .map(Some),
             None => Ok(None),
         }
     }
@@ -534,19 +567,31 @@ impl CosimStudyService {
                         .find(|version| version.version.id == version_id)
                     {
                         Some(version) => {
-                            if let Some(bus) = version.dataframes.iter().find(|table| table.table_name == "bus") {
+                            if let Some(bus) = version
+                                .dataframes
+                                .iter()
+                                .find(|table| table.table_name == "bus")
+                            {
                                 match self.read_parquet(user, bus.artifact_id, Some("id")).await {
                                     Ok((_, rows)) => {
                                         let mut buses = BTreeSet::new();
                                         for row in rows {
                                             match row.first().and_then(Value::as_str) {
-                                                Some(id) if !id.is_empty() && buses.insert(id.to_owned()) => {}
-                                                _ => errors.push(format!("网络 {} 母线 id 为空或重复", federate.federate_id)),
+                                                Some(id)
+                                                    if !id.is_empty()
+                                                        && buses.insert(id.to_owned()) => {}
+                                                _ => errors.push(format!(
+                                                    "网络 {} 母线 id 为空或重复",
+                                                    federate.federate_id
+                                                )),
                                             }
                                         }
                                         model_buses.insert(federate.federate_id.clone(), buses);
                                     }
-                                    Err(error) => errors.push(format!("读取网络 {} 母线失败：{error}", federate.federate_id)),
+                                    Err(error) => errors.push(format!(
+                                        "读取网络 {} 母线失败：{error}",
+                                        federate.federate_id
+                                    )),
                                 }
                             }
                             if let Some(hash) = &federate.model_content_hash
@@ -603,9 +648,17 @@ impl CosimStudyService {
                 if pcc.distribution_bus.trim().is_empty() || pcc.microgrid_bus.trim().is_empty() {
                     errors.push(format!("PCC {} 母线不能为空", pcc.pcc_id));
                 }
-                for (network, bus) in [(&pcc.from_federate, &pcc.distribution_bus), (&pcc.to_federate, &pcc.microgrid_bus)] {
-                    if let Some(buses) = model_buses.get(network) && !buses.contains(bus) {
-                        errors.push(format!("PCC {} 母线 {bus} 不属于所选网络 {network} 模型", pcc.pcc_id));
+                for (network, bus) in [
+                    (&pcc.from_federate, &pcc.distribution_bus),
+                    (&pcc.to_federate, &pcc.microgrid_bus),
+                ] {
+                    if let Some(buses) = model_buses.get(network)
+                        && !buses.contains(bus)
+                    {
+                        errors.push(format!(
+                            "PCC {} 母线 {bus} 不属于所选网络 {network} 模型",
+                            pcc.pcc_id
+                        ));
                     }
                 }
                 if !pcc.zb_r.is_finite()
@@ -644,14 +697,27 @@ impl CosimStudyService {
                     {
                         errors.push(format!("资源 {} 内容 hash 不一致", binding.resource_id));
                     }
-                    let expected_ref = format!("psa-helics.input.{}/1", binding.input_name.trim_start_matches("scenario."));
-                    if resource.declared_schema_ref.as_deref().is_some_and(|schema_ref| schema_ref != expected_ref) {
-                        errors.push(format!("资源 {} schemaRef 与输入类型不一致", binding.resource_id));
+                    let expected_ref = format!(
+                        "psa-helics.input.{}/1",
+                        binding.input_name.trim_start_matches("scenario.")
+                    );
+                    if resource
+                        .declared_schema_ref
+                        .as_deref()
+                        .is_some_and(|schema_ref| schema_ref != expected_ref)
+                    {
+                        errors.push(format!(
+                            "资源 {} schemaRef 与输入类型不一致",
+                            binding.resource_id
+                        ));
                     }
                     if let Some(artifact) = resource.normalized_artifact_id {
                         match self.read_parquet(user, artifact, None).await {
-                            Ok((schema, rows)) => validate_data(binding, &schema, &rows, case, &mut errors),
-                            Err(error) => errors.push(format!("读取资源 {} 失败：{error}", binding.resource_id)),
+                            Ok((schema, rows)) => {
+                                validate_data(binding, &schema, &rows, case, &mut errors)
+                            }
+                            Err(error) => errors
+                                .push(format!("读取资源 {} 失败：{error}", binding.resource_id)),
                         }
                     } else {
                         errors.push(format!("资源 {} 缺少规范 artifact", binding.resource_id));
@@ -678,7 +744,10 @@ impl CosimStudyService {
                     errors.push("study.time schemaRef 不合法".into());
                 }
                 if value.values.get("study").and_then(Value::as_str) != Some("qsts")
-                    || value.values.as_object().is_none_or(|values| values.len() != 3)
+                    || value
+                        .values
+                        .as_object()
+                        .is_none_or(|values| values.len() != 3)
                 {
                     errors.push("study.time 必须仅包含 study=qsts、step_s、end_s".into());
                 }
@@ -686,7 +755,11 @@ impl CosimStudyService {
                 let end = value.values.get("end_s").and_then(Value::as_f64);
                 match (step, end, case.and_then(|case| case.tick_count)) {
                     (Some(step), Some(end), Some(ticks))
-                        if step.is_finite() && end.is_finite() && step > 0.0 && end >= 0.0 && ticks > 0 =>
+                        if step.is_finite()
+                            && end.is_finite()
+                            && step > 0.0
+                            && end >= 0.0
+                            && ticks > 0 =>
                     {
                         let expected = (ticks.saturating_sub(1)) as f64 * step;
                         if (expected - end).abs() > 1e-6 * step.max(1.0) {
@@ -724,32 +797,63 @@ impl CosimStudyService {
     }
 
     /// 只从用户拥有的不可变 artifact 读取，扫描上限防止配置请求无界占用内存。
-    async fn read_parquet(&self, user: &UserId, artifact: i32, column: Option<&str>) -> Result<(Arc<arrow_schema::Schema>, Vec<Vec<Value>>), CosimStudyError> {
+    async fn read_parquet(
+        &self,
+        user: &UserId,
+        artifact: i32,
+        column: Option<&str>,
+    ) -> Result<(Arc<arrow_schema::Schema>, Vec<Vec<Value>>), CosimStudyError> {
         use parquet::arrow::{ProjectionMask, arrow_reader::ParquetRecordBatchReaderBuilder};
         let scope = self.repo.storage_scope_id(user).await.map_err(map_repo)?;
-        let file = self.artifacts.open_owned(scope, artifact).await.map_err(|error| invalid(error.to_string()))?;
+        let file = self
+            .artifacts
+            .open_owned(scope, artifact)
+            .await
+            .map_err(|error| invalid(error.to_string()))?;
         let column = column.map(str::to_owned);
         tokio::task::spawn_blocking(move || {
-            let mut builder = ParquetRecordBatchReaderBuilder::try_new(file).map_err(|error| invalid(error.to_string()))?;
+            let mut builder = ParquetRecordBatchReaderBuilder::try_new(file)
+                .map_err(|error| invalid(error.to_string()))?;
             if builder.metadata().file_metadata().num_rows() > 1_000_000 {
                 return Err(invalid("配置输入超过一百万行扫描上限"));
             }
             if let Some(column) = &column {
-                builder.schema().index_of(column).map_err(|error| invalid(error.to_string()))?;
+                builder
+                    .schema()
+                    .index_of(column)
+                    .map_err(|error| invalid(error.to_string()))?;
                 let mask = ProjectionMask::columns(builder.parquet_schema(), [column.as_str()]);
                 builder = builder.with_projection(mask);
             }
             let schema = builder.schema().clone();
             let mut rows = Vec::new();
             let mut diagnostics = BTreeMap::new();
-            for batch in builder.build().map_err(|error| invalid(error.to_string()))? {
+            for batch in builder
+                .build()
+                .map_err(|error| invalid(error.to_string()))?
+            {
                 let batch = batch.map_err(|error| invalid(error.to_string()))?;
                 for row in 0..batch.num_rows() {
-                    rows.push(batch.columns().iter().map(|column| super::dataframe_reader::value(column.as_ref(), row, &mut diagnostics).map_err(|error| invalid(error.to_string()))).collect::<Result<Vec<_>,_>>()?);
+                    rows.push(
+                        batch
+                            .columns()
+                            .iter()
+                            .map(|column| {
+                                super::dataframe_reader::value(
+                                    column.as_ref(),
+                                    row,
+                                    &mut diagnostics,
+                                )
+                                .map_err(|error| invalid(error.to_string()))
+                            })
+                            .collect::<Result<Vec<_>, _>>()?,
+                    );
                 }
             }
             Ok((schema, rows))
-        }).await.map_err(|error| invalid(error.to_string()))?
+        })
+        .await
+        .map_err(|error| invalid(error.to_string()))?
     }
 
     async fn refresh_validity(
@@ -805,25 +909,63 @@ fn invalid(message: impl Into<String>) -> CosimStudyError {
     CosimStudyError::new("cosim_study_invalid", message)
 }
 
-fn validate_data(binding: &CosimDataBinding, schema: &arrow_schema::Schema, rows: &[Vec<Value>], case: Option<&HelicsCase>, errors: &mut Vec<String>) {
+fn validate_data(
+    binding: &CosimDataBinding,
+    schema: &arrow_schema::Schema,
+    rows: &[Vec<Value>],
+    case: Option<&HelicsCase>,
+    errors: &mut Vec<String>,
+) {
     use arrow_schema::DataType;
     let expected = match binding.input_name.as_str() {
-        "scenario.distribution_load_multiplier" => vec![("tick", DataType::UInt64, false, None), ("multiplier", DataType::Float64, false, Some("pu"))],
-        "scenario.microgrid_load_multiplier" => vec![("microgrid", DataType::Utf8, false, None), ("tick", DataType::UInt64, false, None), ("multiplier", DataType::Float64, false, Some("pu"))],
-        "scenario.events" => vec![("federate_id", DataType::Utf8, false, None), ("event_id", DataType::Utf8, false, None), ("tick", DataType::UInt64, false, None), ("element", DataType::Utf8, true, None), ("phase", DataType::Utf8, true, None), ("action", DataType::Utf8, false, None), ("value", DataType::Float64, true, None)],
+        "scenario.distribution_load_multiplier" => vec![
+            ("tick", DataType::UInt64, false, None),
+            ("multiplier", DataType::Float64, false, Some("pu")),
+        ],
+        "scenario.microgrid_load_multiplier" => vec![
+            ("microgrid", DataType::Utf8, false, None),
+            ("tick", DataType::UInt64, false, None),
+            ("multiplier", DataType::Float64, false, Some("pu")),
+        ],
+        "scenario.events" => vec![
+            ("federate_id", DataType::Utf8, false, None),
+            ("event_id", DataType::Utf8, false, None),
+            ("tick", DataType::UInt64, false, None),
+            ("element", DataType::Utf8, true, None),
+            ("phase", DataType::Utf8, true, None),
+            ("action", DataType::Utf8, false, None),
+            ("value", DataType::Float64, true, None),
+        ],
         _ => return,
     };
-    if schema.fields().len() != expected.len() || schema.fields().iter().zip(&expected).enumerate().any(|(index, (actual, (name, dtype, nullable, unit)))| {
-        let dtype_matches = actual.data_type() == dtype || *dtype == DataType::Utf8 && matches!(actual.data_type(), DataType::LargeUtf8 | DataType::Utf8View);
-        let unit_conflicts = actual.metadata().get("unit").is_some_and(|actual| Some(actual.as_str()) != *unit);
-        // Arrow 可空标记不表示本次存在空值；单位缺失时使用已校验输入类型的注册表单位。
-        actual.name() != name || !dtype_matches || unit_conflicts || !*nullable && rows.iter().any(|row| row[index].is_null())
-    }) {
-        errors.push(format!("资源 {} 的列顺序、类型、空值约束或单位与 {} 不一致", binding.resource_id, binding.input_name));
+    if schema.fields().len() != expected.len()
+        || schema.fields().iter().zip(&expected).enumerate().any(
+            |(index, (actual, (name, dtype, nullable, unit)))| {
+                let dtype_matches = actual.data_type() == dtype
+                    || *dtype == DataType::Utf8
+                        && matches!(actual.data_type(), DataType::LargeUtf8 | DataType::Utf8View);
+                let unit_conflicts = actual
+                    .metadata()
+                    .get("unit")
+                    .is_some_and(|actual| Some(actual.as_str()) != *unit);
+                // Arrow 可空标记不表示本次存在空值；单位缺失时使用已校验输入类型的注册表单位。
+                actual.name() != name
+                    || !dtype_matches
+                    || unit_conflicts
+                    || !*nullable && rows.iter().any(|row| row[index].is_null())
+            },
+        )
+    {
+        errors.push(format!(
+            "资源 {} 的列顺序、类型、空值约束或单位与 {} 不一致",
+            binding.resource_id, binding.input_name
+        ));
         return;
     }
     if binding.input_name == "scenario.events" {
-        if !rows.is_empty() { errors.push("当前引擎尚不支持非空 scenario.events".into()); }
+        if !rows.is_empty() {
+            errors.push("当前引擎尚不支持非空 scenario.events".into());
+        }
         return;
     }
     let Some(case) = case else { return };
@@ -837,15 +979,27 @@ fn validate_data(binding: &CosimDataBinding, schema: &arrow_schema::Schema, rows
             (Some(""), row[0].as_u64(), row[1].as_f64())
         };
         match (network, tick, multiplier) {
-            (Some(network), Some(tick), Some(multiplier)) if tick < ticks && multiplier.is_finite() && multiplier >= 0.0
-                && (!microgrid || case.microgrids.iter().any(|id| id == network))
-                && keys.insert((network.to_owned(), tick)) => {}
-            _ => { errors.push(format!("资源 {} 存在无效倍率、tick、微电网外键或重复主键", binding.resource_id)); return; }
+            (Some(network), Some(tick), Some(multiplier))
+                if tick < ticks
+                    && multiplier.is_finite()
+                    && multiplier >= 0.0
+                    && (!microgrid || case.microgrids.iter().any(|id| id == network))
+                    && keys.insert((network.to_owned(), tick)) => {}
+            _ => {
+                errors.push(format!(
+                    "资源 {} 存在无效倍率、tick、微电网外键或重复主键",
+                    binding.resource_id
+                ));
+                return;
+            }
         }
     }
     let networks = if microgrid { case.microgrids.len() } else { 1 };
     if keys.len() as u64 != ticks.saturating_mul(networks as u64) {
-        errors.push(format!("资源 {} 未覆盖全部网络与 tick", binding.resource_id));
+        errors.push(format!(
+            "资源 {} 未覆盖全部网络与 tick",
+            binding.resource_id
+        ));
     }
 }
 

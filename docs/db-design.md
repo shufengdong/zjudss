@@ -126,6 +126,15 @@ artifact 和规范 artifact；Skip 候选立即回收，成功侧立即结算 re
 子模块。`VersionRepo` 的删除 impact/preview/delete 同样拆为子模块，workspace、草稿发布、内容 hash、激活和发布幂等语义仍在主体。
 这些边界调整不新增 migration，也不改变表、约束、token hash 或 artifact 引用时机。
 
+迁移 `00000000000005_aoe_strategy_bundle` 为 `data_resources` 增加 `resource_kind`
+（`dataframe|aoe_strategy_bundle`，默认 `dataframe`）与 kind 索引，并重建不可变 payload 触发器；AOE 策略包仍是会话级不可变
+资源，复用 alias、artifact、quota、lineage、replacement 和 deletion 合同，但 `schema_json` 保存 manifest/policy/文件摘要，
+`row_count=0`，普通 Parquet reader、图表和分析输入必须按 kind 拒绝。迁移 `00000000000006_source_kind_check` 重建
+`result_analysis_inputs` 与 `dataset_lineage_snapshots`，使 `active_model` 来源通过既有 CHECK；迁移
+`00000000000007_result_datasets_cosim` 用 SQLite rebuild 为 `result_datasets` 增加可空 `cosim_run_id`，保持 run/analysis
+行、索引、外键与 `tombstone_run_results` 触发器，并新增 `(cosim_run_id,result_name)` 唯一约束和
+`result_dataset_sources` 视图。0007 在 migration 目录使用 `run_in_transaction=false` 切换 `foreign_keys`。
+
 `data_resources` 保存 opaque ID、会话唯一 normalized alias、可选 schemaRef、来源、schema/hash/行数、不可变
 normalized/source artifact 和 replacement/lineage。`live|needs_rename` 参与当前 alias 唯一索引；`replaced` 只供
 历史血缘按 ID 读取；`deleted` tombstone 的两个 artifact 外键必须为空。删除事务先使未确认研究配置失效，再清空
@@ -232,8 +241,35 @@ Parquet 为准，不信任仅有非空 ID 或自述 schema 的配置。
 
 ## HELICS 运行与结果
 
-`cosim_runs` 以 `(session_id, client_run_id)` 幂等保存研究 revision、HELICS
-snapshot、配置 hash、私有工作/结果/报告目录、状态与脱敏错误；
-`cosim_result_datasets` 保存成功运行的 dataset 名称、文件、schema/hash、行数、
-字节和 SHA-256。运行结果位于 `DATA_DIR/cosim-runs/<run>/result`，成功后才与
-dataset 行同事务发布；失败/取消保留 report 诊断但不写 dataset。
+`cosim_runs` 以 `(session_id, client_run_id)` 幂等保存研究 revision、HELICS snapshot、配置 hash、
+内部私有工作目录、状态与脱敏错误。接受事务先核对 confirmed 配置、revision 和当前模型/Data 内容，
+再保存 `input_snapshot_json`（完整确认配置、每个相对输入路径和 artifact ID），并为每个实际输入增加独立引用；
+相同 artifact 出现多次时逐引用计数。排队后不再查可变研究、模型版本或 Data 资源，删除来源不会改变执行输入。
+同一请求重放先返回已有运行，不占队列，也不依赖来源是否仍存活。新运行的确认 snapshot 必须等于实际执行快照。
+
+执行与普通运行共用 `RunScheduler` 的全局、用户、会话和排队容量，以及 `SessionCancellationRegistry`；
+每次接受使用独占创建的随机 `cosim-runs/run-<48位hex>` 目录。只有取得执行许可且 queued→running
+事务成功后才导出冻结输入，同时写入真实 `started_at_ms`。PCC 使用确认配置；结果选择写成真实 Snappy Parquet
+（`dataset: String`、`selected: Boolean`），通过 `study.result_selection` 命名输入传给引擎。
+
+`cosim_result_datasets` 保存 dataset 名称、下载文件名、schema/hash、行数、字节、SHA-256、CAS `artifact_id` 和可空
+`result_dataset_id` 审计指针。成功运行的每个实际结果名同时写入普通 `result_datasets`（`cosim_run_id` producer），
+与 run 终态同一事务提交；旧表只作为审计索引，普通分页/下载/分析/图表/比较/删除统一读取
+`result_datasets`/`result_dataset_sources`。0004 之后已有 artifact 的历史联仿结果在 0007 迁移时回填并链接；缺少 artifact
+的旧结果标记为需重新运行，不读取私有目录猜测文件，也不保留第二套 live 读取路径。
+新结果只有全部通过检查并满足确认选择后才允许发布；CAS blobs、用户配额、全部 artifact 引用、dataset 行和
+running→succeeded 在独占发布锁下通过同一个 immediate transaction 提交。取消、失败和成功仅允许从非终态迁移，
+因此先提交的终态不可被覆盖。配额不足或终态变化会整体回滚引用/数据集并删除本轮新 blob，不发布部分结果。
+成功结果通过所属用户的 CAS 引用读取，公开 DTO 不包含 DATA_DIR 路径。终态后回收本次私有输入、结果和报告目录。
+
+迁移 `00000000000004_cosim_artifacts` 只增加冻结 JSON 与可空结果 artifact 外键，不静默删除旧行或旧成功结果。
+升级前成功结果首次读取时，校验其私有目录边界、普通文件、Parquet schema/行数/字节和记录 SHA-256，
+然后在同一配额事务中迁入 CAS 并绑定原 dataset。并发读取只增加一次引用；HTTP 断连不丢弃发布/回滚任务。
+配额不足返回 `storage_quota_exceeded`，提高配额后可继续读取迁入。原成功目录保留到明确删除所属会话，
+启动恢复始终保护旧成功结果。
+
+会话删除影响包含联仿研究 revision、运行、结果和冻结输入引用；关闭会话的事务同时取消非终态联仿，
+再通知并等待内存中的执行任务退出。清理事务逐引用释放冻结输入与结果 artifact，并级联删除联仿研究/运行/结果；
+只回收数据库明确属于该会话、名称符合内部约定的工作目录。启动恢复将 queued/running 联仿收敛为
+`failed/recovery`，错误码为 `service_restarted`，并仅清理这些记录中没有已发布 dataset 的已知私有工作目录。
+已有成功、失败和取消终态不会被恢复操作改写；冻结输入引用仍保留用于历史审计，直到会话删除时释放。

@@ -1,0 +1,634 @@
+//! 联仿运行的真实数据库、冻结输入、调度与 CAS 发布回归；只替换外部引擎。
+
+use arrow_array::{BooleanArray, RecordBatch, StringArray};
+use async_trait::async_trait;
+use diesel::{RunQueryDsl, connection::SimpleConnection};
+use serde_json::json;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use zjudss::adapters::helics::*;
+use zjudss::adapters::{AdapterError, CapturedStream, EngineDatasetOutput, InspectOutcome};
+use zjudss::application::{
+    ArtifactService, CosimExecutionDependencies, CosimExecutionService, RunScheduler,
+    SessionCancellationRegistry, StartCosimRunRequest,
+};
+use zjudss::auth::{CurrentUser, UserId};
+use zjudss::db::{DbPool, repositories::*};
+use zjudss::engine_resources::{HelicsCase, HelicsResourceSnapshot};
+use zjudss::storage::{ArtifactStore, ParquetInspector};
+
+#[derive(Default)]
+struct ProbeEngine {
+    selections: Mutex<Vec<Vec<(String, bool)>>>,
+    input_trees: Mutex<Vec<PathBuf>>,
+}
+
+#[async_trait]
+impl CosimEngine for ProbeEngine {
+    fn capabilities(&self) -> &HelicsCapabilities {
+        unreachable!()
+    }
+    fn binary_sha256(&self) -> &str {
+        "test"
+    }
+    async fn project(&self, _: CosimProjectSpec) -> Result<CosimProjected, AdapterError> {
+        unreachable!()
+    }
+    async fn validate(&self, _: CosimValidateSpec) -> Result<InspectOutcome, AdapterError> {
+        unreachable!()
+    }
+    async fn replay(&self, _: &Path) -> Result<serde_json::Value, AdapterError> {
+        unreachable!()
+    }
+    async fn compose(&self, spec: CosimComposeSpec) -> Result<CosimComposed, AdapterError> {
+        self.input_trees.lock().unwrap().push(spec.input_tree);
+        Ok(CosimComposed {
+            case_relative: PathBuf::from("case"),
+            manifest: json!({}),
+        })
+    }
+    async fn run(&self, spec: CosimRunSpec) -> Result<CosimRunOutput, AdapterError> {
+        let mut selected = Vec::new();
+        if let Some(input) = spec
+            .named_inputs
+            .iter()
+            .find(|input| input.name == "study.result_selection")
+        {
+            for batch in ParquetInspector::projection(
+                &spec.input_tree.join(&input.relative_path),
+                &[],
+                0,
+                100,
+            )
+            .unwrap()
+            {
+                let names = batch
+                    .column_by_name("dataset")
+                    .unwrap()
+                    .as_any()
+                    .downcast_ref::<StringArray>()
+                    .unwrap();
+                let flags = batch
+                    .column_by_name("selected")
+                    .unwrap()
+                    .as_any()
+                    .downcast_ref::<BooleanArray>()
+                    .unwrap();
+                for row in 0..batch.num_rows() {
+                    selected.push((names.value(row).to_owned(), flags.value(row)));
+                }
+            }
+        }
+        self.selections.lock().unwrap().push(selected.clone());
+        std::fs::create_dir_all(&spec.result_dir).unwrap();
+        let names = if selected.is_empty() {
+            vec![
+                "bus_voltage".into(),
+                "pcc_exchange".into(),
+                "coupling_status".into(),
+                "summary".into(),
+                "event".into(),
+            ]
+        } else {
+            selected
+                .into_iter()
+                .filter_map(|(name, selected)| selected.then_some(name))
+                .collect()
+        };
+        let mut datasets = Vec::new();
+        for name in names {
+            let path = spec.result_dir.join(format!("{name}.parquet"));
+            let batch = RecordBatch::try_from_iter(vec![(
+                name.as_str(),
+                Arc::new(arrow_array::Float64Array::from(vec![1.0, 2.0])) as arrow_array::ArrayRef,
+            )])
+            .unwrap();
+            let mut writer = parquet::arrow::ArrowWriter::try_new(
+                std::fs::File::create(&path).unwrap(),
+                batch.schema(),
+                Some(
+                    parquet::file::properties::WriterProperties::builder()
+                        .set_compression(parquet::basic::Compression::SNAPPY)
+                        .build(),
+                ),
+            )
+            .unwrap();
+            writer.write(&batch).unwrap();
+            writer.close().unwrap();
+            datasets.push(EngineDatasetOutput {
+                name,
+                metadata: ParquetInspector::metadata(&path).unwrap(),
+                path,
+            });
+        }
+        Ok(CosimRunOutput {
+            exit_code: 0,
+            stdout: CapturedStream::empty(),
+            stderr: CapturedStream::empty(),
+            datasets,
+            result_manifest: json!({}),
+        })
+    }
+}
+
+struct Fixture {
+    root: tempfile::TempDir,
+    pool: DbPool,
+    user: CurrentUser,
+    engine: Arc<ProbeEngine>,
+    service: CosimExecutionService,
+    artifacts: ArtifactService,
+    scheduler: RunScheduler,
+    cancellations: SessionCancellationRegistry,
+}
+
+fn fixture(snapshot_id: &str) -> Fixture {
+    let root = tempfile::tempdir().unwrap();
+    let pool = zjudss::db::establish_pool(&format!(
+        "sqlite://{}",
+        root.path().join("runtime.db").display()
+    ))
+    .unwrap();
+    zjudss::db::run_migrations(&mut pool.get().unwrap()).unwrap();
+    pool.get().unwrap().batch_execute("INSERT INTO storage_scopes(id,kind,scope_key,created_at_ms,updated_at_ms) VALUES(1,'user','u1',1,1); INSERT INTO users(id,name,password_hash,storage_scope_id,created_at_ms) VALUES('u1','One','x',1,1); INSERT INTO sessions(id,title,created_at_ms,updated_at_ms,user_id,title_source) VALUES(1,'联合仿真',1,1,'u1','default'); INSERT INTO workspaces(id,session_id,created_at_ms,updated_at_ms) VALUES(1,1,1,1);").unwrap();
+    let config = json!({"engineKind":"psa_helics","templateCaseId":"case","snapshotId":"snap","federates":[],"dataBindings":[],"structs":[],"pccs":[],"resultSelection":["bus_voltage","pcc_exchange","coupling_status","summary"]});
+    diesel::sql_query("INSERT INTO cosim_studies(id,session_id,template_case_id,helics_snapshot_id,status,revision,intent_json,config_json,created_at_ms,updated_at_ms) VALUES(1,1,'case','snap','confirmed',1,'{}',?1,1,1)").bind::<diesel::sql_types::Text,_>(config.to_string()).execute(&mut pool.get().unwrap()).unwrap();
+    let template = root.path().join("template");
+    std::fs::create_dir(&template).unwrap();
+    let snapshot = Arc::new(HelicsResourceSnapshot {
+        id: snapshot_id.into(),
+        root: root.path().to_path_buf(),
+        docs_root: root.path().to_path_buf(),
+        catalog_sha256: "a".repeat(64),
+        docs_manifest_sha256: "b".repeat(64),
+        engine_kind: "psa_helics".into(),
+        engine_contract: "psa-helics-parquet-v1".into(),
+        cases: vec![HelicsCase {
+            case_id: "case".into(),
+            study: "qsts".into(),
+            manifest_sha256: "c".repeat(64),
+            required_capabilities: vec![],
+            platforms: vec![],
+            status: "published".into(),
+            variant: None,
+            networks: vec![],
+            microgrids: vec![],
+            tick_count: Some(2),
+            step_s: Some(60.0),
+            pcc_defaults: vec![],
+            root: template,
+        }],
+        sections: vec![],
+    });
+    let artifacts = ArtifactService::new(
+        ArtifactStore::new(root.path().to_path_buf()).unwrap(),
+        ArtifactRepo::new(pool.clone()),
+        StorageScopeRepo::new(pool.clone(), Default::default()),
+    );
+    let engine = Arc::new(ProbeEngine::default());
+    let scheduler = RunScheduler::new(1, 1, 1);
+    let cancellations = SessionCancellationRegistry::default();
+    let service = CosimExecutionService::new(CosimExecutionDependencies {
+        runs: CosimRunRepo::new(pool.clone()),
+        studies: CosimStudyRepo::new(pool.clone()),
+        versions: VersionRepo::new(pool.clone()),
+        resources: DataResourceRepo::new(pool.clone()),
+        artifacts: artifacts.clone(),
+        engine: engine.clone(),
+        snapshot,
+        data_dir: root.path().to_path_buf(),
+        scheduler: scheduler.clone(),
+        session_cancellations: cancellations.clone(),
+    });
+    let user = CurrentUser {
+        id: UserId("u1".into()),
+        name: "One".into(),
+        storage_scope_id: 1,
+        auth_session_hash: String::new(),
+    };
+    Fixture {
+        root,
+        pool,
+        user,
+        engine,
+        service,
+        artifacts,
+        scheduler,
+        cancellations,
+    }
+}
+
+async fn finish(f: &Fixture, id: i32) -> zjudss::application::CosimRunView {
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            let run = f.service.get(&f.user.id, id).await.unwrap();
+            if matches!(run.status.as_str(), "succeeded" | "failed" | "cancelled") {
+                return run;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn selected_results_are_passed_as_boolean_parquet_and_stored_in_cas() {
+    let f = fixture("snap");
+    let run = f
+        .service
+        .start(
+            &f.user,
+            1,
+            StartCosimRunRequest {
+                client_run_id: "selection".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let done = finish(&f, run.id).await;
+    assert_eq!(done.status, "succeeded", "{:?}", done.error);
+    assert_eq!(done.datasets.len(), 4);
+    assert!(!done.datasets.iter().any(|dataset| dataset.name == "event"));
+    assert!(done.started_at_ms.is_some());
+    assert_eq!(
+        f.engine.selections.lock().unwrap()[0]
+            .iter()
+            .find(|(name, _)| name == "event")
+            .map(|(_, selected)| *selected),
+        Some(false)
+    );
+    assert!(
+        f.service
+            .dataset_path(&f.user.id, run.id, "bus_voltage")
+            .await
+            .unwrap()
+            .starts_with(f.root.path().join("objects"))
+    );
+    assert!(f.artifacts.get_usage(1).await.unwrap().used_artifacts > 0);
+    assert_eq!(
+        f.service
+            .dataset_page(&f.user.id, run.id, "bus_voltage", 1, 1)
+            .await
+            .unwrap()
+            .rows
+            .len(),
+        1
+    );
+    assert!(
+        done.datasets
+            .iter()
+            .all(|dataset| dataset.dataset_id.is_some())
+    );
+    #[derive(diesel::QueryableByName)]
+    struct Count {
+        #[diesel(sql_type = diesel::sql_types::BigInt)]
+        count: i64,
+    }
+    let count = diesel::sql_query("SELECT count(*) count FROM result_datasets WHERE cosim_run_id=?1 AND artifact_id IS NOT NULL")
+        .bind::<diesel::sql_types::Integer,_>(run.id)
+        .get_result::<Count>(&mut f.pool.get().unwrap()).unwrap().count;
+    assert_eq!(count, 4);
+}
+
+#[tokio::test]
+async fn deleted_result_dataset_disappears_from_cosim_run_view_and_legacy_reads() {
+    let f = fixture("snap");
+    let run = f
+        .service
+        .start(
+            &f.user,
+            1,
+            StartCosimRunRequest {
+                client_run_id: "delete-result".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let done = finish(&f, run.id).await;
+    assert_eq!(done.status, "succeeded", "{:?}", done.error);
+    let bus = done
+        .datasets
+        .iter()
+        .find(|dataset| dataset.name == "bus_voltage")
+        .unwrap();
+    let dataset_id = bus.dataset_id.as_ref().unwrap().parse::<i32>().unwrap();
+    ResultRepo::new(f.pool.clone())
+        .delete(&f.user.id, dataset_id, 1_000)
+        .await
+        .unwrap();
+
+    let after = f.service.get(&f.user.id, run.id).await.unwrap();
+    assert_eq!(after.datasets.len(), 3);
+    assert!(
+        after
+            .datasets
+            .iter()
+            .all(|dataset| dataset.name != "bus_voltage")
+    );
+    assert!(
+        f.service
+            .dataset_path(&f.user.id, run.id, "bus_voltage")
+            .await
+            .is_err()
+    );
+    #[derive(diesel::QueryableByName)]
+    struct Count {
+        #[diesel(sql_type = diesel::sql_types::BigInt)]
+        count: i64,
+    }
+    let audit = diesel::sql_query(
+        "SELECT count(*) count FROM cosim_result_datasets WHERE run_id=?1 AND result_dataset_id=?2",
+    )
+    .bind::<diesel::sql_types::Integer, _>(run.id)
+    .bind::<diesel::sql_types::Integer, _>(dataset_id)
+    .get_result::<Count>(&mut f.pool.get().unwrap())
+    .unwrap()
+    .count;
+    assert_eq!(
+        audit, 1,
+        "审计行保留 deleted_at_ms 与 result_dataset_id 指针"
+    );
+}
+
+#[tokio::test]
+async fn stale_confirmed_snapshot_cannot_start() {
+    let f = fixture("new-snapshot");
+    let result = f
+        .service
+        .start(
+            &f.user,
+            1,
+            StartCosimRunRequest {
+                client_run_id: "stale".into(),
+            },
+        )
+        .await;
+    assert_eq!(result.unwrap_err().code(), "cosim_snapshot_stale");
+    assert!(
+        CosimRunRepo::new(f.pool.clone())
+            .list_for_study(&f.user.id, 1)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn scheduler_queue_limit_cancel_and_idempotent_replay_are_shared() {
+    let f = fixture("snap");
+    let blocker = f.scheduler.try_admit(&f.user.id, 1).unwrap();
+    let run = f
+        .service
+        .start(
+            &f.user,
+            1,
+            StartCosimRunRequest {
+                client_run_id: "queued".into(),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(f.scheduler.waiting_count(), 1);
+    let full = f
+        .service
+        .start(
+            &f.user,
+            1,
+            StartCosimRunRequest {
+                client_run_id: "full".into(),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(full.code(), "run_queue_full");
+    assert_eq!(
+        f.service
+            .start(
+                &f.user,
+                1,
+                StartCosimRunRequest {
+                    client_run_id: "queued".into()
+                }
+            )
+            .await
+            .unwrap()
+            .id,
+        run.id
+    );
+    f.service.cancel(&f.user.id, run.id).await.unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        while f.scheduler.waiting_count() != 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(f.engine.input_trees.lock().unwrap().is_empty());
+    assert_eq!(finish(&f, run.id).await.status, "cancelled");
+    drop(blocker);
+}
+
+#[tokio::test]
+async fn session_cancellation_is_terminal_before_scheduler_permit() {
+    let f = fixture("snap");
+    let _blocker = f.scheduler.try_admit(&f.user.id, 1).unwrap();
+    let run = f
+        .service
+        .start(
+            &f.user,
+            1,
+            StartCosimRunRequest {
+                client_run_id: "session-cancel".into(),
+            },
+        )
+        .await
+        .unwrap();
+    f.cancellations.cancel(&f.user.id, 1);
+    assert_eq!(finish(&f, run.id).await.status, "cancelled");
+    assert!(f.engine.input_trees.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn storage_quota_rejects_the_whole_result_batch_and_blobs() {
+    let f = fixture("snap");
+    f.artifacts
+        .set_limits(
+            1,
+            zjudss::application::StorageLimits {
+                artifact_limit: 2,
+                byte_limit: i64::MAX,
+                warning_ratio: 0.8,
+            },
+        )
+        .await
+        .unwrap();
+    let run = f
+        .service
+        .start(
+            &f.user,
+            1,
+            StartCosimRunRequest {
+                client_run_id: "quota".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let done = finish(&f, run.id).await;
+    assert_eq!(done.status, "failed");
+    assert_eq!(done.error.unwrap()["code"], "storage_quota_exceeded");
+    assert!(done.datasets.is_empty());
+    let usage = f.artifacts.get_usage(1).await.unwrap();
+    assert_eq!((usage.used_artifacts, usage.used_bytes), (0, 0));
+    assert!(object_files(&f.root.path().join("objects")) == 0);
+}
+
+#[tokio::test]
+async fn concurrent_requests_have_distinct_exclusive_work_directories() {
+    let f = fixture("snap");
+    let (left, right) = tokio::join!(
+        f.service.start(
+            &f.user,
+            1,
+            StartCosimRunRequest {
+                client_run_id: "left".into()
+            }
+        ),
+        f.service.start(
+            &f.user,
+            1,
+            StartCosimRunRequest {
+                client_run_id: "right".into()
+            }
+        )
+    );
+    let left = left.unwrap();
+    let right = right.unwrap();
+    let repo = CosimRunRepo::new(f.pool.clone());
+    assert_ne!(
+        repo.find(&f.user.id, left.id).await.unwrap().run.work_dir,
+        repo.find(&f.user.id, right.id).await.unwrap().run.work_dir
+    );
+    assert_eq!(finish(&f, left.id).await.status, "succeeded");
+    assert_eq!(finish(&f, right.id).await.status, "succeeded");
+}
+
+#[cfg(feature = "e2e-test")]
+#[tokio::test]
+async fn cancelled_publication_rolls_back_artifacts_and_datasets() {
+    let f = fixture("snap");
+    let gate = zjudss::testing::RunControlGate::result_publication(f.root.path(), 1);
+    let run = f
+        .service
+        .start(
+            &f.user,
+            1,
+            StartCosimRunRequest {
+                client_run_id: "publish-cancel".into(),
+            },
+        )
+        .await
+        .unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(2), gate.wait_until_entered())
+        .await
+        .expect("必须能控制真实结果发布事务之前的取消窗口");
+    f.service.cancel(&f.user.id, run.id).await.unwrap();
+    gate.release();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        gate.wait_until_finished(),
+    )
+    .await
+    .unwrap();
+    let done = finish(&f, run.id).await;
+    assert_eq!(done.status, "cancelled");
+    assert!(done.datasets.is_empty());
+    assert_eq!(f.artifacts.get_usage(1).await.unwrap().used_artifacts, 0);
+    assert!(object_files(&f.root.path().join("objects")) == 0);
+}
+
+#[tokio::test]
+async fn pre_migration_successful_result_is_validated_and_adopted_into_cas() {
+    let f = fixture("snap");
+    let run = f
+        .service
+        .start(
+            &f.user,
+            1,
+            StartCosimRunRequest {
+                client_run_id: "legacy".into(),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(finish(&f, run.id).await.status, "succeeded");
+    let repo = CosimRunRepo::new(f.pool.clone());
+    let stored = repo.find(&f.user.id, run.id).await.unwrap();
+    let dataset = stored
+        .datasets
+        .iter()
+        .find(|dataset| dataset.dataset == "bus_voltage")
+        .unwrap();
+    let original = f
+        .service
+        .dataset_path(&f.user.id, run.id, "bus_voltage")
+        .await
+        .unwrap();
+    let bytes = std::fs::read(original).unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        while Path::new(&stored.run.work_dir).exists() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    std::fs::create_dir_all(&stored.run.result_dir).unwrap();
+    std::fs::write(
+        Path::new(&stored.run.result_dir).join(&dataset.file_name),
+        bytes,
+    )
+    .unwrap();
+    diesel::sql_query("UPDATE cosim_result_datasets SET artifact_id=NULL WHERE id=?1")
+        .bind::<diesel::sql_types::Integer, _>(dataset.id)
+        .execute(&mut f.pool.get().unwrap())
+        .unwrap();
+    f.artifacts
+        .release(1, dataset.artifact_id.unwrap())
+        .await
+        .unwrap();
+    let before = f.artifacts.get_usage(1).await.unwrap();
+    let imported = f
+        .service
+        .dataset_path(&f.user.id, run.id, "bus_voltage")
+        .await
+        .expect("升级前已成功结果必须可读并计量导入CAS");
+    assert!(imported.starts_with(f.root.path().join("objects")));
+    assert_eq!(
+        std::fs::read(imported).unwrap().len() as i64,
+        dataset.size_bytes
+    );
+    assert_eq!(
+        f.artifacts.get_usage(1).await.unwrap().used_artifacts,
+        before.used_artifacts + 1
+    );
+    assert_eq!(
+        repo.find(&f.user.id, run.id).await.unwrap().run.status,
+        "succeeded"
+    );
+}
+
+fn object_files(path: &Path) -> usize {
+    let Ok(entries) = std::fs::read_dir(path) else {
+        return 0;
+    };
+    entries
+        .map(|entry| {
+            let entry = entry.unwrap();
+            if entry.file_type().unwrap().is_dir() {
+                object_files(&entry.path())
+            } else {
+                1
+            }
+        })
+        .sum()
+}

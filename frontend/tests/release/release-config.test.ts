@@ -5,10 +5,10 @@ import browserConfig from '../../playwright.config'
 import releaseConfig from '../../playwright.release.config'
 
 describe('release Playwright configuration', () => {
-  test('repository release contract is V4-only', () => {
+  test('repository release contract matches the production Agent bundle', () => {
     const root = resolve(import.meta.dirname, '../../..')
-    const manifest = JSON.parse(readFileSync(resolve(root, 'backend/resources/agent/v4/manifest.json'), 'utf8'))
-    expect(manifest.agentBundleVersion).toMatch(/^v4\.[0-9]+\.[0-9]+$/)
+    const manifest = JSON.parse(readFileSync(resolve(root, 'backend/resources/agent/v5/manifest.json'), 'utf8'))
+    expect(manifest.agentBundleVersion).toMatch(/^v5\.[0-9]+\.[0-9]+$/)
     expect(manifest.allowedTools.length).toBeGreaterThan(0)
     expect(new Set(manifest.allowedTools).size).toBe(manifest.allowedTools.length)
     expect(manifest.allowedTools).toContain('publish_model_version')

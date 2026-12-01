@@ -30,7 +30,12 @@ Data 资源绑定、Struct 参数、受控列映射和结果集合。输入按�
 snapshot 目录的 bool/number/enum/string/date、单位、默认值和范围合同，`para` 与其他 Struct 一样可引用普通数据资源作为
 只读参数模板；所有可编辑字段只覆盖本次研究，不显示覆盖/另存选择，也不会修改或发布长期资源。按钮为“应用参数”。
 `resultSelectorFields` 标记的字段不显示控件、不参与必填/变化/恢复默认计算，参数卡显示“结果字段由结果选择自动写入”；
-旧 durable 卡缺少该字段时按空数组处理。绑定模板且未修改时显示“当前值来自参数模板；本次研究不会修改模板”，有修改时显示
+旧 durable 卡缺少该字段时按空数组处理。QSTS 的 `frames.strategy` 输入渲染独立 AOE 策略卡：默认“不使用策略（原生
+QSTS）”，列出当前会话不可变策略包的 display name、alias 和内容 hash 前缀；选择/清除只提交稳定资源 ID 与当前
+revision，不读取文件内容。未绑定策略时结果卡禁用 `strategy_summary`/`strategy_step` 并说明需要先选择策略包；
+绑定策略时界面提示服务端将要求 `control_mode=TIME`、空 fault 和无 `execution_trace`。即使其他输入已齐备并进入
+`ready_to_confirm`，策略卡仍保持可见，允许在最终确认前切换或清除策略包。策略包无本地编辑入口，
+更新通过上传新 ZIP 或 Agent 生成新资源。绑定模板且未修改时显示“当前值来自参数模板；本次研究不会修改模板”，有修改时显示
 “本次运行覆盖：…；不会修改参数模板”；无来源时显示“使用目录默认值；保存后仅用于本次研究”。摘要显示模板身份、`运行覆盖`
 字段和结果集合，不把任何私有 overlay 描述成普通资源操作。
 `prepare_study` 成功后，服务端先写入模型生成的详细研究说明，并以服务端掌握的实际研究标题和配置 ID 作为页脚，再写入配置卡；成功后的 provider
@@ -86,6 +91,9 @@ cursor 分页且按稳定资源 ID 去重；显式刷新会建立新请求代次
 “重新上传”建立 replacement batch，旧资源在处理期间仍可用；差异确认提供“覆盖当前资源”“另存为新资源”与
 “取消替换”三个动作，终态后刷新 alias owner。当前 snapshot 明确给出 Struct schema 且资源为单行时显示
 “修改参数”，普通表不显示该按钮；实际参数卡由研究确认界面承载。
+`resourceKind=aoe_strategy_bundle` 的资源不进入 Parquet 表格读取，列表只显示策略包身份、模型数和大小，并提供完整
+canonical ZIP 下载；预览显示 manifest schema、policy、内容 hash 和 `models/*.csv` 摘要，不显示“重新上传”或
+“修改参数”。
 
 当前 active 和可变 draft 默认各自收起，摘要分别显示版本或修订号、表格数量和总行数；两个区块独立展开，
 同一会话内 workspace 刷新保留用户选择，切换会话时恢复默认收起。不存在 active 或 draft 时继续显示原空状态，
@@ -219,4 +227,8 @@ accessible name，并通过 `aria-expanded` 暴露状态；窄屏模型表工作
 
 确认后的联合仿真工作台显示运行列表、状态/stage、错误和结果 dataset；可启动运行、
 取消 queued/running 运行、分页预览结果并下载 Parquet。界面只使用 runId/dataset
-稳定 ID，不接触服务器路径。
+稳定 ID，不接触服务器路径。每个结果若返回 `datasetId`，显示“结果工作台”按钮并打开普通
+`DatasetWorkbench`，复用统一分页、下载、分析、图表和删除；运行对比较仍按 run ID 进行，cosim dataset-pair 比较
+尚未接入。cosim 专用 rows/download 仍保留为兼容入口。
+
+HELICS 工作台通过 `/api/cosim-studies/history` 的 `{studies,nextOffset}` 分页发现本会话旧研究，选择旧的已确认研究即可恢复其进度、取消与下载入口；A 运行期间创建 B 并刷新不会丢失 A。结果预览以前端已访问偏移栈实现上一页，并直接使用服务端 `nextOffset` 读取下一页。最终确认冻结由用户点击完成。

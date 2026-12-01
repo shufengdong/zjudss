@@ -3,8 +3,7 @@
 // Diesel 2.x：派生宏（Queryable/Insertable）只从 crate 根重导出（默认 feature
 // `with-deprecated`），prelude 仅含 trait 与 DSL；故显式导入。
 use super::schema::{
-    artifacts, auth_sessions,
-    data_resource_deletion_previews, data_resource_replacement_previews,
+    artifacts, auth_sessions, data_resource_deletion_previews, data_resource_replacement_previews,
     data_resources, dataset_lineage_snapshots, dataset_views, draft_dataframes,
     engine_resource_snapshots, managed_workflows, messages, publish_receipts,
     result_analysis_inputs, result_analysis_runs, result_datasets, retry_previews, run_comparisons,
@@ -351,6 +350,7 @@ pub struct ResultDataset {
     pub id: i32,
     pub run_id: Option<i32>,
     pub analysis_run_id: Option<i32>,
+    pub cosim_run_id: Option<i32>,
     pub artifact_id: Option<i32>,
     pub result_name: String,
     pub schema_json: String,
@@ -658,6 +658,7 @@ pub struct DataResourceRecord {
     pub updated_at_ms: i64,
     pub deleted_at_ms: Option<i64>,
     pub tombstone_json: Option<String>,
+    pub resource_kind: String,
 }
 
 #[derive(Queryable, Insertable, Debug, Clone)]
@@ -901,6 +902,7 @@ pub struct CosimRunRecord {
     pub created_at_ms: i64,
     pub started_at_ms: Option<i64>,
     pub finished_at_ms: Option<i64>,
+    pub input_snapshot_json: String,
 }
 
 #[derive(Queryable, Debug, Clone)]
@@ -916,4 +918,6 @@ pub struct CosimResultDatasetRecord {
     pub size_bytes: i64,
     pub sha256: String,
     pub created_at_ms: i64,
+    pub artifact_id: Option<i32>,
+    pub result_dataset_id: Option<i32>,
 }

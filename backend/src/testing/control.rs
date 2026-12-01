@@ -101,6 +101,7 @@ pub struct ControlState {
     token: Arc<str>,
     pub llm: Arc<ScriptedAgentFactory>,
     pub engine: Arc<ScenarioEngine>,
+    pub cosim_engine: Arc<super::ScenarioCosimEngine>,
     pub author: Arc<ScriptedAuthor>,
     faults: FaultInjector,
     artifacts: Option<ArtifactService>,
@@ -117,11 +118,16 @@ impl ControlState {
             token: Arc::from(token.into()),
             llm,
             engine,
+            cosim_engine: Arc::new(super::ScenarioCosimEngine::default()),
             author: Arc::new(ScriptedAuthor::default()),
             faults: FaultInjector::default(),
             artifacts: None,
             pool: None,
         }
+    }
+    pub fn with_cosim_engine(mut self, engine: Arc<super::ScenarioCosimEngine>) -> Self {
+        self.cosim_engine = engine;
+        self
     }
     pub fn with_author(mut self, author: Arc<ScriptedAuthor>) -> Self {
         self.author = author;
@@ -148,6 +154,7 @@ pub fn control_router(state: ControlState) -> Router {
         .route("/__e2e/llm-scenarios", post(enqueue_llm))
         .route("/__e2e/author-turns", post(enqueue_author))
         .route("/__e2e/engine-scenarios", post(enqueue_engine))
+        .route("/__e2e/cosim-scenarios", post(enqueue_cosim))
         .route("/__e2e/barriers/{id}/release", post(release))
         .route("/__e2e/faults", post(inject_fault))
         .route("/__e2e/storage-limits", post(set_storage_limits))
@@ -181,6 +188,13 @@ async fn enqueue_llm(
     state.llm.enqueue(scenario);
     (StatusCode::ACCEPTED, Json(json!({"ok": true})))
 }
+async fn enqueue_cosim(
+    State(state): State<ControlState>,
+    Json(scenario): Json<super::CosimScenario>,
+) -> (StatusCode, Json<Value>) {
+    state.cosim_engine.enqueue(scenario);
+    (StatusCode::ACCEPTED, Json(json!({"ok":true})))
+}
 async fn enqueue_engine(
     State(state): State<ControlState>,
     Json(scenario): Json<EngineScenario>,
@@ -210,7 +224,9 @@ async fn release(
     State(state): State<ControlState>,
     Path(id): Path<String>,
 ) -> Result<Json<Value>, StatusCode> {
-    let released = state.llm.release(&id) | state.engine.release(&id) | state.author.release(&id);
+    let released = state.llm.release(&id)
+        | (state.engine.release(&id) | state.cosim_engine.release(&id))
+        | state.author.release(&id);
     released
         .then(|| Json(json!({"released": true})))
         .ok_or(StatusCode::NOT_FOUND)
@@ -220,7 +236,8 @@ async fn trace(State(state): State<ControlState>) -> Json<Value> {
         "agent": state.llm.trace(),
         "author": state.author.trace(),
         "authorRepairCount": state.author.repair_requests().len(),
-        "engine": state.engine.calls()
+        "engine": state.engine.calls(),
+        "cosim": state.cosim_engine.calls()
     }))
 }
 async fn ready() -> Json<Value> {
@@ -346,6 +363,7 @@ async fn seed_data_resource(
                 updated_at_ms: crate::application::now_ms(),
                 deleted_at_ms: None,
                 tombstone_json: None,
+                resource_kind: "dataframe".into(),
             })
             .execute(&mut connection)
             .map_err(|_| ())?;
@@ -415,6 +433,7 @@ pub async fn run_e2e_server(
     let llm = Arc::new(ScriptedAgentFactory::default());
     let engine = Arc::new(ScenarioEngine::default());
     let author = Arc::new(ScriptedAuthor::default());
+    let cosim_engine = Arc::new(super::ScenarioCosimEngine::default());
     let state = build_e2e_app(
         pool.clone(),
         data_dir,
@@ -433,12 +452,14 @@ pub async fn run_e2e_server(
             managed_workflow_auto_start: true,
             catalog_mode: E2eCatalogMode::Full,
         },
+        cosim_engine.clone(),
     );
     crate::db::repositories::EngineResourceSnapshotRepo::new(state.pool.clone())
         .publish_current(&state.engine_snapshot, crate::application::now_ms())
         .await?;
     let control = ControlState::new(config.control_token, llm, engine)
         .with_author(author)
+        .with_cosim_engine(cosim_engine)
         .with_app(&state);
     let router = crate::build_router(state).merge(control_router(control));
     let listener = tokio::net::TcpListener::bind(config.bind).await?;

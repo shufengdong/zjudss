@@ -122,7 +122,10 @@ async fn chat_builds_one_agent_per_user_message() {
             *tool_count,
             app.state.agent_knowledge.manifest.allowed_tools.len()
         );
-        assert_eq!(*tool_count, 31);
+        assert_eq!(
+            *tool_count,
+            zjudss::tools::tool_implementation_names().len()
+        );
         assert!(prompt.contains("# Skill index"));
         assert!(prompt.contains("model-intake"));
         assert!(prompt.contains("# Engine resources"));

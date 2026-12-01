@@ -3,7 +3,7 @@ set -eu
 
 # real LLM provider and tensoreval complete the V4 semantic release journey
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-export AGENT_MANIFEST_PATH="$repo_root/backend/resources/agent/v4/manifest.json"
+export AGENT_MANIFEST_PATH="$repo_root/backend/resources/agent/v5/manifest.json"
 if [ "${ZJUDSS_SKIP_DOTENV:-0}" != "1" ] && [ -f "$repo_root/backend/.env" ]; then
   set -a
   # shellcheck disable=SC1091

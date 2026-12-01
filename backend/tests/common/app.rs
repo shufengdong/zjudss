@@ -34,6 +34,7 @@ pub struct TestAppBuilder {
     secure: bool,
     scheduler: Option<RunScheduler>,
     engine: Arc<dyn SimEngine>,
+    cosim_engine: Option<Arc<dyn zjudss::adapters::helics::CosimEngine>>,
     agent_factory: Arc<dyn AgentFactory>,
     failure_analyzer: Option<Arc<dyn FailureAnalyzer>>,
     script_author: Option<Arc<dyn ScriptAuthor>>,
@@ -47,6 +48,7 @@ impl Default for TestAppBuilder {
             secure: false,
             scheduler: None,
             engine: Arc::new(StubEngine),
+            cosim_engine: None,
             agent_factory: Arc::new(LlmAgentFactory::new(LlmConfig {
                 provider: "deepseek".to_string(),
                 model: "test-model".to_string(),
@@ -72,6 +74,11 @@ impl TestAppBuilder {
 
     pub fn engine(mut self, engine: Arc<dyn SimEngine>) -> Self {
         self.engine = engine;
+        self
+    }
+
+    pub fn cosim_engine(mut self, engine: Arc<dyn zjudss::adapters::helics::CosimEngine>) -> Self {
+        self.cosim_engine = Some(engine);
         self
     }
 
@@ -128,7 +135,10 @@ impl TestAppBuilder {
             .expect("publish test engine resource snapshot");
         seed_test_users(&pool, TEST_USERS);
 
-        let minimal = self.catalog_mode == E2eCatalogMode::Minimal;
+        let minimal = matches!(
+            self.catalog_mode,
+            E2eCatalogMode::Minimal | E2eCatalogMode::Strategy
+        );
         let scheduler = self.scheduler.unwrap_or_else(|| {
             if minimal {
                 RunScheduler::new(4, 2, 16)
@@ -146,6 +156,11 @@ impl TestAppBuilder {
                 pool: pool.clone(),
                 data_dir: config.data_dir.clone(),
                 engine: self.engine,
+                helics_resources: self
+                    .cosim_engine
+                    .as_ref()
+                    .map(|_| zjudss::testing::prepare_cosim_fixture(&config.data_dir)),
+                cosim_engine: self.cosim_engine,
                 agent_factory: self.agent_factory,
                 auth: AuthService::new(pool.clone(), self.ttl, self.secure),
                 engine_snapshot,

@@ -22,6 +22,7 @@ pub struct ResourcePublishInput {
     pub normalized_alias: String,
     pub display_name: String,
     pub source_kind: String,
+    pub resource_kind: String,
     pub lineage_json: String,
     pub alias_explicit: bool,
 }

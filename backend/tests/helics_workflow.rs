@@ -11,11 +11,11 @@ use std::time::{Duration, Instant};
 use diesel::RunQueryDsl;
 use zjudss::adapters::helics::HelicsProcessEngine;
 use zjudss::application::{
-    ConfirmCosimStudyRequest, CosimExecutionService, CosimStudyService, CreateCosimStudyRequest,
-    StartCosimRunRequest, UpdateCosimStudyRequest,
+    ConfirmCosimStudyRequest, CosimExecutionDependencies, CosimExecutionService, CosimStudyService,
+    CreateCosimStudyRequest, StartCosimRunRequest, UpdateCosimStudyRequest,
 };
 use zjudss::db::repositories::{CosimRunRepo, CosimStudyRepo, DataResourceRepo, VersionRepo};
-use zjudss::engine_resources::{HelicsCase, HelicsPccDefault, HelicsResourceSnapshot};
+use zjudss::engine_resources::HelicsResourceSnapshot;
 
 mod common;
 
@@ -26,44 +26,6 @@ fn required_path(name: &str) -> PathBuf {
 
 fn published_case(sparrowzz: &Path) -> PathBuf {
     sparrowzz.join("dss/helics/ieee34_one_microgrid")
-}
-
-fn snapshot(case_root: &Path) -> Arc<HelicsResourceSnapshot> {
-    Arc::new(HelicsResourceSnapshot {
-        id: "snap-workflow".into(),
-        root: case_root.parent().unwrap().to_path_buf(),
-        docs_root: case_root.parent().unwrap().join("docs"),
-        catalog_sha256: "0".repeat(64),
-        docs_manifest_sha256: "1".repeat(64),
-        engine_kind: "psa_helics".into(),
-        engine_contract: "psa-helics-parquet-v1".into(),
-        cases: vec![HelicsCase {
-            case_id: "ieee34_one_microgrid".into(),
-            study: "qsts".into(),
-            manifest_sha256: "2".repeat(64),
-            required_capabilities: vec!["qsts".into(), "native_helics".into(), "parquet".into()],
-            platforms: vec![format!(
-                "{}-{}",
-                std::env::consts::OS,
-                std::env::consts::ARCH
-            )],
-            status: "published".into(),
-            variant: Some("one_mg".into()),
-            networks: vec!["dn".into(), "mg1".into()],
-            microgrids: vec!["mg1".into()],
-            tick_count: Some(61),
-            step_s: Some(60.0),
-            pcc_defaults: vec![HelicsPccDefault {
-                microgrid: "mg1".into(),
-                distribution_bus: "824".into(),
-                microgrid_bus: "pcc_mg1".into(),
-                zb_r: 0.01,
-                zb_x: 0.03,
-            }],
-            root: case_root.to_path_buf(),
-        }],
-        sections: Vec::new(),
-    })
 }
 
 async fn publish_parquet(
@@ -156,8 +118,10 @@ async fn confirmed_models_compose_run_and_publish_results() {
         .await
         .unwrap()
         .id;
-    let snapshot = snapshot(&case_root);
     let engine = Arc::new(HelicsProcessEngine::from_bin(binary.clone(), &sparrowzz).unwrap());
+    let mut loaded = HelicsResourceSnapshot::load(&sparrowzz, engine.capabilities()).unwrap();
+    loaded.publish(&app.state.data_dir).unwrap();
+    let snapshot = Arc::new(loaded);
     let study_service = CosimStudyService::new(
         CosimStudyRepo::new(app.pool.clone()),
         VersionRepo::new(app.pool.clone()),
@@ -165,16 +129,18 @@ async fn confirmed_models_compose_run_and_publish_results() {
         snapshot.clone(),
         app.state.artifact_service.clone(),
     );
-    let execution = CosimExecutionService::new(
-        CosimRunRepo::new(app.pool.clone()),
-        CosimStudyRepo::new(app.pool.clone()),
-        VersionRepo::new(app.pool.clone()),
-        DataResourceRepo::new(app.pool.clone()),
-        app.state.artifact_service.clone(),
+    let execution = CosimExecutionService::new(CosimExecutionDependencies {
+        runs: CosimRunRepo::new(app.pool.clone()),
+        studies: CosimStudyRepo::new(app.pool.clone()),
+        versions: VersionRepo::new(app.pool.clone()),
+        resources: DataResourceRepo::new(app.pool.clone()),
+        artifacts: app.state.artifact_service.clone(),
         engine,
-        snapshot.clone(),
-        app.state.data_dir.clone(),
-    );
+        snapshot: snapshot.clone(),
+        data_dir: app.state.data_dir.clone(),
+        scheduler: app.state.scheduler.clone(),
+        session_cancellations: app.state.session_cancellations.clone(),
+    });
     let one_mg = case_root.join("assets/variants/one_mg/partition");
     seed_network_version(&app, &user, session, 201, &one_mg.join("dn")).await;
     seed_network_version(&app, &user, session, 202, &one_mg.join("mg1")).await;
@@ -194,8 +160,19 @@ async fn confirmed_models_compose_run_and_publish_results() {
     for (federate, version) in config.federates.iter_mut().zip([201, 202]) {
         federate.model_version_id = Some(version);
     }
-    config.pccs[0].distribution_bus = "dn/824".into();
+    config.pccs[0].distribution_bus = "dn/834".into();
     config.pccs[0].microgrid_bus = "mg1/650".into();
+    config.pccs[0].zb_r = 0.2;
+    config.pccs[0].zb_x = 0.6;
+    config.result_selection.retain(|name| name != "event");
+    let curve = seed_microgrid_curve(&app, &user, session).await;
+    config
+        .data_bindings
+        .push(zjudss::application::CosimDataBinding {
+            input_name: "scenario.microgrid_load_multiplier".into(),
+            resource_id: "mg1-curve".into(),
+            content_hash: Some(curve.sha256),
+        });
     let ready = study_service
         .update(
             &user.id,
@@ -245,25 +222,120 @@ async fn confirmed_models_compose_run_and_publish_results() {
         current = execution.get(&user.id, current.id).await.unwrap();
     }
     assert_eq!(current.status, "succeeded", "{current:?}");
-    assert_eq!(current.datasets.len(), 5);
+    assert!(current.started_at_ms.is_some());
+    assert_eq!(current.datasets.len(), 4);
+    let aggregate = CosimRunRepo::new(app.pool.clone())
+        .find(&user.id, current.id)
+        .await
+        .unwrap();
+    let private = PathBuf::from(&aggregate.run.work_dir).join("input/case/assets");
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(private.join("manifest.json")).unwrap()).unwrap();
+    let grids = manifest["scenario"]["microgrids"].as_array().unwrap();
+    assert_eq!(grids.len(), 1, "私有案例仅应包含已选微网");
+    assert_eq!(grids[0]["pcc_bus"], "834");
+    assert_eq!(grids[0]["microgrid_bus"], "650");
+    assert_eq!(grids[0]["interface_zb_r"], 0.2);
+    assert_eq!(grids[0]["interface_zb_x"], 0.6);
+    assert_eq!(
+        parquet_string_cell(
+            &private.join("variants/one_mg/partition/dn/transformer.parquet"),
+            "name",
+            "dn/tx_mg1",
+            "bus_from"
+        ),
+        "dn/834"
+    );
+    assert_eq!(
+        parquet_string_cell(
+            &private.join("variants/one_mg/monolithic/line.parquet"),
+            "name",
+            "dn/interface_mg1",
+            "linecode"
+        ),
+        "dn/interface_zb_mg1"
+    );
     let names: Vec<_> = current
         .datasets
         .iter()
         .map(|dataset| dataset.name.as_str())
         .collect();
-    for expected in [
-        "bus_voltage",
-        "pcc_exchange",
-        "coupling_status",
-        "event",
-        "summary",
-    ] {
+    for expected in ["bus_voltage", "pcc_exchange", "coupling_status", "summary"] {
         assert!(names.contains(&expected), "缺少结果 {expected}: {names:?}");
     }
+    assert!(!names.contains(&"event"), "未选择结果不得发布");
     let page = execution
         .dataset_page(&user.id, current.id, "bus_voltage", 0, 10)
         .await
         .unwrap();
     assert!(!page.rows.is_empty());
     assert!(page.columns.contains(&"federate_id".to_string()));
+}
+
+async fn seed_microgrid_curve(
+    app: &common::TestApp,
+    user: &zjudss::auth::CurrentUser,
+    session: i32,
+) -> zjudss::application::ArtifactRef {
+    use arrow_array::{Float64Array, RecordBatch, StringArray, UInt64Array};
+    use arrow_schema::{DataType, Field, Schema};
+    use parquet::arrow::ArrowWriter;
+    let schema = Arc::new(Schema::new(vec![
+        Field::new("microgrid", DataType::Utf8, false),
+        Field::new("tick", DataType::UInt64, false),
+        Field::new("multiplier", DataType::Float64, false),
+    ]));
+    let batch = RecordBatch::try_new(
+        schema.clone(),
+        vec![
+            Arc::new(StringArray::from(vec!["mg1"; 61])),
+            Arc::new(UInt64Array::from_iter_values(0..61)),
+            Arc::new(Float64Array::from(vec![1.0; 61])),
+        ],
+    )
+    .unwrap();
+    let mut bytes = Vec::new();
+    let properties = parquet::file::properties::WriterProperties::builder()
+        .set_compression(parquet::basic::Compression::SNAPPY)
+        .build();
+    let mut writer = ArrowWriter::try_new(&mut bytes, schema, Some(properties)).unwrap();
+    writer.write(&batch).unwrap();
+    writer.close().unwrap();
+    let artifact = publish_parquet(app, user, bytes).await;
+    diesel::sql_query("INSERT INTO data_resources(id,session_id,display_name,alias,normalized_alias,status,declared_schema_ref,source_kind,normalized_artifact_id,schema_json,schema_hash,row_count,lineage_json,created_at_ms,updated_at_ms) VALUES('mg1-curve',?1,'微网倍率','mg1-curve','mg1-curve','live','psa-helics.input.microgrid_load_multiplier/1','upload',?2,'[]',?3,61,'{}',1,1)")
+        .bind::<diesel::sql_types::Integer, _>(session).bind::<diesel::sql_types::Integer, _>(artifact.id)
+        .bind::<diesel::sql_types::Text, _>("b".repeat(64)).execute(&mut app.pool.get().unwrap()).unwrap();
+    artifact
+}
+
+fn parquet_string_cell(path: &Path, key: &str, identity: &str, column: &str) -> String {
+    use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
+    let reader = ParquetRecordBatchReaderBuilder::try_new(std::fs::File::open(path).unwrap())
+        .unwrap()
+        .build()
+        .unwrap();
+    for batch in reader {
+        let batch = batch.unwrap();
+        let keys = batch.column_by_name(key).unwrap();
+        for row in 0..batch.num_rows() {
+            if arrow_string(keys.as_ref(), row) == identity {
+                return arrow_string(batch.column_by_name(column).unwrap().as_ref(), row);
+            }
+        }
+    }
+    panic!("{path:?} 缺少 {identity}");
+}
+
+fn arrow_string(array: &dyn arrow_array::Array, row: usize) -> String {
+    use arrow_array::{LargeStringArray, StringArray, StringViewArray};
+    if let Some(values) = array.as_any().downcast_ref::<StringArray>() {
+        return values.value(row).into();
+    }
+    if let Some(values) = array.as_any().downcast_ref::<LargeStringArray>() {
+        return values.value(row).into();
+    }
+    if let Some(values) = array.as_any().downcast_ref::<StringViewArray>() {
+        return values.value(row).into();
+    }
+    panic!("预期字符串列，实际 {:?}", array.data_type());
 }

@@ -46,6 +46,16 @@ pub fn prepare_engine_fixture(
             snapshot.knowledge = loaded.knowledge;
             snapshot
         }
+        E2eCatalogMode::Strategy => {
+            let mut snapshot = EngineResourceSnapshot::minimal_strategy(
+                "e2e-snapshot-strategy",
+                "e2e-contract",
+                engine_root.join("dss"),
+            );
+            snapshot.documents = loaded.documents;
+            snapshot.knowledge = loaded.knowledge;
+            snapshot
+        }
     };
     SchemaCatalog::from_value(&snapshot.contract_version, &snapshot.catalog_json)
         .expect("e2e catalog valid");

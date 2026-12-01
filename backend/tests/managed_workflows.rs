@@ -1,6 +1,6 @@
 mod common;
 
-use arrow_array::{Array, Float64Array, StringArray, UInt32Array};
+use arrow_array::{Array, Float64Array, StringViewArray, UInt32Array};
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
 use diesel::prelude::*;
@@ -418,7 +418,7 @@ async fn ordinary_struct_overrides_freeze_without_publishing_a_resource() {
     let result = batch
         .column(result_column)
         .as_any()
-        .downcast_ref::<StringArray>()
+        .downcast_ref::<StringViewArray>()
         .unwrap();
     assert!(!result.is_null(0));
     assert_eq!(result.value(0), "bus_voltage,load_state");
@@ -1875,7 +1875,7 @@ async fn private_struct_override_keeps_the_facade_alias_for_engine_injection() {
     let result = batch
         .column(batch.schema().index_of("result").unwrap())
         .as_any()
-        .downcast_ref::<StringArray>()
+        .downcast_ref::<StringViewArray>()
         .unwrap();
     assert!(!result.is_null(0));
     assert_eq!(result.value(0), "bus_voltage");
@@ -2128,13 +2128,13 @@ async fn legacy_private_overlay_snapshot_reruns_with_merged_overrides() {
     let line_model = batch
         .column(batch.schema().index_of("line_model").unwrap())
         .as_any()
-        .downcast_ref::<StringArray>()
+        .downcast_ref::<StringViewArray>()
         .unwrap();
     assert_eq!(line_model.value(0), expected_line_model);
     let result = batch
         .column(batch.schema().index_of("result").unwrap())
         .as_any()
-        .downcast_ref::<StringArray>()
+        .downcast_ref::<StringViewArray>()
         .unwrap();
     assert_eq!(result.value(0), "bus_voltage");
 }
@@ -2310,7 +2310,11 @@ async fn scripted_author_sequences_generation_and_repair() {
         resources: vec![],
     };
     let argument_signature = zjudss::agent::build_argument_signature(&locked.input_aliases);
-    let result_names = locked.results.iter().map(|result| result.name.clone()).collect::<Vec<_>>();
+    let result_names = locked
+        .results
+        .iter()
+        .map(|result| result.name.clone())
+        .collect::<Vec<_>>();
     let result_binding = zjudss::agent::build_result_binding(&result_names);
     let script = author
         .generate(ScriptGenerationRequest {

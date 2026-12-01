@@ -25,10 +25,14 @@ use super::diagnostics::{
 };
 use super::execution_failure::failure_analysis_request;
 use super::execution_input_tree::{
-    ExecutionInputArtifact, ExecutionInputError, ExecutionInputSpec, build_execution_input_tree,
+    ExecutionInputArtifact, ExecutionInputError, ExecutionInputSpec, ExecutionInputStrategy,
+    build_execution_input_tree,
 };
 use super::execution_results::inspect_engine_outputs;
 use super::script_contract::ScriptContractInspector;
+use super::workflow_result_contract::{
+    validate_non_null_values, validate_row_count, validate_schema,
+};
 use super::{
     ArtifactError, ArtifactMetadata, ArtifactService, LockedStudyContract, RunScheduler,
     SessionCancellationRegistry, WorkflowInputSnapshot, now_ms,
@@ -187,7 +191,11 @@ impl WorkflowWorker {
         let mut phase = "generation";
 
         let arg_sig = build_argument_signature(&locked.input_aliases);
-        let res_names = locked.results.iter().map(|r| r.name.clone()).collect::<Vec<_>>();
+        let res_names = locked
+            .results
+            .iter()
+            .map(|r| r.name.clone())
+            .collect::<Vec<_>>();
         let res_binding = build_result_binding(&res_names);
 
         loop {
@@ -262,12 +270,22 @@ impl WorkflowWorker {
                     return Ok(());
                 }
             };
-            eprintln!("[script_{}] function={} arg_sig_len={} res_binding_len={}", phase, locked.function, arg_sig.len(), res_binding.len());
+            eprintln!(
+                "[script_{}] function={} arg_sig_len={} res_binding_len={}",
+                phase,
+                locked.function,
+                arg_sig.len(),
+                res_binding.len()
+            );
             eprintln!("[script_{}] source:\n{}", phase, script);
             eprintln!("[script_{}] expected args: {}", phase, arg_sig);
             eprintln!("[script_{}] expected binding: {}", phase, res_binding);
             let bytes = script.as_bytes();
-            eprintln!("[script_{}] first 24 bytes: {:02x?}", phase, &bytes[..bytes.len().min(24)]);
+            eprintln!(
+                "[script_{}] first 24 bytes: {:02x?}",
+                phase,
+                &bytes[..bytes.len().min(24)]
+            );
             eprintln!("[script_{}] total bytes={}", phase, bytes.len());
             if *cancel.borrow() {
                 return Ok(());
@@ -376,6 +394,14 @@ impl WorkflowWorker {
             match execution {
                 Ok(outputs) => match self.validate_results(&locked, &outputs) {
                     Ok(()) => {
+                        let mut outputs = outputs;
+                        outputs.sort_by_key(|output| {
+                            locked
+                                .results
+                                .iter()
+                                .position(|result| result.name == output.name)
+                                .unwrap_or(usize::MAX)
+                        });
                         let published = self
                             .publish_results(user, workflow_id, attempt.id, outputs)
                             .await;
@@ -433,7 +459,9 @@ impl WorkflowWorker {
                     };
                     let exit_code = exit_code(&error);
                     let mut diagnostic = public_engine_diagnostic(&error, &sanitized);
-                    let repairable = repairable_engine_error(&error.code, exit_code);
+                    let aoe_family = aoe_engine_error_family(&error, &sanitized);
+                    let repairable =
+                        aoe_family.is_none() && repairable_engine_error(&error.code, exit_code);
                     let updated = self
                         .update_attempt(
                             user,
@@ -501,7 +529,7 @@ impl WorkflowWorker {
                             user,
                             workflow_id,
                             Some(attempt.id),
-                            &error.code,
+                            aoe_family.unwrap_or(error.code.as_str()),
                             "仿真引擎执行失败，请查看已脱敏诊断",
                         )
                         .await?;
@@ -705,20 +733,36 @@ impl WorkflowWorker {
         let script_artifact_id = attempt.script_artifact_id.ok_or_else(|| {
             ExecutionFailure::Local("input_artifact_missing", "candidate script".into())
         })?;
-        let resources = aggregate
-            .inputs
-            .iter()
-            .map(|frozen| {
-                Ok(ExecutionInputArtifact {
-                    alias: frozen.input_alias.clone().ok_or_else(|| {
-                        ExecutionFailure::Local("input_alias_missing", frozen.input_name.clone())
+        let mut resources = Vec::new();
+        let mut strategy = None;
+        for frozen in &aggregate.inputs {
+            let alias = frozen.input_alias.clone().ok_or_else(|| {
+                ExecutionFailure::Local("input_alias_missing", frozen.input_name.clone())
+            })?;
+            let artifact_id = frozen.artifact_id.ok_or_else(|| {
+                ExecutionFailure::Local("input_artifact_missing", frozen.input_name.clone())
+            })?;
+            if frozen.input_kind == "strategy" {
+                if strategy.is_some() {
+                    return Err(ExecutionFailure::Local(
+                        "strategy_input_invalid",
+                        "托管工作流包含多个策略输入".into(),
+                    ));
+                }
+                strategy = Some(ExecutionInputStrategy {
+                    alias,
+                    bundle_artifact_id: artifact_id,
+                    content_hash: frozen.content_hash.clone().ok_or_else(|| {
+                        ExecutionFailure::Local(
+                            "strategy_input_invalid",
+                            "策略输入缺少冻结内容 hash".into(),
+                        )
                     })?,
-                    artifact_id: frozen.artifact_id.ok_or_else(|| {
-                        ExecutionFailure::Local("input_artifact_missing", frozen.input_name.clone())
-                    })?,
-                })
-            })
-            .collect::<Result<Vec<_>, ExecutionFailure>>()?;
+                });
+            } else {
+                resources.push(ExecutionInputArtifact { alias, artifact_id });
+            }
+        }
         let mut tree = build_execution_input_tree(
             user,
             &self.artifacts,
@@ -729,6 +773,7 @@ impl WorkflowWorker {
                 script_artifact_id,
                 model_frames: Vec::new(),
                 resources,
+                strategy,
             },
         )
         .await
@@ -744,7 +789,10 @@ impl WorkflowWorker {
         let disk_script_path = tree.input_dir.join(&tree.script_path);
         if let Ok(disk_bytes) = std::fs::read(&disk_script_path) {
             eprintln!("[run] disk script path={}", disk_script_path.display());
-            eprintln!("[run] disk script first 24 bytes: {:02x?}", &disk_bytes[..disk_bytes.len().min(24)]);
+            eprintln!(
+                "[run] disk script first 24 bytes: {:02x?}",
+                &disk_bytes[..disk_bytes.len().min(24)]
+            );
             eprintln!("[run] disk script total bytes={}", disk_bytes.len());
         }
         let run = self.engine.run_dataframe(RunSpec {
@@ -776,29 +824,63 @@ impl WorkflowWorker {
         let inspected = inspect_engine_outputs(outputs, self.result_max_file_bytes).map_err(
             |error| json!({"code":"result_contract_invalid","message":error.to_string()}),
         )?;
-        if inspected.len() != 1 {
+        if inspected.len() != locked.results.len() {
             return Err(json!({
                 "code":"result_contract_invalid",
-                "message":"引擎函数应仅产出 1 个 DataFrame 文件",
+                "message":"引擎返回的结果数量与冻结结果合同不一致",
+                "expected_count": locked.results.len(),
                 "actual_count": inspected.len(),
             }));
         }
-        let output = &inspected[0];
-        if !output.metadata.snappy {
-            return Err(json!({
-                "code":"result_contract_invalid",
-                "message":"结果必须使用 Snappy Parquet",
-                "resultName": output.name,
-            }));
+        let by_name = inspected
+            .iter()
+            .map(|output| (output.name.as_str(), output))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        for expected in &locked.results {
+            let output = by_name.get(expected.name.as_str()).ok_or_else(|| {
+                json!({
+                    "code":"result_contract_invalid",
+                    "message":"引擎结果名称与冻结合同不一致",
+                    "expected": expected.name,
+                    "actual": inspected.iter().map(|output| output.name.clone()).collect::<Vec<_>>(),
+                })
+            })?;
+            if !output.metadata.snappy {
+                return Err(json!({
+                    "code":"result_contract_invalid",
+                    "message":"结果必须使用 Snappy Parquet",
+                    "resultName": output.name,
+                }));
+            }
+            if output.metadata.columns.is_empty() {
+                return Err(json!({
+                    "code":"result_contract_invalid",
+                    "message":"结果 DataFrame 没有列",
+                    "resultName": output.name,
+                }));
+            }
+            let schema = self
+                .snapshot
+                .schemas
+                .resolve(&expected.schema_ref)
+                .map_err(|error| {
+                    json!({
+                        "code":"result_contract_invalid",
+                        "message":error.to_string(),
+                        "resultName": output.name,
+                    })
+                })?;
+            validate_schema(&output.metadata, &schema.fields)
+                .and_then(|_| validate_row_count(output.metadata.row_count, &schema.row_count))
+                .and_then(|_| validate_non_null_values(&output.path, &schema.fields))
+                .map_err(|message| {
+                    json!({
+                        "code":"result_contract_invalid",
+                        "message":message,
+                        "resultName": output.name,
+                    })
+                })?;
         }
-        if output.metadata.columns.is_empty() {
-            return Err(json!({
-                "code":"result_contract_invalid",
-                "message":"结果 DataFrame 没有列",
-                "resultName": output.name,
-            }));
-        }
-        let _ = locked;
         Ok(())
     }
 
@@ -980,6 +1062,36 @@ fn exit_code(error: &AdapterError) -> Option<i32> {
         .and_then(|value| i32::try_from(value).ok())
 }
 
+const AOE_ENGINE_ERROR_FAMILIES: &[&str] = &[
+    "aoe_strategy_feature_disabled",
+    "aoe_strategy_not_enabled",
+    "aoe_strategy_unsupported_mode",
+    "aoe_strategy_unsupported_combination",
+    "aoe_strategy_path_invalid",
+    "aoe_strategy_bundle_missing",
+    "aoe_strategy_hash_mismatch",
+    "aoe_strategy_manifest_invalid",
+    "aoe_strategy_invalid_input",
+    "aoe_strategy_unknown_target",
+    "aoe_strategy_ownership_conflict",
+    "aoe_strategy_evaluation_failed",
+];
+
+/// 引擎的 AOE 稳定错误族不可通过修改 RSS 脚本修复；保留族名用于诊断和终态错误码。
+fn aoe_engine_error_family(
+    error: &AdapterError,
+    sanitized: &SanitizedDiagnostic,
+) -> Option<&'static str> {
+    aoe_error_family_in_text(&sanitized.text).or_else(|| aoe_error_family_in_text(&error.message))
+}
+
+fn aoe_error_family_in_text(text: &str) -> Option<&'static str> {
+    AOE_ENGINE_ERROR_FAMILIES
+        .iter()
+        .copied()
+        .find(|family| text.contains(family))
+}
+
 fn repairable_engine_error(code: &str, exit_code: Option<i32>) -> bool {
     if matches!(
         code,
@@ -1013,8 +1125,10 @@ fn public_engine_diagnostic(error: &AdapterError, sanitized: &SanitizedDiagnosti
             .find(|log| log.stream == name)
             .map(engine_log_diagnostic)
     };
+    let family = aoe_engine_error_family(error, sanitized);
     json!({
-        "code":error.code,
+        "code":family.unwrap_or(error.code.as_str()),
+        "engineCode":error.code,
         "category":error.category.as_str(),
         "message":"仿真引擎执行失败，请查看已脱敏诊断",
         "exitCode":exit_code(error),
@@ -1068,5 +1182,19 @@ struct OutputTreeCleanup(BTreeSet<PathBuf>);
 impl Drop for OutputTreeCleanup {
     fn drop(&mut self) {
         cleanup_roots(&self.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AOE_ENGINE_ERROR_FAMILIES, aoe_error_family_in_text};
+
+    #[test]
+    fn classifies_all_documented_aoe_engine_families() {
+        for family in AOE_ENGINE_ERROR_FAMILIES {
+            let text = format!("engine failed: {family}: detail");
+            assert_eq!(aoe_error_family_in_text(&text), Some(*family));
+        }
+        assert_eq!(aoe_error_family_in_text("engine_exit_nonzero"), None);
     }
 }

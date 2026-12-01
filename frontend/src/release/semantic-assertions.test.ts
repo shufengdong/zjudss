@@ -8,7 +8,7 @@ import {
   type ExpectedToolDependencies,
   type ToolTraceEntry,
 } from '../../../integration-tests/release/semantic-assertions'
-import manifest from '../../../backend/resources/agent/v4/manifest.json'
+import manifest from '../../../backend/resources/agent/v5/manifest.json'
 
 const call = (toolName: string, status: ToolTraceEntry['status'], args: Record<string, unknown> = {}): ToolTraceEntry => ({
   callId: `${toolName}-${status}`, toolName, status, args,

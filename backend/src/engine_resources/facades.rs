@@ -27,6 +27,11 @@ pub struct FacadeInputContract {
     pub position: u32,
 }
 
+/// AOE 第 34 个策略输入在 product 层是可选的，但门面签名仍按契约占位。
+pub fn is_strategy_input(input: &FacadeInputContract) -> bool {
+    input.schema_ref == "frames.strategy"
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FacadeResultContract {

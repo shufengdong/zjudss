@@ -34,7 +34,7 @@ interface AttemptReport {
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
 async function agentBundleEvidence() {
-  const root = join(process.cwd(), '../backend/resources/agent/v4')
+  const root = join(process.cwd(), '../backend/resources/agent/v5')
   const files: string[] = []
   const visit = async (directory: string, prefix = '') => {
     for (const entry of await readdir(directory, { withFileTypes: true })) {

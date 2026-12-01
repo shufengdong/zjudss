@@ -85,7 +85,7 @@ describe('functional coverage catalog', () => {
         file: entries[0].tests[0].file,
         name: entries[0].tests[0].name,
         passed: true,
-        requests: [{ method: 'GET', path: '/api/sessions', status: 200 }],
+        requests: [{ method: 'GET', path: '/api/sessions', status: 200, source: 'http' }],
       }],
     })
 
@@ -108,11 +108,32 @@ describe('functional coverage catalog', () => {
         file: entries[0].tests[0].file,
         name: entries[0].tests[0].name,
         passed: true,
-        requests: [{ method: 'GET', path: '/api/sessions/42', status: 200 }],
+        requests: [{ method: 'GET', path: '/api/sessions/42', status: 200, source: 'http' }],
       }],
     })
 
     expect(report.missing).toEqual([])
+  })
+
+  it('rejects fulfilled browser responses as route behavior evidence', async () => {
+    const entries = await loadCatalog(fixture('valid.yaml'))
+    entries[0].contracts = ['route:GET /api/sessions/{id}']
+    entries[0].tests = [{
+      runner: 'playwright',
+      file: 'integration-tests/e2e/session-recovery.spec.ts',
+      name: 'session CRUD renders optimistic user, tool-call, and assistant messages',
+    }]
+    const report = await validateCatalog(entries, repoRoot, null, {
+      requireRouteEvidence: true,
+      routeEvidence: [{
+        file: entries[0].tests[0].file,
+        name: entries[0].tests[0].name,
+        passed: true,
+        requests: [{ method: 'GET', path: '/api/sessions/42', status: 200, source: 'route-fulfill' }],
+      }],
+    })
+
+    expect(report.missing).toEqual(['BOOT-001: route contract lacks successful runtime evidence route:GET /api/sessions/{id}'])
   })
 
   it('requires lanes, tests and business assertions', async () => {

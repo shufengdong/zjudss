@@ -3,7 +3,9 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use arrow_array::{Array, BooleanArray, Float64Array, LargeListArray, RecordBatch, RecordBatchReader, StringArray};
+use arrow_array::{
+    Array, BooleanArray, Float64Array, LargeListArray, RecordBatch, RecordBatchReader, StringArray,
+};
 use arrow_schema::{DataType, Field, Schema};
 use parquet::arrow::ArrowWriter;
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
@@ -23,7 +25,8 @@ use crate::engine_resources::{
     EngineExample, EngineResourceSnapshot, FacadeInputKind, ProjectorOutputDisposition,
 };
 use crate::ingestion::{
-    ArchiveExtractor, ArchiveLimits, normalize_csv_with_settings, normalize_excel_to_parquet,
+    ArchiveExtractor, ArchiveLimits, is_aoe_strategy_bundle, normalize_csv_with_settings,
+    normalize_excel_to_parquet, validate_aoe_bundle, write_canonical_aoe_bundle,
 };
 use crate::storage::{ParquetInspector, StageLimits};
 
@@ -330,6 +333,144 @@ impl UploadProcessor {
             })
     }
 
+    async fn process_aoe_strategy(
+        &self,
+        user: &CurrentUser,
+        record: &UploadBatchRecordSet,
+        file_id: &str,
+        tree: crate::ingestion::ExtractedTree,
+        settings: &ParseSettings,
+    ) -> Result<(), UploadBatchError> {
+        let bundle = validate_aoe_bundle(&tree)
+            .map_err(|error| UploadBatchError::Invalid(error.code().into(), error.to_string()))?;
+        let work = self
+            .data_dir
+            .join("upload-work")
+            .join(record.batch.id.to_string())
+            .join("aoe-strategy.zip");
+        write_canonical_aoe_bundle(&tree, &bundle, &work)
+            .map_err(|error| UploadBatchError::Invalid(error.code().into(), error.to_string()))?;
+        let artifact = self
+            .commit_strategy_zip(user.storage_scope_id, &work)
+            .await?;
+        let stem = Path::new(&record.files[0].file_name)
+            .file_stem()
+            .and_then(|value| value.to_str())
+            .unwrap_or("aoe_strategy");
+        let alias = {
+            let normalized = normalize_alias(stem);
+            if normalized.is_empty() {
+                "aoe_strategy".to_string()
+            } else {
+                normalized
+            }
+        };
+        let display_name = if stem.trim().is_empty() {
+            "AOE 策略包".to_string()
+        } else {
+            stem.to_string()
+        };
+        let schema_json = serde_json::json!({
+            "kind": "aoe_strategy_bundle",
+            "manifestSchema": &bundle.manifest_schema,
+            "policyVersion": bundle.policy_version,
+            "manifestSha256": &bundle.manifest_sha256,
+            "contentHash": &bundle.content_hash,
+            "rootPrefix": &bundle.root_prefix,
+            "models": bundle.models.iter().map(|file| serde_json::json!({
+                "path": file.path,
+                "sha256": file.sha256,
+                "sizeBytes": file.size_bytes,
+            })).collect::<Vec<_>>(),
+            "points": {
+                "path": &bundle.points.path,
+                "sha256": &bundle.points.sha256,
+                "sizeBytes": bundle.points.size_bytes,
+            },
+            "case": {
+                "path": &bundle.case.path,
+                "sha256": &bundle.case.sha256,
+                "sizeBytes": bundle.case.size_bytes,
+            },
+            "totalBytes": bundle.total_bytes,
+        })
+        .to_string();
+        let schema_hash = hex::encode(Sha256::digest(schema_json.as_bytes()));
+        let candidate = NewUploadCandidate {
+            id: stable_id(
+                "candidate",
+                &format!("{}:{}:aoe_strategy", record.batch.id, file_id),
+            ),
+            batch_id: record.batch.id,
+            file_id: file_id.to_string(),
+            sheet_name: None,
+            display_name,
+            proposed_alias: Some(alias.clone()),
+            normalized_alias: Some(normalize_alias(&alias)),
+            alias_explicit: false,
+            purpose: Some("data_resource".into()),
+            inferred_schema_ref: Some("frames.strategy".into()),
+            normalized_artifact_id: Some(artifact.id),
+            schema_hash: Some(schema_hash),
+            schema_json: Some(schema_json),
+            row_count: Some(0),
+            evidence_json: serde_json::json!({
+                "source": "aoe_strategy_bundle",
+                "origin": "upload",
+                "manifestSchema": &bundle.manifest_schema,
+                "policyVersion": bundle.policy_version,
+                "contentHash": &bundle.content_hash,
+                "modelCount": bundle.models.len(),
+            })
+            .to_string(),
+            selected: true,
+            created_at_ms: now_ms(),
+        };
+        if let Err(error) = self
+            .repo
+            .replace_candidates(
+                record.batch.id,
+                vec![candidate],
+                "ready_to_confirm",
+                serde_json::to_string(settings).unwrap(),
+                batch_diagnostics(record, settings, None).to_string(),
+                now_ms(),
+            )
+            .await
+        {
+            let _ = self
+                .artifacts
+                .release(user.storage_scope_id, artifact.id)
+                .await;
+            return Err(error.into());
+        }
+        self.release_previous(user.storage_scope_id, record).await;
+        Ok(())
+    }
+
+    async fn commit_strategy_zip(
+        &self,
+        scope: i32,
+        path: &Path,
+    ) -> Result<super::ArtifactRef, UploadBatchError> {
+        let staged = self
+            .artifacts
+            .store()
+            .stage(std::fs::File::open(path)?, StageLimits::default())
+            .map_err(|error| UploadBatchError::Invalid(error.code().into(), error.to_string()))?;
+        Ok(self
+            .artifacts
+            .commit(
+                scope,
+                staged,
+                ArtifactMetadata {
+                    format: "aoe-strategy-bundle".into(),
+                    media_type: Some("application/zip".into()),
+                },
+            )
+            .await?)
+    }
+
     async fn process_archive(
         &self,
         user: &CurrentUser,
@@ -346,6 +487,11 @@ impl UploadProcessor {
         let tree = ArchiveExtractor::extract(&source, &destination, self.archive_limits).map_err(
             |error| UploadBatchError::Invalid("archive_limits_exceeded".into(), error.to_string()),
         )?;
+        if is_aoe_strategy_bundle(&tree) {
+            return self
+                .process_aoe_strategy(user, record, &file.id, tree, settings)
+                .await;
+        }
         let entries = tree.files.values().collect::<Vec<_>>();
         let all_dss = !entries.is_empty()
             && entries
@@ -594,7 +740,10 @@ impl UploadProcessor {
             } else {
                 parsed.path.clone()
             };
-            let artifact = match self.commit_path(user.storage_scope_id, &artifact_path).await {
+            let artifact = match self
+                .commit_path(user.storage_scope_id, &artifact_path)
+                .await
+            {
                 Ok(value) => value,
                 Err(error) => {
                     self.release_ids(user.storage_scope_id, &committed).await;
@@ -670,18 +819,24 @@ impl UploadProcessor {
         output_path: &Path,
         contract: &DataFrameSchemaContract,
     ) -> Result<(), UploadBatchError> {
-        let file = std::fs::File::open(raw_path)
-            .map_err(|e| UploadBatchError::Invalid("contract_apply_failed".into(), e.to_string()))?;
-        let builder = ParquetRecordBatchReaderBuilder::try_new(file)
-            .map_err(|e| UploadBatchError::Invalid("contract_apply_failed".into(), e.to_string()))?;
-        let mut reader = builder
-            .build()
-            .map_err(|e| UploadBatchError::Invalid("contract_apply_failed".into(), e.to_string()))?;
+        let file = std::fs::File::open(raw_path).map_err(|e| {
+            UploadBatchError::Invalid("contract_apply_failed".into(), e.to_string())
+        })?;
+        let builder = ParquetRecordBatchReaderBuilder::try_new(file).map_err(|e| {
+            UploadBatchError::Invalid("contract_apply_failed".into(), e.to_string())
+        })?;
+        let mut reader = builder.build().map_err(|e| {
+            UploadBatchError::Invalid("contract_apply_failed".into(), e.to_string())
+        })?;
         let raw_schema = reader.schema();
         let first_batch = reader
             .next()
-            .ok_or_else(|| UploadBatchError::Invalid("contract_apply_failed".into(), "空 parquet".into()))?
-            .map_err(|e| UploadBatchError::Invalid("contract_apply_failed".into(), e.to_string()))?;
+            .ok_or_else(|| {
+                UploadBatchError::Invalid("contract_apply_failed".into(), "空 parquet".into())
+            })?
+            .map_err(|e| {
+                UploadBatchError::Invalid("contract_apply_failed".into(), e.to_string())
+            })?;
 
         let contract_field_map = contract
             .fields
@@ -708,9 +863,12 @@ impl UploadProcessor {
                 let raw_idx = raw_name_to_index[name.as_str()];
                 let raw_array = first_batch.column(raw_idx).clone();
                 match contract_field_map.get(name.as_str()) {
-                    Some(contract_field) => {
-                        Self::coerce_column(raw_array, contract_field, &contract.allowed_conversions, num_rows)
-                    }
+                    Some(contract_field) => Self::coerce_column(
+                        raw_array,
+                        contract_field,
+                        &contract.allowed_conversions,
+                        num_rows,
+                    ),
                     None => Ok(raw_array),
                 }
             })
@@ -720,28 +878,41 @@ impl UploadProcessor {
             .fields()
             .iter()
             .zip(batch_columns.iter())
-            .map(|(f, col)| Arc::new(Field::new(f.name(), col.data_type().clone(), f.is_nullable())))
+            .map(|(f, col)| {
+                Arc::new(Field::new(
+                    f.name(),
+                    col.data_type().clone(),
+                    f.is_nullable(),
+                ))
+            })
             .collect::<Vec<_>>();
         let coerced_schema = Arc::new(Schema::new(coerced_fields));
 
-        let coerced_batch = RecordBatch::try_new(coerced_schema.clone(), batch_columns)
-            .map_err(|e| UploadBatchError::Invalid("contract_apply_failed".into(), e.to_string()))?;
+        let coerced_batch =
+            RecordBatch::try_new(coerced_schema.clone(), batch_columns).map_err(|e| {
+                UploadBatchError::Invalid("contract_apply_failed".into(), e.to_string())
+            })?;
 
         if let Some(parent) = output_path.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|e| UploadBatchError::Invalid("contract_apply_failed".into(), e.to_string()))?;
+            std::fs::create_dir_all(parent).map_err(|e| {
+                UploadBatchError::Invalid("contract_apply_failed".into(), e.to_string())
+            })?;
         }
-        let file = std::fs::File::create(output_path)
-            .map_err(|e| UploadBatchError::Invalid("contract_apply_failed".into(), e.to_string()))?;
+        let file = std::fs::File::create(output_path).map_err(|e| {
+            UploadBatchError::Invalid("contract_apply_failed".into(), e.to_string())
+        })?;
         let props = WriterProperties::builder()
             .set_compression(parquet::basic::Compression::SNAPPY)
             .build();
-        let mut writer = ArrowWriter::try_new(file, coerced_schema, Some(props))
-            .map_err(|e| UploadBatchError::Invalid("contract_apply_failed".into(), e.to_string()))?;
+        let mut writer = ArrowWriter::try_new(file, coerced_schema, Some(props)).map_err(|e| {
+            UploadBatchError::Invalid("contract_apply_failed".into(), e.to_string())
+        })?;
         writer
             .write(&coerced_batch)
             .and_then(|_| writer.close().map(|_| ()))
-            .map_err(|e| UploadBatchError::Invalid("contract_apply_failed".into(), e.to_string()))?;
+            .map_err(|e| {
+                UploadBatchError::Invalid("contract_apply_failed".into(), e.to_string())
+            })?;
         Ok(())
     }
 
@@ -792,7 +963,9 @@ impl UploadProcessor {
                     Ok(raw_array)
                 }
             }
-            DataTypeContract::Constructor { name, element } if name == "list" => match element.as_ref() {
+            DataTypeContract::Constructor { name, element } if name == "list" => match element
+                .as_ref()
+            {
                 DataTypeContract::Primitive { name: elem_name } if elem_name == "str" => {
                     if has_scalar_to_string_list && raw_is_string {
                         Self::build_string_list_array(&raw_array, num_rows, &contract_field.name)
@@ -853,9 +1026,8 @@ impl UploadProcessor {
             })
             .collect();
         let inner = StringArray::from(list_values);
-        let nulls = arrow_buffer::NullBuffer::from(
-            values.iter().map(|v| v.is_some()).collect::<Vec<_>>(),
-        );
+        let nulls =
+            arrow_buffer::NullBuffer::from(values.iter().map(|v| v.is_some()).collect::<Vec<_>>());
         let field = Arc::new(Field::new_list_field(DataType::Utf8, true));
         let list = LargeListArray::new(field, offsets, Arc::new(inner), Some(nulls));
         Ok(Arc::new(list) as arrow_array::ArrayRef)
@@ -901,9 +1073,8 @@ impl UploadProcessor {
             })
             .collect();
         let inner = Float64Array::from(list_values);
-        let nulls = arrow_buffer::NullBuffer::from(
-            values.iter().map(|v| v.is_some()).collect::<Vec<_>>(),
-        );
+        let nulls =
+            arrow_buffer::NullBuffer::from(values.iter().map(|v| v.is_some()).collect::<Vec<_>>());
         let field = Arc::new(Field::new_list_field(DataType::Float64, true));
         let list = LargeListArray::new(field, offsets, Arc::new(inner), Some(nulls));
         Ok(Arc::new(list) as arrow_array::ArrayRef)

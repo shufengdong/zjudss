@@ -82,6 +82,7 @@ export const COSIM_RESULTS = [
 
 export interface CosimDataset {
   name: string
+  datasetId?: string | null
   fileName: string
   schema: Array<{name: string; dtype: string; nullable: boolean; unit?: string | null}>
   schemaHash: string
@@ -111,5 +112,10 @@ export interface CosimDatasetPage {
   columns: string[]
   rows: unknown[][]
   offset: number
+  nextOffset: number | null
+}
+
+export interface CosimStudyPage {
+  studies: CosimStudyView[]
   nextOffset: number | null
 }

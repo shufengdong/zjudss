@@ -22,8 +22,11 @@ pub use examples::{
 pub use facades::{
     DisabledFacadeDiagnostic, FacadeContract, FacadeInputContract, FacadeInputKind, FacadeRegistry,
     FacadeResultContract, FacadeSearchResult, ResultCondition, ResultSelectionRule,
+    is_strategy_input,
 };
-pub use helics::{HelicsCase, HelicsDocHit, HelicsDocSection, HelicsPccDefault, HelicsResourceSnapshot};
+pub use helics::{
+    HelicsCase, HelicsDocHit, HelicsDocSection, HelicsPccDefault, HelicsResourceSnapshot,
+};
 pub use knowledge::{DocSearchHit, DocSection, EngineKnowledge};
 pub use projections::{
     CaseProjectionProfile, CaseProjectionRegistry, ProjectorOutputContract,

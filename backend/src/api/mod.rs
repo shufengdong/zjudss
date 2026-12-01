@@ -185,13 +185,20 @@ fn build_router_and_manifest() -> (Router<AppState>, Router<AppState>, Vec<Route
         ["POST", "GET"]
     );
     add_route!(
+        "/api/cosim-studies/history",
+        get(cosim_studies::history),
+        ["GET"]
+    );
+    add_route!(
         "/api/cosim-studies/templates",
         get(cosim_studies::templates),
         ["GET"]
     );
     add_route!(
         "/api/cosim-studies/{id}",
-        get(cosim_studies::get).put(cosim_studies::update).delete(cosim_studies::cancel),
+        get(cosim_studies::get)
+            .put(cosim_studies::update)
+            .delete(cosim_studies::cancel),
         ["GET", "PUT", "DELETE"]
     );
     add_route!(
@@ -204,11 +211,7 @@ fn build_router_and_manifest() -> (Router<AppState>, Router<AppState>, Vec<Route
         get(cosim_runs::list).post(cosim_runs::start),
         ["GET", "POST"]
     );
-    add_route!(
-        "/api/cosim-runs/{id}",
-        get(cosim_runs::get),
-        ["GET"]
-    );
+    add_route!("/api/cosim-runs/{id}", get(cosim_runs::get), ["GET"]);
     add_route!(
         "/api/cosim-runs/{id}/cancel",
         post(cosim_runs::cancel),

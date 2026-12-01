@@ -309,7 +309,10 @@ mod tests {
         assert_eq!(
             direct_assignment_calls(&tokens),
             vec![AssignmentCall {
-                targets: vec!["execution.bus_voltage".into(), "fault_study.fault_result".into()],
+                targets: vec![
+                    "execution.bus_voltage".into(),
+                    "fault_study.fault_result".into()
+                ],
                 targets_bracketed: true,
                 callee: "ds_study_sequence".into(),
                 arguments: vec!["bus".into(), "transformer".into(), "monitor_input".into()],

@@ -24,13 +24,13 @@
 | Task 10：脚本生成、执行与自动修正 | complete | RSS 必需语法章节优先注入 generation/repair、结构合同强制多结果方括号解构、冻结输入树、共享调度与会话取消、tensoreval 立即执行、3 次修正/4 次执行上限、原样修复只审计不重跑、64 KiB 脱敏 stdout/stderr、带日志引用的结构化失败分析、精确结果合同、独占原子结果发布与崩溃孤儿回收 |
 | Task 11：脚本重跑、失败重试与运行删除 | complete | 最新所需输入冻结、用户/selector overlay 按显式 replacement 血缘跨 retry/rerun 重建、source-less 与旧 snapshot 兼容、开放/精确结果合同、派生 retry workflow、输入差异确认、普通 run 持久失败日志/智能分析、run/result 原子 tombstone、artifact 引用释放 |
 | Task 7：durable 消息、历史锚定与会话删除 | complete | 3 种 revisioned 操作卡、`messageId:revision` SSE、连续 around window、影响 token 删除与统一取消 |
-| Task 8：V4 Agent bundle 与受控工具 | complete | `v4.5.0`、5 个按需 skills（`study-planning@1.6.0`、`result-analysis@1.3.0`）、31 个对话工具；对话 Agent 可按需读取 active 模型、当前结果和本地 DataFrame 后直接生成受控 RSS，最多四次分析调用、12 轮对话；无聊天普通脚本创建、图表创建、自动确认或旧规划权限 |
+| Task 8：V4 Agent bundle 与受控工具 | complete | `v4.5.1`、5 个按需 skills（`study-planning@1.6.0`、`result-analysis@1.3.0`）、30 个对话工具；对话 Agent 可按需读取 active 模型、当前结果和本地 DataFrame 后直接生成受控 RSS，最多四次分析调用、12 轮对话；无聊天普通脚本创建、图表创建、自动确认或旧规划权限 |
 | Task 12：统一上传与数据文件工作台 | complete | 旧模型导入前端已移除、durable batch 摘要恢复、用途/隐藏 sheet/双子事务确认；案例完整卡归入模型工作区，普通上传完整卡归入数据文件页；资源分页预览/下载/删除/replacement、模型版本描述 |
 | Task 13：研究确认与受管执行前端 | complete | 对话内上传摘要与可按配置记忆收起状态的研究配置卡、只呈现待处理输入、参数模板只读与运行覆盖提示、server-owned selector 隐藏、错误自动展开、目录类型参数、revision stale 刷新、attempt/取消/失败重试、精确脚本定位、run 删除影响确认 |
 | Task 14：确定性全链路测试与功能追溯 | complete | 32 条 Playwright 旅程；当前门禁数量以 `check-functional-coverage` 本次输出为准 |
 | Task 15：文档、真实依赖门禁与发布切换 | implemented / gate blocked | V4 文档与空库合同已实现；真实百炼语义旅程通过，当前 eig-rs 资源树全案例 projector 为 171/193，严格候选发布仍阻塞 |
 | 用户配置图表工作台 | complete | 六类受控配置、capability/预览/保存/会话发现/删除七条 API、不可变 Snappy Parquet Plot Data、来源删除后恢复、390px 与跨用户浏览器旅程；不授予 LLM 图表权限 |
-| HELICS 联合仿真 | run/results/tools implemented | `PSA_HELICS_BIN` 可选；独立 `CosimEngine` 完成 project/validate/compose/run、Parquet 清单/哈希与进程组取消；多网络配置、运行/结果 API、前端工作台与 7 个 Agent 工具已接入。真实 one-MG 配置→组合→运行→结果回归通过；确定性/真实 LLM 旅程、比较/图表仍待 Z8 |
+| HELICS 联合仿真 | run/results/tools implemented | `PSA_HELICS_BIN` 可选；独立 `CosimEngine` 完成 project/validate/compose/run、Parquet 清单/哈希与进程组取消；多网络配置、运行/结果 API、前端工作台与 6 个 Agent 工具已接入。V5 起成功结果同时发布为普通 `result_datasets`（带 `datasetId` 与 `result_dataset_sources`），可进入统一结果工作台。真实 one-MG 配置→组合→运行→结果回归通过；dataset-pair 比较、图表、当前结果发现与运行删除 UX 仍待补齐 |
 
 旧模型导入前端协议和旧确认界面已经移除，不提供兼容层。Playwright 已统一使用 V4 upload batch、
 数据资源和受管研究全链路旅程。
@@ -52,6 +52,44 @@ Z5 仍是配置层：保存和确认验证必需时间卡、实际 Data Parquet 
 功能目录 319/319 公共合同已登记且无未知合同，PR 追溯仍缺 57 条浏览器成功路由证据，
 为 361/373（96.7828%），未把 Rust HTTP 单测当作浏览器证据。
 
+## 2026-12-01 V5：AOE 策略包与 HELICS 结果数据集
+
+- Agent bundle 升为 `v5.0.0`，目录 `backend/resources/agent/v5/`；6 个按需 skill（新增
+  `aoe-strategy@1.0.0`）和 34 个工具（新增 `list_strategy_bundles`、`read_strategy_bundle`、
+  `create_strategy_bundle`、`bind_study_strategy`）。旧 `v4` bundle 保留为历史。
+- 已对齐 2026-12-01 eig-rs 的 AOE 文档更新：points 仅 `kind`/`element` 必需，alias/phase/terminal/
+  winding/command/delay 按名可选，command 接受 true/false、1/0、yes/no；24 种 kind 中仅 7 种可写；
+  Simple_Repeat 周期必须为正，事件 `Timeout(ms)=0`；校验器、`aoe-strategy` skill 与测试已同步，
+  并区分 PSA `SyncAoe` 与 PLCC 异步 `Dispatcher` 的运行时差异。
+- AOE 策略闭环：上传根含 `manifest.json`/`points.csv`/`case.json`/`models/*.csv` 的 ZIP，经 manifest v1/v2、
+  policy、路径、文件集合、哈希、points（`kind`/`element` 必需、alias 可选、command 编码与 delay 规则）和模型
+  七列（事件 `Timeout(ms)=0`）校验后生成确定性 canonical ZIP，并发布为不可变
+  `data_resources.resource_kind=aoe_strategy_bundle`；Agent 可用受控 CSV 文本生成同一资源。策略包不进入
+  Parquet/图表/分析读取，下载返回 canonical ZIP。
+- QSTS 绑定：`strategy` 是可选第 34 个输入。未绑定时确认快照省略该 alias 并生成原生调用；绑定时冻结资源
+  ID/schema hash/artifact hash，执行输入树解包到 `strategies/<alias>/` 并写入单行
+  `strategy_dir`/`enabled=true` Parquet。启用策略要求 `solution.control_mode=TIME`、空 fault、无
+  `execution_trace`；`strategy_summary`/`strategy_step` 仅在绑定后可选择。引擎 `aoe_strategy_*` 错误会映射为
+  稳定错误族、标记为不可修复并直接终态化，不进入 ScriptAuthor 修正循环。单简单结果名裸绑定，多结果/复杂名
+  使用方括号；脚本目标顺序由合同校验，执行结果按冻结名称匹配，不依赖结果目录枚举顺序；每个实际结果名发布独立
+  `result_datasets` 行。
+- 已对齐 sparrowzz 的 HELICS 文档迁移：案例与 `catalog.json` 留在 `dss/helics`，HELICS 文档移到
+  `dss/docs/helics-*.md`，机器 catalog 移到 `dss/docs/catalog/helics-*.json`。加载器按双根校验文档 manifest、
+  document index、engine 合同和能力子集；发布器冻结到 `source/dss/{helics,docs}`，共享 docs 根只复制 manifest
+  声明的 HELICS 文件。已用真实 sparrowzz 树和本地 `psa-helics-federate` 验证 load + publish。
+- HELICS 结果：迁移 `00000000000007_result_datasets_cosim` 为 `result_datasets` 增加 cosim producer、
+  `result_dataset_sources` 视图和旧 artifact 回填；`00000000000006_source_kind_check` 修复 active_model 分析输入；
+  `00000000000005_aoe_strategy_bundle` 增加资源 kind。成功 cosim 结果同时写普通数据集并返回 `datasetId`，
+  前端可跳转统一结果工作台。
+- 本轮验证：AOE 资源/绑定/执行/多结果/TIME/fault/侧车清理/引擎错误分类 7 项与校验器规则 6 项、错误族分类单测 1 项、策略工具行为 1 项、迁移 up/down/回填 1 项、HELICS cosim 28 项、文档/资源快照 20 项、
+  受管工作流 23 项、重试 10 项、脚本修复 9 项、研究配置 14 项、结果/分析/会话/空库 schema 22 项通过；前端 320 项与生产
+  构建通过，全目标 Clippy 通过。
+- 与计划差异：启用策略时要求用户先把 `solution.control_mode` 显式设为 `TIME`，未实现“未覆盖时由服务端
+  自动写入 TIME 覆盖”的 UX；当前行为安全失败并返回 `strategy_requires_time_mode`。
+- 未完成：真实引擎 AOE 发布门禁（需 `aoe-strategy` feature 与真实 `TENSOREVAL_BIN`）、Playwright 成功路由
+  证据、HELICS dataset-pair 比较/图表/当前结果发现以及 cosim run 删除/session 影响 UI；完整非 HELICS 回归仍
+  存在既有失败（普通上传/数据资源/旧资源等），不能据此宣布全仓门禁通过。
+
 ## Current release
 
 V4 已直接替换未上线的旧版本。当前产品合同是模型版本、独立 Data/Struct 资源、目录驱动研究配置、确认后受管
@@ -67,20 +105,20 @@ V4 已直接替换未上线的旧版本。当前产品合同是模型版本、�
 | 脚本与运行 | complete | 受管 Agent 脚本已实现候选持久化、直接执行、自动修正和冻结结果合同；所有生产 tensoreval 调用默认运行到完成，普通运行与工作流可由用户取消并终止进程组；两者共用脱敏日志/失败分析器，失败进度卡可恢复展示诊断；成功脚本单次运行读取最新所需输入，失败脚本可比较输入后派生“重新尝试”，手写/上传脚本开放结果合同且不修正；终态 run 支持影响预览和原子删除 |
 | 结果与派生 | complete | 单结果删除、active 模型/结果/本地数据混合分析、完整 RSS 与冻结输入详情、用户配置图表、比较和 tombstone 血缘；跨 active 版本结果失败关闭，图表冻结来源快照与自己的 Plot Data |
 | 前端 | complete | 三列/窄屏、模型详细说明先于研究配置卡、配置卡按浏览器会话记忆收起状态且错误自动展开、Struct 参数显示只读模板身份与本次运行覆盖、运行摘要与失败原因/耗时/全结果选择、排队/运行中取消入口及中性“已取消”终态、普通运行与研究工作流共用失败诊断面板、成功研究的脚本/运行结果成果归组与脚本锚定、pending-only 轮询、结果数据表、用户配置图表工作台、active/draft/历史模型表只读工作台、登录用户菜单 |
-| Agent bundle | complete | V4 `v4.5.0`、`study-planning@1.6.0`、`result-analysis@1.3.0`、31 个受控工具；DeepSeek/百炼 provider；结果分析可读取有界实际数据并直接生成 RSS，普通仿真脚本仍由隔离 ScriptAuthor/固定入口管理；发布、研究结果修改与最终确认权限保持原边界 |
+| Agent bundle | complete | V5 `v5.0.0`、6 个按需 skill（含 `aoe-strategy@1.0.0`）、34 个受控工具；DeepSeek/百炼 provider；结果分析可读取有界实际数据并直接生成 RSS，普通仿真脚本仍由隔离 ScriptAuthor/固定入口管理；发布、研究结果修改与最终确认权限保持原边界 |
 | 发布门禁 | blocked | deterministic 门禁与真实百炼语义旅程已通过；全案例 projector 仍因 22 个当前引擎/资源回归失败而保持红灯 |
 
 ## Runtime contracts
 
 - 后端 Cargo package 与 library crate 均为 `zjudss`；`backend/` 只是仓库目录名，Rust 调用点使用
   `zjudss::`。
-- Agent bundle：`v4.5.0`，目录 `backend/resources/agent/v4`；研究规划 skill 为 `study-planning@1.6.0`，结果分析 skill 为 `result-analysis@1.3.0`。
+- Agent bundle：`v5.0.0`，目录 `backend/resources/agent/v5`；研究规划 skill 为 `study-planning@1.6.0`，结果分析 skill 为 `result-analysis@1.3.0`，AOE 策略 skill 为 `aoe-strategy@1.0.0`。
 - LLM provider：缺省为 DeepSeek；也可通过 `LLM_PROVIDER=bailian`、显式模型、同地域 API Key 和 OpenAI-compatible endpoint 使用百炼。两者共用同一 Agent、工具和 ScriptAuthor 合同。
 - HELICS engine contract：`psa-helics-parquet-v1`。配置 `PSA_HELICS_BIN` 时启动预检
   `capabilities --json` 与 `cosim contract --json`，对已发布 QSTS 案例执行 project + 全部命名 Parquet validate + 实际 run，再加载
-  `SPARROWZZ_DIR/dss/helics/docs/catalog` 与案例并发布独立不可变快照；未配置时 HELICS 不可用，
-  tensoreval 不受影响。配置路由/前端可冻结和恢复配置；实际运行/结果发布/Agent 工具尚未接入。
-  HELICS 快照完整复制并 rebase 到 `DATA_DIR/helics-resources/<id>/source/dss/helics`，正式 docs/catalog 发布仍待完成。
+  `SPARROWZZ_DIR/dss/docs` 的 HELICS 文档/catalog 与 `SPARROWZZ_DIR/dss/helics` 案例并发布独立不可变快照；未配置时 HELICS 不可用，
+  tensoreval 不受影响。配置路由/前端可冻结和恢复配置；运行、普通结果数据集发布和 Agent 工具已接入。
+  HELICS 快照完整复制并 rebase 到 `DATA_DIR/helics-resources/<id>/source/dss/{helics,docs}`，文档只冻结 manifest 声明的文件。
 - Engine contract：`tensoreval-parquet-v3`；每次启动从当前 `SPARROWZZ_DIR` 动态发现并验证
   `dss/docs/catalog`（含 case projection schema v2）与 `dss/rssbundle` manifest schema v2/v3，按实际读取字节计算不可变 snapshot 并发布到 DATA_DIR。
 - 每次 tensoreval 调用均由统一 adapter 流式排空 stdout/stderr；每流按 `ENGINE_PROCESS_OUTPUT_MAX_BYTES` 保留等额首尾并
@@ -88,7 +126,7 @@ V4 已直接替换未上线的旧版本。当前产品合同是模型版本、�
   普通文件和路径边界；默认单文件上限为 2 GiB、单次执行全部结果上限为 8 GiB，超限结果不会截断或部分发布。实际失败、
   结果监控/安全拒绝或调用 future 被取消时会终止整个进程组并清理未发布目录。
   普通运行与受管工作流提供用户取消；导入、案例投影和派生分析没有用户取消入口，只会因完成、实际失败、结果安全拒绝或服务停止结束。
-- 公共合同：95 条唯一 method/path 路由、12 类消息、31 个工具、5 个 skills、8 个上传来源、6 类图表。
+- 公共合同：96 条唯一 method/path 路由、12 类消息、30 个工具、5 个 skills、8 个上传来源、6 类图表。
 - 静态 DSS adapter profile 固定输出 21 张规范 DataFrame；统一上传把其中 20 张网络表作为模型候选，把 `para`
   作为普通 Data resource 候选。其他模型表完全由当前 engine snapshot 的有效 model schema 和实际表头推断。
 - 研究配置：`search_study_facades` 按当前 snapshot 返回目录门面、方法差异和禁用诊断，显式函数不会被拓扑改写；
@@ -418,3 +456,5 @@ manifest、contract manifest 聚焦测试。完整 `cargo test --features e2e-te
 与本阶段结果上下文和分析链路无关，本阶段没有越权改变该公共下载合同。随后为稳定复现该单项而执行的聚焦 Playwright
 重跑覆盖了全量 `e2e-routes.ndjson`；因此当前工作树重新执行覆盖门禁得到 331/352（94.034%），但 299/299 公共合同仍全部
 注册。这是运行证据文件的当前状态，不把此前全量浏览器运行产生的完整结果冒充为聚焦重跑后的现状。
+
+2026-12-01 审查修复：Agent bundle 更新为 `v4.5.1`，移除 Agent 最终确认工具，由用户 REST/UI 冻结；启动工具增加当前消息授权，所有联仿资源工具限制当前会话。工作台补齐旧研究选择及服务端偏移分页。确定性浏览器联仿测试改用真实 HTTP/SQLite/CAS，只替换外部 CosimEngine；原先全拦截 HTTP 的成功记录不能作为实际路由证据。完整 Z8 的真实 LLM、普通比较/图表接入仍 pending，不因这些修复宣称交付。最终验证结果以本轮命令报告为准。

@@ -1,5 +1,5 @@
 {
-  "bundleVersion": "v4.5.0",
+  "bundleVersion": "v4.5.1",
   "skills": [
     {
       "id": "model-intake",
@@ -56,6 +56,35 @@
       ],
       "path": "skills/study-planning.md",
       "sha256": "73602c8d5213b91c17f4b55f0d5880bdda022acc627dc28ba2b4f797116f53e8"
+    },
+    {
+      "id": "aoe-strategy",
+      "version": "1.0.0",
+      "description": "编写、发布并绑定 AOE 自定义控制策略包",
+      "triggers": [
+        "aoe",
+        "strategy",
+        "策略",
+        "控制策略",
+        "自定义策略",
+        "电容器投切",
+        "低压"
+      ],
+      "requiredTools": [
+        "search_engine_docs",
+        "read_engine_doc_section",
+        "list_strategy_bundles",
+        "read_strategy_bundle",
+        "create_strategy_bundle",
+        "bind_study_strategy"
+      ],
+      "engineContractVersion": "tensoreval-parquet-v3",
+      "sources": [
+        "docs/aoe_custom_strategy.md",
+        "docs/dataframe_schema_reference.md"
+      ],
+      "path": "skills/aoe-strategy.md",
+      "sha256": "fde9e88ecef8022890ccdfc75282bcdb6b784da33f307c7957fc10fd9bb82892"
     },
     {
       "id": "result-analysis",

@@ -1,7 +1,7 @@
 import {useEffect, useMemo, useState} from 'react'
 import type {CosimDatasetPage, CosimRunView, CosimStudyConfig, CosimStudyView, CosimTemplate, DataResourceView, ModelVersion} from '../../types'
 import {COSIM_RESULTS} from '../../types'
-import {cancelCosimRun,cancelCosimStudy,confirmCosimStudy,cosimRunDownloadUrl,cosimRunRows,createCosimStudy,getCosimStudy,getLatestCosimStudy,listCosimRuns,listCosimTemplates,listDataResources,listVersions,startCosimRun,updateCosimStudy} from '../../api/client'
+import {cancelCosimRun,cancelCosimStudy,confirmCosimStudy,cosimRunDownloadUrl,cosimRunRows,createCosimStudy,getCosimStudy,getLatestCosimStudy,listCosimRuns,listCosimStudies,listCosimTemplates,listDataResources,listVersions,startCosimRun,updateCosimStudy} from '../../api/client'
 
 const DATA_INPUTS = [
   {name:'scenario.distribution_load_multiplier',label:'配网负荷倍率'},
@@ -9,15 +9,20 @@ const DATA_INPUTS = [
   {name:'scenario.events',label:'离散事件'},
 ]
 
-export default function CosimStudyWorkbench({sessionId,studyId,onClose,notify}:{sessionId:string;studyId?:number;onClose:()=>void;notify:(text:string)=>void}){
+export default function CosimStudyWorkbench({sessionId,studyId,onClose,notify,onOpenDataset}:{sessionId:string;studyId?:number;onClose:()=>void;notify:(text:string)=>void;onOpenDataset?:(datasetId:string)=>void}){
   const[templates,setTemplates]=useState<CosimTemplate[]>([]),[versions,setVersions]=useState<ModelVersion[]>([]),[resources,setResources]=useState<DataResourceView[]>([])
   const[template,setTemplate]=useState(''),[study,setStudy]=useState<CosimStudyView|null>(null),[config,setConfig]=useState<CosimStudyConfig|null>(null)
+  const[history,setHistory]=useState<CosimStudyView[]>([]),[historyNext,setHistoryNext]=useState<number|null>(null)
   const[busy,setBusy]=useState(false),[error,setError]=useState<string|null>(null)
   useEffect(()=>{let live=true;void Promise.all([listCosimTemplates(),listVersions(sessionId),listDataResources(sessionId,{limit:100})]).then(([tpl,ver,page])=>{if(!live)return
     setTemplates(tpl);setVersions(ver);setResources(page.resources);setTemplate(current=>current||tpl[0]?.caseId||'')
   }).catch(cause=>{if(live)setError(cause instanceof Error?cause.message:'加载 HELICS 模板失败')});return()=>{live=false}},[sessionId])
   useEffect(()=>{let live=true;setStudy(null);setConfig(null);setError(null);setBusy(true)
     void (studyId===undefined?getLatestCosimStudy(sessionId):getCosimStudy(studyId)).then(value=>{if(live&&value){setStudy(value);setConfig(value.config);setTemplate(value.templateCaseId)}}).catch(cause=>{if(live)setError(cause instanceof Error?cause.message:'读取研究配置失败')}).finally(()=>{if(live)setBusy(false)});return()=>{live=false}},[sessionId,studyId])
+  useEffect(()=>{let live=true;void listCosimStudies(sessionId).then(page=>{if(live){setHistory(page.studies);setHistoryNext(page.nextOffset)}}).catch(cause=>{if(live)setError(cause instanceof Error?cause.message:'读取研究历史失败')});return()=>{live=false}},[sessionId])
+  useEffect(()=>{if(study)setHistory(values=>[study,...values.filter(value=>value.id!==study.id)])},[study])
+  const selectStudy=async(id:string)=>{if(!id)return;setBusy(true);setError(null);try{const value=await getCosimStudy(Number(id));setStudy(value);setConfig(value.config)}catch(cause){setError(cause instanceof Error?cause.message:'读取研究配置失败')}finally{setBusy(false)}}
+  const moreHistory=async()=>{if(historyNext===null)return;try{const page=await listCosimStudies(sessionId,historyNext);setHistory(values=>[...values,...page.studies.filter(study=>!values.some(value=>value.id===study.id))]);setHistoryNext(page.nextOffset)}catch(cause){setError(cause instanceof Error?cause.message:'读取研究历史失败')}}
   const mutable=study!==null&&['draft','ready_to_confirm'].includes(study.status)
   const activeVersions=useMemo(()=>versions,[versions])
   const create=async()=>{if(!template)return;setBusy(true);setError(null);try{const value=await createCosimStudy(sessionId,template,{text:`使用模板 ${template} 创建联合仿真`});setStudy(value);setConfig(value.config);notify('联合仿真研究已创建')}catch(cause){setError(cause instanceof Error?cause.message:'创建失败')}finally{setBusy(false)}}
@@ -37,6 +42,7 @@ export default function CosimStudyWorkbench({sessionId,studyId,onClose,notify}:{
         <button type="button" onClick={onClose} aria-label="关闭联合仿真" className="ml-auto rounded border px-2 py-1 text-xs">关闭</button>
       </header>
       <div className="flex-1 space-y-4 overflow-y-auto p-4 text-xs">
+        <div className="flex items-center gap-2"><label htmlFor="cosim-history">研究历史</label><select id="cosim-history" value={study?.id??''} disabled={busy} onChange={event=>void selectStudy(event.target.value)} className="rounded border px-2 py-1"><option value="">选择已保存研究</option>{history.map(value=><option key={value.id} value={value.id}>研究 #{value.id} · {value.status} · r{value.revision}</option>)}</select>{historyNext!==null&&<button type="button" onClick={()=>void moreHistory()}>更多研究</button>}</div>
         {error&&<div role="alert" className="rounded border border-red-200 bg-red-50 p-2 text-red-700">{error}</div>}
         {!study?<section className="space-y-3">
           <label className="block font-semibold" htmlFor="cosim-template">选择已发布 QSTS 模板</label>
@@ -92,15 +98,16 @@ export default function CosimStudyWorkbench({sessionId,studyId,onClose,notify}:{
             <button type="button" disabled={busy||!mutable} onClick={()=>void cancel()} className="rounded border px-3 py-1.5 disabled:opacity-40">取消研究</button>
           </div>
         </fieldset>
-        {study.status==='confirmed'&&<RunPanel study={study} notify={notify}/>}
+        {study.status==='confirmed'&&<RunPanel key={study.id} study={study} notify={notify} onOpenDataset={onOpenDataset}/>}
         </>}
       </div>
     </div>
   </div>
 }
 
-function RunPanel({study,notify}:{study:CosimStudyView;notify:(text:string)=>void}){
+function RunPanel({study,notify,onOpenDataset}:{study:CosimStudyView;notify:(text:string)=>void;onOpenDataset?:(datasetId:string)=>void}){
   const[runs,setRuns]=useState<CosimRunView[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState<string|null>(null)
+  const[pageOffsets,setPageOffsets]=useState<number[]>([])
   const[preview,setPreview]=useState<{runId:number;dataset:string;page:CosimDatasetPage}|null>(null)
   const refresh=async()=>{try{setRuns(await listCosimRuns(study.id))}catch(cause){setError(cause instanceof Error?cause.message:'读取运行失败')}}
   useEffect(()=>{let live=true;void listCosimRuns(study.id).then(value=>{if(live)setRuns(value)}).catch(()=>undefined)
@@ -108,7 +115,7 @@ function RunPanel({study,notify}:{study:CosimStudyView;notify:(text:string)=>voi
     return()=>{live=false;window.clearInterval(timer)}},[study.id])
   const start=async()=>{setBusy(true);setError(null);try{const run=await startCosimRun(study.id,crypto.randomUUID?.()??`${Date.now()}-${Math.random()}`);setRuns(value=>[run,...value]);notify('联合仿真已提交')}catch(cause){setError(cause instanceof Error?cause.message:'启动失败')}finally{setBusy(false)}}
   const cancel=async(id:number)=>{setBusy(true);try{await cancelCosimRun(id);await refresh();notify('已请求取消联合仿真')}catch(cause){setError(cause instanceof Error?cause.message:'取消失败')}finally{setBusy(false)}}
-  const show=async(runId:number,dataset:string)=>{try{setPreview({runId,dataset,page:await cosimRunRows(runId,dataset,0,20)})}catch(cause){setError(cause instanceof Error?cause.message:'读取结果失败')}}
+  const show=async(runId:number,dataset:string,offset=0,previous:number[]=[])=>{try{const page=await cosimRunRows(runId,dataset,offset,20);setPreview({runId,dataset,page});setPageOffsets(previous)}catch(cause){setError(cause instanceof Error?cause.message:'读取结果失败')}}
   return <section className="space-y-2 border-t pt-3">
     <div className="flex items-center gap-2"><h3 className="font-semibold">运行与结果</h3><button type="button" disabled={busy} onClick={()=>void start()} className="rounded bg-brand-600 px-3 py-1.5 text-white disabled:opacity-40">启动联合仿真</button></div>
     {error&&<div role="alert" className="rounded border border-red-200 bg-red-50 p-2 text-red-700">{error}</div>}
@@ -119,12 +126,14 @@ function RunPanel({study,notify}:{study:CosimStudyView;notify:(text:string)=>voi
       {run.error&&<p className="mt-1 text-red-700">{run.error.code}: {run.error.message}</p>}
       {run.datasets.length>0&&<ul className="mt-2 divide-y rounded border">{run.datasets.map(dataset=><li key={dataset.name} className="flex flex-wrap items-center gap-2 p-1">
         <span className="font-mono">{dataset.name}</span><span className="text-slate-500">{dataset.rowCount} 行 · {dataset.sizeBytes} B</span>
-        <button type="button" onClick={()=>void show(run.id,dataset.name)} className="ml-auto rounded border px-2 py-0.5">查看</button>
+        {dataset.datasetId&&onOpenDataset&&<button type="button" onClick={()=>onOpenDataset(dataset.datasetId!)} className="ml-auto rounded border px-2 py-0.5">结果工作台</button>}
+        <button type="button" onClick={()=>void show(run.id,dataset.name)} className="rounded border px-2 py-0.5">查看</button>
         <a href={cosimRunDownloadUrl(run.id,dataset.name)} className="rounded border px-2 py-0.5" download>下载</a>
       </li>)}</ul>}
     </div>)}</div>}
     {preview&&<div className="rounded border p-2">
       <div className="flex items-center gap-2"><b>{preview.dataset}</b><button type="button" onClick={()=>setPreview(null)} className="ml-auto rounded border px-2 py-0.5">关闭预览</button></div>
+      <div className="mt-2 flex gap-2"><button type="button" disabled={pageOffsets.length===0} onClick={()=>void show(preview.runId,preview.dataset,pageOffsets[pageOffsets.length-1],pageOffsets.slice(0,-1))}>上一页</button><span>起始行 {preview.page.offset}</span><button type="button" disabled={preview.page.nextOffset===null} onClick={()=>{if(preview.page.nextOffset!==null)void show(preview.runId,preview.dataset,preview.page.nextOffset,[...pageOffsets,preview.page.offset])}}>下一页</button></div>
       <div className="mt-2 overflow-x-auto"><table className="min-w-full text-left"><thead><tr>{preview.page.columns.map(column=><th key={column} className="border-b p-1">{column}</th>)}</tr></thead>
         <tbody>{preview.page.rows.map((row,index)=><tr key={index}>{row.map((value,column)=><td key={column} className="border-b p-1">{value===null?'-':String(value)}</td>)}</tr>)}</tbody></table></div>
     </div>}

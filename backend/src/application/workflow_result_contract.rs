@@ -2,8 +2,28 @@
 
 use std::path::Path;
 
-use crate::catalog::{DataTypeContract, SchemaFieldContract};
+use crate::catalog::{DataTypeContract, RowCountConstraint, SchemaFieldContract};
 use crate::storage::{ParquetInspector, ParquetMetadata};
+
+pub(super) fn validate_row_count(
+    row_count: u64,
+    expected: &RowCountConstraint,
+) -> Result<(), String> {
+    let valid = match expected {
+        RowCountConstraint::Zero => row_count == 0,
+        RowCountConstraint::One => row_count == 1,
+        RowCountConstraint::ZeroOrOne => row_count <= 1,
+        RowCountConstraint::ZeroOrMore => true,
+        RowCountConstraint::OneOrMore => row_count >= 1,
+    };
+    if valid {
+        Ok(())
+    } else {
+        Err(format!(
+            "结果行数不符合合同: expected {expected:?}, actual {row_count}"
+        ))
+    }
+}
 
 pub(super) fn validate_schema(
     metadata: &ParquetMetadata,

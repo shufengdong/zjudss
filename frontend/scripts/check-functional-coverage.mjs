@@ -64,7 +64,7 @@ export async function loadRouteEvidence(evidencePath) {
 
 function routeMatches(contract, request) {
   const match = /^route:([A-Z]+) (.+)$/.exec(contract)
-  if (!match || request?.method !== match[1] || request.status < 200 || request.status >= 400) return false
+  if (!match || request?.source !== 'http' || request?.method !== match[1] || request.status < 200 || request.status >= 400) return false
   const pattern = match[2]
     .split('/')
     .map((part) => /^\{[^}]+\}$/.test(part) ? '[^/]+' : part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))

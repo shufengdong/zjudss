@@ -1,14 +1,14 @@
-# V4 Agent Prompt、Skills 与工具
+# Agent Prompt、Skills 与工具
 
 ## Bundle
 
-生产 bundle 位于 `backend/resources/agent/v4/`，版本 `v4.5.0`。manifest 固定 system prompt、skill index、
+生产 bundle 位于 `backend/resources/agent/v5/`，版本 `v5.0.0`；`backend/resources/agent/v4/` 保留为历史 bundle。manifest 固定 system prompt、skill index、
 engine contract、允许工具和文件 SHA-256；启动时完整验证。Agent prompt 只常驻策略，不常驻整套引擎文档。
 
 ## Skills
 
-按需 skill 为 `model-intake`、`study-planning@1.5.0`、`result-analysis@1.3.0`、`comparison` 和
-`troubleshooting`。结果分析和比较要求先加载对应 skill；实际引用保存在资源/运行/
+按需 skill 为 `model-intake@1.1.0`、`study-planning@1.6.0`、`aoe-strategy@1.0.0`、`result-analysis@1.3.0`、
+`comparison@1.1.0` 和 `troubleshooting@1.0.0`。AOE 策略的创建、读取和 QSTS 绑定工具受 `aoe-strategy` skill gate 约束。结果分析和比较要求先加载对应 skill；实际引用保存在资源/运行/
 分析快照中。
 
 `result-analysis` 明确要求每条 RSS 声明以分号结束，右侧必须是返回 DataFrame 的函数调用；完整复制也要根据实际
@@ -37,7 +37,7 @@ Agent 不得声称图表支持合同中不存在的阈值线或点标记。
 
 ## Tool authority
 
-当前运行时允许工具共 31 个（含 HELICS 模板/配置/运行/结果 7 个）：
+当前运行时允许工具共 34 个（含 HELICS 模板/配置/运行/结果 6 个与 AOE 策略 4 个）：
 
 ```text
 inspect_workspace       read_model_dataframe     search_study_facades
@@ -52,15 +52,17 @@ read_engine_doc_section
 list_data_resources     read_data_resource       update_data_resource_alias
 promote_result_dataset
 list_cosim_templates    prepare_cosim_study      update_cosim_study
-confirm_cosim_study     run_cosim_study          get_cosim_run
+run_cosim_study         get_cosim_run
 read_cosim_dataset
+list_strategy_bundles   read_strategy_bundle     create_strategy_bundle
+bind_study_strategy
 ```
 
 每个用户请求共享一个分析调用计数器：首次执行和可修正重试合计最多四次，预检失败也消耗预算，第五次稳定返回
 `analysis_repair_budget_exhausted`。聊天循环 `MAX_TURNS=12`，只为容纳 skill、来源/文档读取和最多四次完整修正；轮次上限不能
 绕过分析预算。`analysis_model_origin_mismatch`、`dataset_read_failed` 等非可修正来源/读取错误立即停止自动重试。
 
-`backend/resources/agent/v4/manifest.json` 的 `allowedTools` 是工具暴露集合与注册顺序的唯一权威来源。服务先校验
+`backend/resources/agent/v5/manifest.json` 的 `allowedTools` 是工具暴露集合与注册顺序的唯一权威来源。服务先校验
 bundle version、system/skill hash、skill requiredTools、工具名非空且唯一，再把 manifest 与 Rust 私有实现 catalog
 双向核对；缺实现、额外实现或重复实现都会阻止启动。每次对话按已校验 manifest 顺序装配工具，Rust catalog 只保存
 静态类型构造器，不再定义第二份权限清单。Prompt 中的 skill index 和 `/api/contracts` 工具清单也读取同一个已校验
@@ -157,3 +159,5 @@ repair 接口绑定。请求只接收当前脚本、可选冻结合同/输入、
 每次 tool call 都先写 durable `tool-call` 消息再通过 SSE 发布。脚本消息仅含摘要与有界 preview；全文不进入
 prompt。运行保存实际 script artifact/hash、模型 hash、Agent bundle/skill refs 和 engine contract；分析与比较
 同样保存来源快照。manifest/注册表双向测试阻止隐藏工具和陈旧工具。
+
+HELICS 最终冻结确认保留在用户工作台及 REST，Agent 无确认工具。`ToolServices.cosim_run_authorized` 从当前请求消息计算，配置/历史消息/工具参数不能授予权限；只接受明确肯定的联仿启动命令（例如「启动联合仿真」「请运行联合仿真」），否则返回 `cosim_run_authorization_required`。研究和运行相关工具还逐项验证当前 session，用户在会话 A 传入会话 B 的 ID 统一返回 `not_found`。

@@ -206,6 +206,7 @@ pub(in crate::db::repositories) fn publish_resources_on(
             updated_at_ms: now_ms,
             deleted_at_ms: None,
             tombstone_json: None,
+            resource_kind: input.resource_kind.clone(),
         };
         diesel::insert_into(schema::data_resources::table)
             .values(&record)

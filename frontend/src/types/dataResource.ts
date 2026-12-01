@@ -8,6 +8,7 @@ export interface DataResourceView {
   status: string
   declaredSchemaRef?: string | null
   sourceKind: string
+  resourceKind?: string
   schema: unknown
   schemaHash: string
   contentHash: string

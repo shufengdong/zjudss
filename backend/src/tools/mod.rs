@@ -26,6 +26,7 @@ pub mod search_chat_history;
 pub mod search_engine_docs;
 pub mod search_examples;
 pub mod search_study_facades;
+pub mod strategy;
 mod support;
 pub mod update_data_resource_alias;
 pub mod update_study_results;
@@ -57,6 +58,7 @@ pub struct ToolServices {
     pub session_id: i32,
     pub request_message_id: i32,
     pub publication_authorized: bool,
+    pub cosim_run_authorized: bool,
     pub semaphore: Arc<Semaphore>,
     pub scope: UserId,
     pub principal: CurrentUser,
@@ -257,6 +259,29 @@ pub fn publication_intent_authorized(prompt: &str) -> bool {
     false
 }
 
+/// 当前请求必须是明确、肯定的联仿执行命令；历史消息及工具参数不能授予权限。
+pub fn cosim_run_intent_authorized(prompt: &str) -> bool {
+    let value = prompt
+        .trim()
+        .trim_end_matches(['。', '.', '!', '！'])
+        .to_lowercase();
+    [
+        "启动联合仿真",
+        "运行联合仿真",
+        "执行联合仿真",
+        "开始联合仿真",
+        "请启动联合仿真",
+        "请运行联合仿真",
+        "启动已确认的联合仿真",
+        "运行已确认的联合仿真",
+        "run cosimulation",
+        "start cosimulation",
+        "run the confirmed cosimulation",
+        "start the confirmed cosimulation",
+    ]
+    .contains(&value.as_str())
+}
+
 impl ToolServices {
     pub(crate) async fn require_skill(
         &self,
@@ -439,8 +464,11 @@ define_tool_catalog!(
     cosim::ListCosimTemplatesTool,
     cosim::PrepareCosimStudyTool,
     cosim::UpdateCosimStudyTool,
-    cosim::ConfirmCosimStudyTool,
     cosim::RunCosimStudyTool,
     cosim::GetCosimRunTool,
     cosim::ReadCosimDatasetTool,
+    strategy::ListStrategyBundlesTool,
+    strategy::ReadStrategyBundleTool,
+    strategy::CreateStrategyBundleTool,
+    strategy::BindStudyStrategyTool,
 );

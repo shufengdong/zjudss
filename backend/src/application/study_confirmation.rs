@@ -22,6 +22,17 @@ impl StudyConfigurationService {
             ));
         }
         let facade = self.facade(&aggregate.configuration.facade_id)?;
+        let strategy_bound = facade
+            .inputs
+            .iter()
+            .find(|input| is_strategy_input(input))
+            .and_then(|input| {
+                aggregate
+                    .bindings
+                    .iter()
+                    .find(|binding| binding.input_name == input.id)
+            })
+            .is_some_and(|binding| binding.resource_id.is_some());
         self.validate_conditional_results(user, &facade, &aggregate)
             .await?;
         if facade.contract_hash != aggregate.configuration.facade_hash {
@@ -81,6 +92,14 @@ impl StudyConfigurationService {
                 .ok_or_else(|| Self::invalid("configuration_stale", "研究输入绑定缺失"))?;
             if let Some(resource_id) = binding.resource_id.as_deref() {
                 let resource = self.resources.find(&user.id, resource_id, false).await?;
+                let is_strategy = is_strategy_input(input);
+                let is_strategy_bundle = resource.resource.resource_kind == "aoe_strategy_bundle";
+                if is_strategy != is_strategy_bundle {
+                    return Err(Self::invalid(
+                        "configuration_stale",
+                        "策略输入与资源类型不匹配",
+                    ));
+                }
                 let schema_ok = resource
                     .resource
                     .declared_schema_ref
@@ -97,7 +116,11 @@ impl StudyConfigurationService {
                     input_id: input.id.clone(),
                     alias: input.alias.clone(),
                     resource_alias: resource.resource.alias,
-                    kind: kind_name(input.kind).into(),
+                    kind: if is_strategy {
+                        "strategy".into()
+                    } else {
+                        kind_name(input.kind).into()
+                    },
                     resource_id: Some(resource.resource.id),
                     schema_ref: input.schema_ref.clone(),
                     schema_hash: resource.resource.schema_hash,
@@ -183,6 +206,25 @@ impl StudyConfigurationService {
                 }
             }
         }
+        if strategy_bound {
+            let solution = facade
+                .inputs
+                .iter()
+                .find(|input| input.schema_ref == "frames.solution");
+            if let Some(input) = solution {
+                let mode = structs
+                    .iter()
+                    .find(|value| value.input_id == input.id)
+                    .and_then(|value| value.fields.get("control_mode"))
+                    .and_then(Value::as_str);
+                if !mode.is_some_and(|mode| mode.eq_ignore_ascii_case("TIME")) {
+                    return Err(Self::invalid(
+                        "strategy_requires_time_mode",
+                        "启用 AOE 策略要求 solution.control_mode=TIME",
+                    ));
+                }
+            }
+        }
         let results = aggregate
             .results
             .iter()
@@ -213,6 +255,7 @@ impl StudyConfigurationService {
                 input_aliases: facade
                     .inputs
                     .iter()
+                    .filter(|input| !is_strategy_input(input) || strategy_bound)
                     .map(|input| input.alias.clone())
                     .collect(),
                 structs,
@@ -262,6 +305,61 @@ impl StudyConfigurationService {
                 return Err(Self::invalid(
                     "result_selection_invalid",
                     "当前输入条件下该结果不可用",
+                ));
+            }
+        }
+        let selected = |name: &str| {
+            aggregate
+                .results
+                .iter()
+                .any(|result| result.result_name == name)
+        };
+        let strategy_bound = facade
+            .inputs
+            .iter()
+            .find(|input| is_strategy_input(input))
+            .and_then(|input| {
+                aggregate
+                    .bindings
+                    .iter()
+                    .find(|binding| binding.input_name == input.id)
+            })
+            .is_some_and(|binding| binding.resource_id.is_some());
+        if (selected("strategy_summary") || selected("strategy_step")) && !strategy_bound {
+            return Err(Self::invalid(
+                "strategy_not_enabled",
+                "未绑定 AOE 策略包时不能选择策略审计结果",
+            ));
+        }
+        if strategy_bound {
+            if selected("execution_trace") {
+                return Err(Self::invalid(
+                    "strategy_unsupported_combination",
+                    "启用 AOE 策略时不能同时选择 execution_trace",
+                ));
+            }
+            let fault_binding = facade
+                .inputs
+                .iter()
+                .find(|input| input.id == "fault" || input.alias == "fault")
+                .and_then(|input| {
+                    aggregate
+                        .bindings
+                        .iter()
+                        .find(|binding| binding.input_name == input.id)
+                });
+            if let Some(resource_id) = fault_binding.and_then(|binding| binding.resource_id.as_deref())
+                && self
+                    .resources
+                    .find(&user.id, resource_id, false)
+                    .await?
+                    .resource
+                    .row_count
+                    > 0
+            {
+                return Err(Self::invalid(
+                    "strategy_unsupported_combination",
+                    "启用 AOE 策略时 fault 输入必须为空",
                 ));
             }
         }

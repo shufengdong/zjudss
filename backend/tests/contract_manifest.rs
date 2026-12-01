@@ -11,8 +11,12 @@ fn production_router_and_manifest_share_one_declaration() {
         .collect::<HashSet<_>>();
 
     // 联合仿真配置包含按用户会话恢复入口。
-    assert_eq!(routes.len(), 95);
-    assert_eq!(unique.len(), 95);
+    assert!(
+        routes
+            .iter()
+            .any(|route| route.method == "GET" && route.path == "/api/cosim-studies/history")
+    );
+    assert_eq!(unique.len(), routes.len());
     assert!(unique.contains(&("GET", "/health")));
     assert!(unique.contains(&("POST", "/api/auth/login")));
     assert!(unique.contains(&("POST", "/api/auth/logout")));
@@ -149,7 +153,10 @@ fn contract_manifest_contains_all_public_enums() {
             "workflow-progress",
         ]
     );
-    assert_eq!(manifest.tool_names.len(), 31);
+    assert_eq!(
+        manifest.tool_names.len(),
+        zjudss::tools::tool_implementation_names().len()
+    );
     assert!(
         !manifest
             .tool_names
@@ -197,6 +204,7 @@ fn contract_manifest_contains_all_public_enums() {
     assert_eq!(
         manifest.skill_ids,
         [
+            "aoe-strategy",
             "comparison",
             "model-intake",
             "result-analysis",
@@ -215,6 +223,7 @@ fn contract_manifest_contains_all_public_enums() {
             "excel",
             "parquet",
             "rss_script",
+            "aoe_strategy_bundle",
         ]
     );
     assert_eq!(

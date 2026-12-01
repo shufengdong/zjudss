@@ -126,3 +126,209 @@ async fn cancel_is_terminal_and_guards_state() {
         zjudss::db::repositories::RepoError::InvalidState(_)
     ));
 }
+
+#[tokio::test]
+async fn cancelled_run_cannot_publish_or_change_terminal_state() {
+    let (_root, repo) = setup().await;
+    let user = UserId("u1".into());
+    let (run, _) = repo
+        .create_or_find(&user, new_run("terminal-cancel"))
+        .await
+        .unwrap();
+    repo.cancel(&user, run.run.id, 20).await.unwrap();
+    assert!(
+        repo.succeed(&user, run.run.id, "{}", Vec::new(), 30)
+            .await
+            .is_err()
+    );
+    assert!(repo.fail(&user, run.run.id, "{}", 40).await.is_err());
+    assert!(repo.mark_running(&user, run.run.id, 50).await.is_err());
+    assert!(repo.set_stage(&user, run.run.id, "running").await.is_err());
+    let stored = repo.find(&user, run.run.id).await.unwrap();
+    assert_eq!(stored.run.status, "cancelled");
+    assert_eq!(stored.run.finished_at_ms, Some(20));
+    assert!(stored.datasets.is_empty());
+}
+
+#[tokio::test]
+async fn succeeded_run_cannot_fail_or_cancel() {
+    let (_root, repo) = setup().await;
+    let user = UserId("u1".into());
+    let (run, _) = repo
+        .create_or_find(&user, new_run("terminal-success"))
+        .await
+        .unwrap();
+    repo.mark_running(&user, run.run.id, 15).await.unwrap();
+    repo.succeed(&user, run.run.id, "{}", Vec::new(), 20)
+        .await
+        .unwrap();
+    assert!(repo.fail(&user, run.run.id, "{}", 30).await.is_err());
+    assert!(repo.cancel(&user, run.run.id, 40).await.is_err());
+    assert_eq!(
+        repo.find(&user, run.run.id).await.unwrap().run.status,
+        "succeeded"
+    );
+}
+
+#[tokio::test]
+async fn restart_terminates_queued_cosim_runs() {
+    let (root, repo) = setup().await;
+    let user = UserId("u1".into());
+    let (run, _) = repo
+        .create_or_find(&user, new_run("restart"))
+        .await
+        .unwrap();
+    let pool = zjudss::db::establish_pool(&format!(
+        "sqlite://{}",
+        root.path().join("runs.db").display()
+    ))
+    .unwrap();
+    zjudss::db::recover_interrupted_runs(&mut pool.get().unwrap(), 99).unwrap();
+    let stored = repo.find(&user, run.run.id).await.unwrap();
+    assert_eq!(stored.run.status, "failed");
+    assert_eq!(stored.run.finished_at_ms, Some(99));
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&stored.run.error_json.unwrap()).unwrap()["code"],
+        "service_restarted"
+    );
+}
+
+#[tokio::test]
+async fn accepted_run_holds_frozen_resource_after_source_deletion() {
+    use diesel::prelude::*;
+    let (root, repo) = setup().await;
+    let user = UserId("u1".into());
+    let pool = zjudss::db::establish_pool(&format!(
+        "sqlite://{}",
+        root.path().join("runs.db").display()
+    ))
+    .unwrap();
+    pool.get().unwrap().batch_execute(r#"
+        INSERT INTO artifacts(id,sha256,size_bytes,storage_path,format,created_at_ms) VALUES(1,'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',10,'objects/a','parquet',1);
+        INSERT INTO storage_scope_artifacts(storage_scope_id,artifact_id,ref_count,created_at_ms) VALUES(1,1,1,1);
+        UPDATE storage_scopes SET used_artifacts=1,used_bytes=10 WHERE id=1;
+        INSERT INTO data_resources(id,session_id,display_name,alias,normalized_alias,status,source_kind,normalized_artifact_id,schema_json,schema_hash,row_count,lineage_json,created_at_ms,updated_at_ms)
+          VALUES('curve',1,'曲线','curve','curve','live','upload',1,'[]','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',1,'{}',1,1);
+        UPDATE cosim_studies SET config_json='{"federates":[],"dataBindings":[{"resourceId":"curve","inputName":"scenario.distribution_load_multiplier","contentHash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}' WHERE id=1;
+    "#).unwrap();
+    let (run, _) = repo
+        .create_or_find(&user, new_run("frozen-input"))
+        .await
+        .unwrap();
+    let impact = zjudss::db::repositories::DataResourceRepo::new(pool.clone())
+        .deletion_impact(&user, "curve")
+        .await
+        .unwrap();
+    assert_eq!(
+        impact.frozen_reference_count, 1,
+        "删除影响应解释联仿独立保留输入"
+    );
+    pool.get().unwrap().batch_execute("UPDATE data_resources SET normalized_artifact_id=NULL,status='deleted',deleted_at_ms=20 WHERE id='curve';").unwrap();
+    zjudss::db::repositories::ArtifactRepo::new(pool.clone())
+        .release(1, 1, 20)
+        .await
+        .unwrap();
+    #[derive(QueryableByName)]
+    struct Count {
+        #[diesel(sql_type = diesel::sql_types::BigInt)]
+        ref_count: i64,
+    }
+    let held = diesel::sql_query(
+        "SELECT ref_count FROM storage_scope_artifacts WHERE storage_scope_id=1 AND artifact_id=1",
+    )
+    .get_result::<Count>(&mut pool.get().unwrap())
+    .optional()
+    .unwrap();
+    assert_eq!(
+        held.map(|row| row.ref_count),
+        Some(1),
+        "排队任务必须独立持有输入"
+    );
+    let stored = repo.find(&user, run.run.id).await.unwrap();
+    assert_eq!(stored.run.status, "queued");
+}
+
+#[tokio::test]
+async fn session_deletion_counts_and_removes_cosim_runs() {
+    let (root, repo) = setup().await;
+    let user = UserId("u1".into());
+    let (run, _) = repo
+        .create_or_find(&user, new_run("session-delete"))
+        .await
+        .unwrap();
+    let pool = zjudss::db::establish_pool(&format!(
+        "sqlite://{}",
+        root.path().join("runs.db").display()
+    ))
+    .unwrap();
+    let sessions = zjudss::db::repositories::SessionRepo::new(pool.clone());
+    let impact = sessions
+        .preview_deletion(&user, 1, "e".repeat(64), 100, 20)
+        .await
+        .unwrap();
+    assert_eq!(impact.run_count, 1, "删除影响必须包含联仿运行");
+    sessions.delete(&user, 1).await.unwrap();
+    use diesel::prelude::*;
+    let count = zjudss::db::schema::cosim_runs::table
+        .count()
+        .get_result::<i64>(&mut pool.get().unwrap())
+        .unwrap();
+    assert_eq!(count, 0);
+    assert!(repo.find(&user, run.run.id).await.is_err());
+}
+
+#[tokio::test]
+async fn restart_cleans_interrupted_private_work_tree() {
+    let (root, repo) = setup().await;
+    let user = UserId("u1".into());
+    let work = root
+        .path()
+        .join("cosim-runs")
+        .join(format!("run-{}", "a".repeat(48)));
+    std::fs::create_dir_all(work.join("result")).unwrap();
+    std::fs::write(work.join("result/partial.parquet"), b"partial").unwrap();
+    let mut input = new_run("restart-files");
+    input.work_dir = work.to_string_lossy().to_string();
+    repo.create_or_find(&user, input).await.unwrap();
+    let pool = zjudss::db::establish_pool(&format!(
+        "sqlite://{}",
+        root.path().join("runs.db").display()
+    ))
+    .unwrap();
+    zjudss::db::recover_interrupted_runs(&mut pool.get().unwrap(), 99).unwrap();
+    assert!(!work.exists(), "重启应回收未发布的私有结果和输入");
+}
+
+#[tokio::test]
+async fn restart_preserves_legacy_success_but_session_deletion_reclaims_owned_work_tree() {
+    let (root, repo) = setup().await;
+    let user = UserId("u1".into());
+    let work = root.path().join("cosim-runs/1-r3-1700000000-42");
+    std::fs::create_dir_all(work.join("result")).unwrap();
+    std::fs::write(work.join("result/legacy.parquet"), b"legacy-success").unwrap();
+    let mut input = new_run("legacy-work");
+    input.work_dir = work.to_string_lossy().to_string();
+    let (run, _) = repo.create_or_find(&user, input).await.unwrap();
+    repo.mark_running(&user, run.run.id, 15).await.unwrap();
+    repo.succeed(&user, run.run.id, "{}", Vec::new(), 20)
+        .await
+        .unwrap();
+    let pool = zjudss::db::establish_pool(&format!(
+        "sqlite://{}",
+        root.path().join("runs.db").display()
+    ))
+    .unwrap();
+    zjudss::db::recover_interrupted_runs(&mut pool.get().unwrap(), 30).unwrap();
+    assert_eq!(
+        std::fs::read(work.join("result/legacy.parquet")).unwrap(),
+        b"legacy-success"
+    );
+    zjudss::db::repositories::SessionRepo::new(pool)
+        .delete(&user, 1)
+        .await
+        .unwrap();
+    assert!(
+        !work.exists(),
+        "明确删除会话后应回收其数据库记录指向的旧版工作目录"
+    );
+}

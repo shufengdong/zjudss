@@ -45,9 +45,12 @@ async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let process_engine = adapters::ProcessEngine::from_env()?;
     let binary_sha256 = process_engine.binary_sha256().to_string();
     let cosim_engine = match runtime.psa_helics_bin.as_ref() {
-        Some(bin) => Some(std::sync::Arc::new(
-            adapters::helics::HelicsProcessEngine::from_bin(bin.clone(), &runtime.sparrowzz_dir)?,
-        ) as std::sync::Arc<dyn adapters::helics::CosimEngine>),
+        Some(bin) => Some(
+            std::sync::Arc::new(adapters::helics::HelicsProcessEngine::from_bin(
+                bin.clone(),
+                &runtime.sparrowzz_dir,
+            )?) as std::sync::Arc<dyn adapters::helics::CosimEngine>,
+        ),
         None => None,
     };
     let helics_resources = match cosim_engine.as_ref() {

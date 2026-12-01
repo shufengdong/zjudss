@@ -82,10 +82,7 @@ impl Tool for PrepareStudyTool {
         let value = serde_json::to_value(&configuration)
             .map_err(|error| DomainToolError::new("serialization_error", error.to_string()))?;
         let topology_note = if !configuration.warnings.is_empty() {
-            format!(
-                "【拓扑兼容提示】{}\n\n",
-                configuration.warnings.join(" ")
-            )
+            format!("【拓扑兼容提示】{}\n\n", configuration.warnings.join(" "))
         } else {
             String::new()
         };

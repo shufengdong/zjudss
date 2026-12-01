@@ -300,6 +300,7 @@ diesel::table! {
         id -> Integer,
         run_id -> Nullable<Integer>,
         analysis_run_id -> Nullable<Integer>,
+        cosim_run_id -> Nullable<Integer>,
         artifact_id -> Nullable<Integer>,
         result_name -> Text,
         schema_json -> Text,
@@ -475,6 +476,7 @@ diesel::table! {
         updated_at_ms -> BigInt,
         deleted_at_ms -> Nullable<BigInt>,
         tombstone_json -> Nullable<Text>,
+        resource_kind -> Text,
     }
 }
 
@@ -535,8 +537,6 @@ diesel::table! {
     }
 }
 
-
-
 diesel::table! {
     cosim_runs (id) {
         id -> Integer,
@@ -556,6 +556,7 @@ diesel::table! {
         created_at_ms -> BigInt,
         started_at_ms -> Nullable<BigInt>,
         finished_at_ms -> Nullable<BigInt>,
+        input_snapshot_json -> Text,
     }
 }
 
@@ -571,6 +572,8 @@ diesel::table! {
         size_bytes -> BigInt,
         sha256 -> Text,
         created_at_ms -> BigInt,
+        artifact_id -> Nullable<Integer>,
+        result_dataset_id -> Nullable<Integer>,
     }
 }
 

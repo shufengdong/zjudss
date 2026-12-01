@@ -36,6 +36,8 @@ pub struct RunDataset {
     #[diesel(sql_type=Nullable<Integer>)]
     pub analysis_run_id: Option<i32>,
     #[diesel(sql_type=Nullable<Integer>)]
+    pub cosim_run_id: Option<i32>,
+    #[diesel(sql_type=Nullable<Integer>)]
     pub artifact_id: Option<i32>,
     #[diesel(sql_type=Text)]
     pub result_name: String,

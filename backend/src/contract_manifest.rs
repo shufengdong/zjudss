@@ -15,10 +15,13 @@ pub const UPLOAD_FORMATS: &[&str] = &[
     "excel",
     "parquet",
     "rss_script",
+    "aoe_strategy_bundle",
 ];
 
 pub const STABLE_ERROR_CODES: &[&str] = &[
     "cosim_revision_stale",
+    "cosim_run_authorization_required",
+    "cosim_snapshot_stale",
     "cosim_study_invalid",
     "cosim_study_state",
     "cosim_template_missing",
@@ -49,6 +52,42 @@ pub const STABLE_ERROR_CODES: &[&str] = &[
     "structured_schema_mismatch",
     "structured_values_invalid",
     "original_unavailable",
+    "data_resource_not_tabular",
+    "analysis_input_not_tabular",
+    "aoe_strategy_bundle_missing",
+    "aoe_strategy_evaluation_failed",
+    "aoe_strategy_feature_disabled",
+    "aoe_strategy_hash_mismatch",
+    "aoe_strategy_invalid_input",
+    "aoe_strategy_manifest_invalid",
+    "aoe_strategy_not_enabled",
+    "aoe_strategy_ownership_conflict",
+    "aoe_strategy_path_invalid",
+    "aoe_strategy_unknown_target",
+    "aoe_strategy_unsupported_combination",
+    "aoe_strategy_unsupported_mode",
+    "strategy_bundle_invalid",
+    "strategy_bundle_missing",
+    "strategy_bundle_hash_mismatch",
+    "strategy_explanation_invalid",
+    "strategy_extract_failed",
+    "strategy_manifest_read_failed",
+    "strategy_model_read_failed",
+    "strategy_points_read_failed",
+    "strategy_file_invalid",
+    "strategy_file_too_large",
+    "strategy_hash_mismatch",
+    "strategy_input_invalid",
+    "strategy_limit_exceeded",
+    "strategy_manifest_invalid",
+    "strategy_model_invalid",
+    "strategy_not_enabled",
+    "strategy_path_invalid",
+    "strategy_points_invalid",
+    "strategy_publish_failed",
+    "strategy_requires_time_mode",
+    "strategy_resource_invalid",
+    "strategy_unsupported_combination",
     "idempotency_conflict",
     "draft_revision_conflict",
     "model_import_unsupported",
@@ -212,7 +251,7 @@ pub struct ContractManifest {
 
 /// 从权威注册表构造合同 manifest，并验证嵌入式 Agent 工具清单。
 pub fn contract_manifest() -> Result<ContractManifest, KnowledgeError> {
-    let knowledge = AgentKnowledge::load_embedded("v4.5.0")?;
+    let knowledge = AgentKnowledge::load_embedded("v5.0.0")?;
     let mut skill_ids = knowledge
         .skill_index()
         .map(|skill| skill.id.clone())

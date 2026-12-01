@@ -10,8 +10,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::application::{
-    ConfirmCosimStudyRequest, CosimDataBinding, CosimFederate, CosimPcc, CosimStructBinding,
-    CosimStudyConfig, StartCosimRunRequest, UpdateCosimStudyRequest,
+    CosimDataBinding, CosimFederate, CosimPcc, CosimStructBinding, CosimStudyConfig,
+    StartCosimRunRequest, UpdateCosimStudyRequest,
 };
 
 use super::ToolServices;
@@ -168,6 +168,7 @@ impl Tool for UpdateCosimStudyTool {
             .get(&self.services.principal.id, args.study_id)
             .await
             .map_err(|error| DomainToolError::new(error.code(), error.to_string()))?;
+        require_session(&self.services, current.session_id)?;
         if current.revision != args.expected_revision {
             return Err(DomainToolError::new(
                 "cosim_revision_stale",
@@ -194,51 +195,6 @@ impl Tool for UpdateCosimStudyTool {
                     expected_revision: args.expected_revision,
                     config,
                 },
-            )
-            .await
-            .map_err(|error| DomainToolError::new(error.code(), error.to_string()))?;
-        serde_json::to_value(view)
-            .map_err(|error| DomainToolError::new("serialization_error", error.to_string()))
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ConfirmArgs {
-    pub study_id: i32,
-    pub expected_revision: i64,
-}
-pub struct ConfirmCosimStudyTool {
-    services: Arc<ToolServices>,
-}
-impl ConfirmCosimStudyTool {
-    pub fn new(services: Arc<ToolServices>) -> Self {
-        Self { services }
-    }
-}
-impl Tool for ConfirmCosimStudyTool {
-    const NAME: &'static str = "confirm_cosim_study";
-    type Args = ConfirmArgs;
-    type Output = Value;
-    type Error = DomainToolError;
-    fn description(&self) -> String {
-        "按 expectedRevision 冻结通过服务端校验的 HELICS 研究配置；确认后不可编辑。".into()
-    }
-    fn parameters(&self) -> Value {
-        object_schema(
-            json!({"studyId":{"type":"integer"},"expectedRevision":{"type":"integer","minimum":1}}),
-            &["studyId", "expectedRevision"],
-        )
-    }
-    async fn call(&self, _: &mut ToolContext, args: ConfirmArgs) -> Result<Value, Self::Error> {
-        let view = study_service(&self.services)?
-            .confirm(
-                &self.services.principal.id,
-                args.study_id,
-                ConfirmCosimStudyRequest {
-                    expected_revision: args.expected_revision,
-                }
-                .expected_revision,
             )
             .await
             .map_err(|error| DomainToolError::new(error.code(), error.to_string()))?;
@@ -276,6 +232,17 @@ impl Tool for RunCosimStudyTool {
         )
     }
     async fn call(&self, _: &mut ToolContext, args: RunArgs) -> Result<Value, Self::Error> {
+        let study = study_service(&self.services)?
+            .get(&self.services.principal.id, args.study_id)
+            .await
+            .map_err(|error| DomainToolError::new(error.code(), error.to_string()))?;
+        require_session(&self.services, study.session_id)?;
+        if !self.services.cosim_run_authorized {
+            return Err(DomainToolError::new(
+                "cosim_run_authorization_required",
+                "仅当前用户明确请求仿真时才能启动已由用户确认的配置",
+            ));
+        }
         let view = execution_service(&self.services)?
             .start(
                 &self.services.principal,
@@ -323,6 +290,7 @@ impl Tool for GetCosimRunTool {
             .get(&self.services.principal.id, args.run_id)
             .await
             .map_err(|error| DomainToolError::new(error.code(), error.to_string()))?;
+        require_session(&self.services, view.session_id)?;
         serde_json::to_value(view)
             .map_err(|error| DomainToolError::new("serialization_error", error.to_string()))
     }
@@ -369,6 +337,11 @@ impl Tool for ReadCosimDatasetTool {
         ToolAnnotations::default().with_read_only(true)
     }
     async fn call(&self, _: &mut ToolContext, args: ReadDatasetArgs) -> Result<Value, Self::Error> {
+        let run = execution_service(&self.services)?
+            .get(&self.services.principal.id, args.run_id)
+            .await
+            .map_err(|error| DomainToolError::new(error.code(), error.to_string()))?;
+        require_session(&self.services, run.session_id)?;
         let page = execution_service(&self.services)?
             .dataset_page(
                 &self.services.principal.id,
@@ -382,4 +355,12 @@ impl Tool for ReadCosimDatasetTool {
         serde_json::to_value(page)
             .map_err(|error| DomainToolError::new("serialization_error", error.to_string()))
     }
+}
+
+/// 工具资源必须属于本次对话；其他会话与不存在资源统一隐藏。
+fn require_session(services: &ToolServices, session_id: i32) -> Result<(), DomainToolError> {
+    if services.session_id != session_id {
+        return Err(DomainToolError::new("not_found", "资源不存在"));
+    }
+    Ok(())
 }

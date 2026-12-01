@@ -2,6 +2,7 @@
 //!
 //! 该层只产生受限的文件树、RSS 依赖报告或 Snappy Parquet，不发布领域资源。
 
+mod aoe_bundle;
 mod archive;
 mod bundle;
 mod rss;
@@ -43,6 +44,11 @@ impl std::fmt::Display for IngestionFormatError {
 }
 impl std::error::Error for IngestionFormatError {}
 
+pub use aoe_bundle::{
+    AOE_STRATEGY_MAX_ALIAS_BYTES, AOE_STRATEGY_MAX_MODELS, AOE_STRATEGY_POLICY_VERSION,
+    AoeBundleFile, ValidatedAoeBundle, is_aoe_strategy_bundle, validate_aoe_bundle,
+    write_canonical_aoe_bundle,
+};
 pub use archive::{ArchiveExtractor, ArchiveLimits, ExtractedTree, TreeFile, safe_relative};
 pub use bundle::{BundleFile, BundleManifest, BundleStudy, BundleValidator, ValidatedBundle};
 pub use rss::{DependencyReport, RssInspector};

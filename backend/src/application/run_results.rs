@@ -43,21 +43,51 @@ pub(crate) struct FrozenResultPolicy<'a> {
 impl FrozenResultPolicy<'_> {
     pub fn validate(&self, outputs: &[InspectedExecutionOutput]) -> Result<(), RunError> {
         OpenResultPolicy::validate(outputs)?;
-        if outputs.len() != 1 {
+        if outputs.len() != self.contract.len() {
             return Err(RunError::ResultContract(
                 "result_contract_invalid",
-                "引擎函数应仅产出 1 个 DataFrame 文件".into(),
+                "引擎返回的结果数量与冻结结果合同不一致".into(),
             ));
         }
-        let output = &outputs[0];
-        if output.metadata.columns.is_empty() {
-            return Err(RunError::ResultContract(
-                "result_contract_invalid",
-                "结果 DataFrame 没有列".into(),
-            ));
+        let by_name = outputs
+            .iter()
+            .map(|output| (output.name.as_str(), output))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        for expected in self.contract {
+            let output = by_name.get(expected.name.as_str()).ok_or_else(|| {
+                RunError::ResultContract(
+                    "result_contract_invalid",
+                    "引擎结果名称与冻结合同不一致".into(),
+                )
+            })?;
+            if output.metadata.columns.is_empty() {
+                return Err(RunError::ResultContract(
+                    "result_contract_invalid",
+                    "结果 DataFrame 没有列".into(),
+                ));
+            }
+            let schema = self
+                .snapshot
+                .schemas
+                .resolve(&expected.schema_ref)
+                .map_err(|error| {
+                    RunError::ResultContract("result_contract_invalid", error.to_string())
+                })?;
+            super::workflow_result_contract::validate_schema(&output.metadata, &schema.fields)
+                .and_then(|_| {
+                    super::workflow_result_contract::validate_row_count(
+                        output.metadata.row_count,
+                        &schema.row_count,
+                    )
+                })
+                .and_then(|_| {
+                    super::workflow_result_contract::validate_non_null_values(
+                        &output.path,
+                        &schema.fields,
+                    )
+                })
+                .map_err(|message| RunError::ResultContract("result_contract_invalid", message))?;
         }
-        let _ = self.snapshot;
-        let _ = self.contract;
         Ok(())
     }
 }
@@ -162,7 +192,11 @@ pub(crate) async fn publish_run_results(
 fn valid_result_name(value: &str) -> bool {
     let mut chars = value.chars();
     matches!(chars.next(), Some('a'..='z' | 'A'..='Z' | '_'))
-        && chars.all(|character| character.is_ascii_alphanumeric() || character == '_')
+        && chars
+            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '_' | '.'))
+        && !value.contains("..")
+        && !value.starts_with('.')
+        && !value.ends_with('.')
 }
 
 #[cfg(test)]
