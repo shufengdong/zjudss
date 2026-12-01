@@ -30,7 +30,7 @@
 | Task 14：确定性全链路测试与功能追溯 | complete | 32 条 Playwright 旅程；当前门禁数量以 `check-functional-coverage` 本次输出为准 |
 | Task 15：文档、真实依赖门禁与发布切换 | implemented / gate blocked | V4 文档与空库合同已实现；真实百炼语义旅程通过，当前 eig-rs 资源树全案例 projector 为 171/193，严格候选发布仍阻塞 |
 | 用户配置图表工作台 | complete | 六类受控配置、capability/预览/保存/会话发现/删除七条 API、不可变 Snappy Parquet Plot Data、来源删除后恢复、390px 与跨用户浏览器旅程；不授予 LLM 图表权限 |
-| HELICS 联合仿真适配器 | adapter complete / product pending | `PSA_HELICS_BIN` 可选配置；独立 `CosimEngine` 完成 project/validate/run、Parquet 清单/哈希与进程组取消；docs/catalog/案例不可变快照按 section 检索。多网络配置/API/前端已实现配置层，实际执行、结果发布与 Agent 工具仍待 Z6–Z8 |
+| HELICS 联合仿真 | run/results/tools implemented | `PSA_HELICS_BIN` 可选；独立 `CosimEngine` 完成 project/validate/compose/run、Parquet 清单/哈希与进程组取消；多网络配置、运行/结果 API、前端工作台与 7 个 Agent 工具已接入。真实 one-MG 配置→组合→运行→结果回归通过；确定性/真实 LLM 旅程、比较/图表仍待 Z8 |
 
 旧模型导入前端协议和旧确认界面已经移除，不提供兼容层。Playwright 已统一使用 V4 upload batch、
 数据资源和受管研究全链路旅程。
