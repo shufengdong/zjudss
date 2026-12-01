@@ -30,7 +30,7 @@
 | Task 14：确定性全链路测试与功能追溯 | complete | 34 条 Playwright 旅程；当前门禁数量以 `check-functional-coverage` 本次输出为准 |
 | Task 15：文档、真实依赖门禁与发布切换 | implemented / gate blocked | V4 文档与空库合同已实现；真实百炼语义旅程通过，当前 eig-rs 资源树全案例 projector 为 171/193，严格候选发布仍阻塞 |
 | 用户配置图表工作台 | complete | 六类受控配置、capability/预览/保存/会话发现/删除七条 API、不可变 Snappy Parquet Plot Data、来源删除后恢复、390px 与跨用户浏览器旅程；不授予 LLM 图表权限 |
-| HELICS 联合仿真 | run/results/tools implemented | `PSA_HELICS_BIN` 可选；独立 `CosimEngine` 完成 project/validate/compose/run、Parquet 清单/哈希与进程组取消；多网络配置、运行/结果 API、前端工作台与 6 个 Agent 工具已接入。V5 起成功结果同时发布为普通 `result_datasets`（带 `datasetId` 与 `result_dataset_sources`），可进入统一结果工作台。真实 one-MG 配置→组合→运行→结果回归通过；dataset-pair 比较、图表、当前结果发现与运行删除 UX 仍待补齐 |
+| HELICS 联合仿真 | run/results/tools implemented | `PSA_HELICS_BIN` 可选；独立 `CosimEngine` 完成 project/validate/compose/run、Parquet 清单/哈希与进程组取消；多网络配置、运行/结果 API、前端工作台与 6 个 Agent 工具已接入。V5 起成功结果同时发布为普通 `result_datasets`（带 `datasetId` 与 `result_dataset_sources`），可进入统一结果工作台；比较支持运行对与显式 dataset-pair（含 cosim 同名结果）。真实 one-MG 配置→组合→运行→结果回归通过；图表、当前结果发现与运行删除 UX 仍待补齐 |
 
 旧模型导入前端协议和旧确认界面已经移除，不提供兼容层。Playwright 已统一使用 V4 upload batch、
 数据资源和受管研究全链路旅程。
@@ -103,7 +103,12 @@ Z5 仍是配置层：保存和确认验证必需时间卡、实际 Data Parquet 
   `study_configurations` 14/14、`study_planning` 4/4 与新增策略单测 2/2 通过；fmt/clippy 通过。
   完整 `cargo test --features e2e-test --no-fail-fast` 的 60 个测试目标中 59 个通过，仅
   `engine_resources` 的 5 个 bundle manifest 非法样例导入性断言失败。
-- 未完成：HELICS dataset-pair 比较/图表/当前结果发现以及 cosim run 删除/session 影响 UI；上述
+- V5 dataset-pair 比较：迁移 `00000000000008_comparison_dataset_pair` 扩展 `run_comparisons`；
+  `ComparisonService::compare_datasets` 校验同会话、存活、同名结果并复用兼容性/分析链路；`compare_simulations`
+  接受 run pair 或 dataset pair，混用/缺失返回 `comparison_targets_invalid`；比较消息和 DTO 同时携带 run/dataset
+  ID，前端比较卡/详情按类型展示。迁移 up/down、dataset-pair 服务/API、工具目标校验与比较卡渲染回归通过；
+  前端 61 文件/323 项与生产构建通过，PR 功能门禁为 432/432 功能证据、377/377 公共合同、100%。
+- 未完成：HELICS 图表/当前结果发现以及 cosim run 删除/session 影响 UI；上述
   `engine_resources` 失败源于当前 loader 为使阻塞中的上游 projection catalog 全部可见而保留
   `importable=true`，不能据此宣布全仓门禁通过。
 
@@ -129,7 +134,7 @@ V4 已直接替换未上线的旧版本。当前产品合同是模型版本、�
 
 - 后端 Cargo package 与 library crate 均为 `zjudss`；`backend/` 只是仓库目录名，Rust 调用点使用
   `zjudss::`。
-- Agent bundle：`v5.0.0`，目录 `backend/resources/agent/v5`；研究规划 skill 为 `study-planning@1.6.0`，结果分析 skill 为 `result-analysis@1.3.0`，AOE 策略 skill 为 `aoe-strategy@1.0.0`。
+- Agent bundle：`v5.0.0`，目录 `backend/resources/agent/v5`；研究规划 skill 为 `study-planning@1.6.0`，结果分析 skill 为 `result-analysis@1.3.0`，比较 skill 为 `comparison@1.2.0`，AOE 策略 skill 为 `aoe-strategy@1.0.0`。
 - LLM provider：缺省为 DeepSeek；也可通过 `LLM_PROVIDER=bailian`、显式模型、同地域 API Key 和 OpenAI-compatible endpoint 使用百炼。两者共用同一 Agent、工具和 ScriptAuthor 合同。
 - HELICS engine contract：`psa-helics-parquet-v1`。配置 `PSA_HELICS_BIN` 时启动预检
   `capabilities --json` 与 `cosim contract --json`，对已发布 QSTS 案例执行 project + 全部命名 Parquet validate + 实际 run，再加载

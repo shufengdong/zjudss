@@ -106,6 +106,30 @@ impl ResultRepo {
         .map_err(RepoError::Join)?
     }
 
+    pub async fn find_live_in_session(
+        &self,
+        user: &UserId,
+        session_id: i32,
+        id: i32,
+    ) -> RepoResult<RunDataset> {
+        let pool = self.pool.clone();
+        let user = user.0.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut conn = pool.get().map_err(RepoError::Pool)?;
+            diesel::sql_query(
+                "SELECT d.* FROM result_datasets d JOIN result_dataset_sources src ON src.dataset_id=d.id JOIN sessions s ON s.id=src.session_id WHERE d.id=?1 AND s.user_id=?2 AND s.deletion_status='live' AND src.session_id=?3 AND d.deleted_at_ms IS NULL AND d.artifact_id IS NOT NULL",
+            )
+            .bind::<Integer, _>(id)
+            .bind::<Text, _>(user)
+            .bind::<Integer, _>(session_id)
+            .get_result::<RunDataset>(&mut conn)
+            .optional()?
+            .ok_or(RepoError::NotFound)
+        })
+        .await
+        .map_err(RepoError::Join)?
+    }
+
     pub async fn list_analysis(
         &self,
         user: &UserId,

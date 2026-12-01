@@ -18,6 +18,8 @@ const comparison = (id: string): RunComparison => ({
   sessionId: 'session',
   baselineRunId: `baseline-${id}`,
   candidateRunId: `candidate-${id}`,
+  baselineDatasetId: null,
+  candidateDatasetId: null,
   compatibility: {},
   analysisRunId: `analysis-${id}`,
   createdAt: '2026-11-05T00:00:00Z',

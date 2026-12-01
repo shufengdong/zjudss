@@ -158,6 +158,7 @@ pub const STABLE_ERROR_CODES: &[&str] = &[
     "invalid_model_patch",
     "comparison_incompatible",
     "comparison_publish_failed",
+    "comparison_targets_invalid",
     "artifact_error",
     "old_value_mismatch",
     "row_not_unique",

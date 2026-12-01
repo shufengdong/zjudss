@@ -280,6 +280,15 @@ describe('release semantic assertions', () => {
     })).not.toThrow()
   })
 
+  test('accepts dataset-pair comparison targets', () => {
+    expect(() => expectToolTrace([
+      call('load_agent_skill', 'success', { skill_id: 'comparison' }),
+      call('compare_simulations', 'success', { baselineDatasetId: 11, candidateDatasetId: 12 }),
+    ], {
+      requiredTools: ['load_agent_skill', 'compare_simulations'],
+    })).not.toThrow()
+  })
+
   test('rejects unexpected successful tools and repeated side effects', () => {
     expect(() => expectToolTrace([
       call('inspect_workspace', 'success'),

@@ -12,5 +12,5 @@ export interface AnalysisRun {
   agentBundleVersion:string;agentSkillRefs:unknown;engineContractVersion:string;engineResourceSnapshotId:string
   error:unknown;createdAt:string;startedAt:string|null;finishedAt:string|null;datasets:DatasetMetadata[]
 }
-export interface RunComparison {id:string;sessionId:string;baselineRunId:string;candidateRunId:string;compatibility:unknown;analysisRunId:string;createdAt:string;datasets:DatasetMetadata[]}
+export interface RunComparison {id:string;sessionId:string;baselineRunId:string|null;candidateRunId:string|null;baselineDatasetId:string|null;candidateDatasetId:string|null;compatibility:unknown;analysisRunId:string;createdAt:string;datasets:DatasetMetadata[]}
 export interface StorageUsage {scope:string;artifactLimit:number;byteLimit:number;warningRatio:number;artifactCount:number;logicalBytes:number;isWarning:boolean;isExceeded:boolean}

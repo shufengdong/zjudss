@@ -134,6 +134,9 @@ artifact 和规范 artifact；Skip 候选立即回收，成功侧立即结算 re
 `00000000000007_result_datasets_cosim` 用 SQLite rebuild 为 `result_datasets` 增加可空 `cosim_run_id`，保持 run/analysis
 行、索引、外键与 `tombstone_run_results` 触发器，并新增 `(cosim_run_id,result_name)` 唯一约束和
 `result_dataset_sources` 视图。0007 在 migration 目录使用 `run_in_transaction=false` 切换 `foreign_keys`。
+迁移 `00000000000008_comparison_dataset_pair` 同样以 rebuild 扩展 `run_comparisons`：run ID 与 dataset ID 均可空，
+CHECK 要求二者恰好成对出现一组，数据集外键引用 `result_datasets`，既有 run-based 行原样保留；down 删除 dataset-pair
+记录后恢复旧 CHECK，不能把数据集比较降级成伪造的运行比较。
 
 `data_resources` 保存 opaque ID、会话唯一 normalized alias、可选 schemaRef、来源、schema/hash/行数、不可变
 normalized/source artifact 和 replacement/lineage。`live|needs_rename` 参与当前 alias 唯一索引；`replaced` 只供

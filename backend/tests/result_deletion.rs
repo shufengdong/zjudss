@@ -627,23 +627,24 @@ async fn analysis_views_and_run_comparisons_use_snapshots_and_materialized_outpu
         .await
         .unwrap()
         .run;
-    tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        loop {
-            if !app
-                .state
-                .run_service
-                .datasets(&user, fresh_baseline.id)
-                .await
-                .unwrap()
-                .is_empty()
-            {
-                break;
+    let fresh_baseline_dataset_id =
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                if let Some(dataset) = app
+                    .state
+                    .run_service
+                    .datasets(&user, fresh_baseline.id)
+                    .await
+                    .unwrap()
+                    .first()
+                {
+                    break dataset.id;
+                }
+                tokio::task::yield_now().await;
             }
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .unwrap();
+        })
+        .await
+        .unwrap();
     let comparison = app
         .state
         .comparison_service
@@ -663,10 +664,70 @@ async fn analysis_views_and_run_comparisons_use_snapshots_and_materialized_outpu
         .find(&user, comparison.id)
         .await
         .unwrap();
-    assert_eq!(stored.baseline_run_id, fresh_baseline.id);
-    assert_eq!(stored.candidate_run_id, candidate.id);
+    assert_eq!(stored.baseline_run_id, Some(fresh_baseline.id));
+    assert_eq!(stored.candidate_run_id, Some(candidate.id));
+    assert_eq!(stored.baseline_dataset_id, None);
+    assert_eq!(stored.candidate_dataset_id, None);
     assert_eq!(compatibility["resultName"], "result");
     assert_eq!(outputs.len(), 1);
+
+    let dataset_comparison = app
+        .state
+        .comparison_service
+        .compare_datasets(
+            &user,
+            baseline.session_id,
+            fresh_baseline_dataset_id,
+            candidate_dataset_id,
+            None,
+            vec![json!({"id":"comparison","version":"3"})],
+        )
+        .await
+        .unwrap();
+    let (stored, compatibility, outputs) = app
+        .state
+        .comparison_service
+        .find(&user, dataset_comparison.id)
+        .await
+        .unwrap();
+    assert_eq!(stored.baseline_run_id, None);
+    assert_eq!(stored.candidate_run_id, None);
+    assert_eq!(stored.baseline_dataset_id, Some(fresh_baseline_dataset_id));
+    assert_eq!(stored.candidate_dataset_id, Some(candidate_dataset_id));
+    assert_eq!(compatibility["resultName"], "result");
+    assert_eq!(outputs.len(), 1);
+    let response = request(
+        &app,
+        &cookie,
+        "GET",
+        format!("/api/run-comparisons/{}", dataset_comparison.id),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body: Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), 1024 * 1024).await.unwrap())
+            .unwrap();
+    assert_eq!(
+        body["baselineDatasetId"],
+        fresh_baseline_dataset_id.to_string()
+    );
+    assert_eq!(body["candidateDatasetId"], candidate_dataset_id.to_string());
+    assert_eq!(body["baselineRunId"], Value::Null);
+    assert_eq!(body["candidateRunId"], Value::Null);
+    let same = app
+        .state
+        .comparison_service
+        .compare_datasets(
+            &user,
+            baseline.session_id,
+            fresh_baseline_dataset_id,
+            fresh_baseline_dataset_id,
+            None,
+            vec![],
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(same.code, "comparison_incompatible");
 
     let token = common::session_deletion_token(&app, baseline.session_id, &cookie).await;
     assert_eq!(

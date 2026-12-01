@@ -306,10 +306,60 @@ impl EventWriter {
         title: &str,
         outputs: Vec<ResultOutputRef>,
     ) -> Result<AppEvent, RepoError> {
+        self.emit_comparison(
+            comparison_id,
+            Some(baseline_run_id.to_string()),
+            Some(candidate_run_id.to_string()),
+            None,
+            None,
+            analysis_run_id,
+            title,
+            outputs,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn comparison_datasets(
+        &self,
+        comparison_id: i32,
+        baseline_dataset_id: i32,
+        candidate_dataset_id: i32,
+        analysis_run_id: i32,
+        title: &str,
+        outputs: Vec<ResultOutputRef>,
+    ) -> Result<AppEvent, RepoError> {
+        self.emit_comparison(
+            comparison_id,
+            None,
+            None,
+            Some(baseline_dataset_id.to_string()),
+            Some(candidate_dataset_id.to_string()),
+            analysis_run_id,
+            title,
+            outputs,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn emit_comparison(
+        &self,
+        comparison_id: i32,
+        baseline_run_id: Option<String>,
+        candidate_run_id: Option<String>,
+        baseline_dataset_id: Option<String>,
+        candidate_dataset_id: Option<String>,
+        analysis_run_id: i32,
+        title: &str,
+        outputs: Vec<ResultOutputRef>,
+    ) -> Result<AppEvent, RepoError> {
         let payload = ComparisonPayload {
             comparison_id: comparison_id.to_string(),
-            baseline_run_id: baseline_run_id.to_string(),
-            candidate_run_id: candidate_run_id.to_string(),
+            baseline_run_id,
+            candidate_run_id,
+            baseline_dataset_id,
+            candidate_dataset_id,
             analysis_run_id: analysis_run_id.to_string(),
             title: title.to_string(),
             outputs,

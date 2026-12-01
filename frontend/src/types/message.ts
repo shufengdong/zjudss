@@ -16,7 +16,7 @@ export interface ResultMessage extends BaseMessage{type:'result';runId?:string;a
 export interface Attachment{fileName:string;fileSize:string;fileType:string}
 export interface AttachmentMessage extends BaseMessage{type:'attachment';file:Attachment;clientBatchId:string;clientFileId:string;ingestionId:string;uploadStatus:'accepted'|'ingesting'|'ready'|'failed'}
 export interface ModelStatusMessage extends BaseMessage{type:'model-status';workspaceId:string;scope:'active'|'draft';snapshot:unknown|null}
-export interface ComparisonMessage extends BaseMessage{type:'comparison';comparisonId:string;baselineRunId:string;candidateRunId:string;analysisRunId:string;title:string;outputs:ResultOutputRef[]}
+export interface ComparisonMessage extends BaseMessage{type:'comparison';comparisonId:string;baselineRunId:string|null;candidateRunId:string|null;baselineDatasetId:string|null;candidateDatasetId:string|null;analysisRunId:string;title:string;outputs:ResultOutputRef[]}
 export interface ScriptMessage extends BaseMessage{type:'script';script:ScriptSummary}
 export interface EventDiagnostic{code:string;message:string}
 export interface UploadBatchMessage extends BaseMessage{type:'upload-batch';card:{batchId:string;batchRevision:number;state:string;candidates:{id:string;name:string;state:string}[];modelTransactionState:string;resourceTransactionState:string;diagnostic?:EventDiagnostic}}

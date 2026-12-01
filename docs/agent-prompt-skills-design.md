@@ -8,7 +8,7 @@ engine contract、允许工具和文件 SHA-256；启动时完整验证。Agent 
 ## Skills
 
 按需 skill 为 `model-intake@1.1.0`、`study-planning@1.6.0`、`aoe-strategy@1.0.0`、`result-analysis@1.3.0`、
-`comparison@1.1.0` 和 `troubleshooting@1.0.0`。AOE 策略的创建、读取和 QSTS 绑定工具受 `aoe-strategy` skill gate 约束。结果分析和比较要求先加载对应 skill；实际引用保存在资源/运行/
+`comparison@1.2.0` 和 `troubleshooting@1.0.0`。AOE 策略的创建、读取和 QSTS 绑定工具受 `aoe-strategy` skill gate 约束。结果分析和比较要求先加载对应 skill；实际引用保存在资源/运行/
 分析快照中。
 
 `result-analysis` 明确要求每条 RSS 声明以分号结束，右侧必须是返回 DataFrame 的函数调用；完整复制也要根据实际

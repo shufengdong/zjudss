@@ -499,8 +499,10 @@ pub struct NewChartView {
 pub struct RunComparison {
     pub id: i32,
     pub session_id: i32,
-    pub baseline_run_id: i32,
-    pub candidate_run_id: i32,
+    pub baseline_run_id: Option<i32>,
+    pub candidate_run_id: Option<i32>,
+    pub baseline_dataset_id: Option<i32>,
+    pub candidate_dataset_id: Option<i32>,
     pub baseline_snapshot_json: String,
     pub candidate_snapshot_json: String,
     pub compatibility_json: String,
@@ -512,8 +514,10 @@ pub struct RunComparison {
 #[diesel(table_name = run_comparisons)]
 pub struct NewRunComparison {
     pub session_id: i32,
-    pub baseline_run_id: i32,
-    pub candidate_run_id: i32,
+    pub baseline_run_id: Option<i32>,
+    pub candidate_run_id: Option<i32>,
+    pub baseline_dataset_id: Option<i32>,
+    pub candidate_dataset_id: Option<i32>,
     pub baseline_snapshot_json: String,
     pub candidate_snapshot_json: String,
     pub compatibility_json: String,

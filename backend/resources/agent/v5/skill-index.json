@@ -130,11 +130,13 @@
     },
     {
       "id": "comparison",
-      "version": "1.1.0",
-      "description": "按稳定键和单位比较两个仿真运行",
+      "version": "1.2.0",
+      "description": "按稳定键和单位比较两个仿真运行或两个结果数据集",
       "triggers": [
         "compare",
-        "before-after"
+        "before-after",
+        "dataset-compare",
+        "联合仿真"
       ],
       "requiredTools": [
         "compare_simulations"
@@ -145,7 +147,7 @@
         "docs/validation_and_troubleshooting.md"
       ],
       "path": "skills/comparison.md",
-      "sha256": "8e7f815f62b73c0dc6b6228ea2dd0bc70f8a2a36489ff449d2ae7824c8d7c2df"
+      "sha256": "b8610c44f8af51e974571c5e3ad1f89423c121cd7cdba8d7ffb42cf736ee6ef7"
     },
     {
       "id": "troubleshooting",

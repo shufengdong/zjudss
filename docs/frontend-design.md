@@ -228,7 +228,8 @@ accessible name，并通过 `aria-expanded` 暴露状态；窄屏模型表工作
 确认后的联合仿真工作台显示运行列表、状态/stage、错误和结果 dataset；可启动运行、
 取消 queued/running 运行、分页预览结果并下载 Parquet。界面只使用 runId/dataset
 稳定 ID，不接触服务器路径。每个结果若返回 `datasetId`，显示“结果工作台”按钮并打开普通
-`DatasetWorkbench`，复用统一分页、下载、分析、图表和删除；运行对比较仍按 run ID 进行，cosim dataset-pair 比较
-尚未接入。cosim 专用 rows/download 仍保留为兼容入口。
+`DatasetWorkbench`，复用统一分页、下载、分析、图表和删除。比较卡按比较类型显示运行或数据集 ID；Agent 可用
+`compare_simulations` 的 `baselineDatasetId`/`candidateDatasetId` 比较两次 cosim 运行的同名结果，比较详情复用现有
+`ComparisonView`。cosim 专用 rows/download 仍保留为兼容入口。
 
 HELICS 工作台通过 `/api/cosim-studies/history` 的 `{studies,nextOffset}` 分页发现本会话旧研究，选择旧的已确认研究即可恢复其进度、取消与下载入口；A 运行期间创建 B 并刷新不会丢失 A。结果预览以前端已访问偏移栈实现上一页，并直接使用服务端 `nextOffset` 读取下一页。最终确认冻结由用户点击完成。

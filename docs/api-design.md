@@ -490,6 +490,9 @@ Arrow 字段允许可空标记，但必填列实际出现空值仍被拒绝；�
 成功运行的每个实际结果名同时发布为普通 `result_datasets`（producer `cosim_run_id`）并保留
 `cosim_result_datasets` 审计行；`CosimRunView.datasets[].datasetId` 可直接进入普通结果工作台的分页、下载、分析、
 图表与删除；删除后 `COSIM` 运行视图和兼容 rows/download 入口不再展示该 dataset，但保留
-`cosim_result_datasets` 审计指针。运行对比较仍是 run-based（`baselineRunId`/`candidateRunId`），cosim dataset-pair
-比较尚未提供。`datasets/{name}/rows|download` 保留为兼容读取入口，新 UI 不再依赖。`
+`cosim_result_datasets` 审计指针。比较同时支持运行对（`baselineRunId`/`candidateRunId`）和显式数据集对
+（`baselineDatasetId`/`candidateDatasetId`）；两组 ID 二选一且必须成对，数据集对要求同一会话、存活且结果名相同。
+`GET /api/run-comparisons/{id}` 按比较类型返回对应 ID（另一组为 `null`），并始终返回冻结兼容性快照和比较分析结果。
+Agent `compare_simulations` 接受任一目标组合；混用或缺失一半返回 `comparison_targets_invalid`。
+`datasets/{name}/rows|download` 保留为兼容读取入口，新 UI 不再依赖。
 result_dataset_sources` 视图统一解析 run/analysis/cosim 的 session 与 model origin；跨用户仍统一 404。

@@ -346,8 +346,10 @@ diesel::table! {
     run_comparisons (id) {
         id -> Integer,
         session_id -> Integer,
-        baseline_run_id -> Integer,
-        candidate_run_id -> Integer,
+        baseline_run_id -> Nullable<Integer>,
+        candidate_run_id -> Nullable<Integer>,
+        baseline_dataset_id -> Nullable<Integer>,
+        candidate_dataset_id -> Nullable<Integer>,
         baseline_snapshot_json -> Text,
         candidate_snapshot_json -> Text,
         compatibility_json -> Text,

@@ -104,6 +104,7 @@
     - "error:invalid_model_patch"
     - "error:comparison_incompatible"
     - "error:comparison_publish_failed"
+    - "error:comparison_targets_invalid"
     - "error:artifact_error"
     - "error:old_value_mismatch"
     - "error:row_not_unique"
@@ -1571,8 +1572,17 @@
     - runner: vitest
       file: frontend/src/release/semantic-assertions.test.ts
       name: does not let an optional post-success read erase a completed side effect
-  assertions: [comparison remains readable after source deletion, an optional failed read after the unique successful comparison cannot erase the already validated side effect]
-  fixtures: [two compatible runs]
+    - runner: rust
+      file: backend/tests/result_deletion.rs
+      name: analysis_views_and_run_comparisons_use_snapshots_and_materialized_outputs
+    - runner: rust
+      file: backend/tests/migrations.rs
+      name: comparison_dataset_pair_migration_preserves_run_rows_and_removes_dataset_rows_on_down
+    - runner: vitest
+      file: frontend/src/components/messages/ComparisonCard.test.tsx
+      name: renders dataset IDs for dataset-pair comparisons
+  assertions: [comparison remains readable after source deletion, explicit dataset IDs produce a durable comparison with dataset snapshots and no run IDs, an optional failed read after the unique successful comparison cannot erase the already validated side effect]
+  fixtures: [two compatible runs, two compatible result datasets]
   contracts:
     - "route:GET /api/run-comparisons/{id}"
     - "tool:compare_simulations"
