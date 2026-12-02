@@ -332,3 +332,109 @@ async fn restart_preserves_legacy_success_but_session_deletion_reclaims_owned_wo
         "明确删除会话后应回收其数据库记录指向的旧版工作目录"
     );
 }
+
+fn seed_frozen_source(pool: &zjudss::db::DbPool) {
+    pool.get()
+        .unwrap()
+        .batch_execute(
+            r#"
+        INSERT INTO artifacts(id,sha256,size_bytes,storage_path,format,created_at_ms)
+          VALUES(1,hex(zeroblob(32)),10,'objects/source','parquet',1);
+        INSERT INTO storage_scope_artifacts(storage_scope_id,artifact_id,ref_count,created_at_ms)
+          VALUES(1,1,1,1);
+        UPDATE storage_scopes SET used_artifacts=1,used_bytes=10 WHERE id=1;
+    "#,
+        )
+        .unwrap();
+}
+
+#[tokio::test]
+async fn source_model_deleted_before_acceptance_is_rejected_without_creating_a_run() {
+    use diesel::prelude::*;
+    use zjudss::db::repositories::VersionRepo;
+    let (root, repo) = setup().await;
+    let pool = zjudss::db::establish_pool(&format!(
+        "sqlite://{}",
+        root.path().join("runs.db").display()
+    ))
+    .unwrap();
+    seed_frozen_source(&pool);
+    pool.get().unwrap().batch_execute(r#"
+        INSERT INTO workspaces(id,session_id,created_at_ms,updated_at_ms) VALUES(1,1,1,1);
+        INSERT INTO model_versions(id,workspace_id,description,content_hash,source_summary_json,engine_contract_version,created_at_ms)
+          VALUES(1,1,'模型',hex(zeroblob(32)),'{}','contract',1);
+        INSERT INTO model_dataframes(version_id,table_name,artifact_id,schema_json,row_count,content_hash,created_at_ms)
+          VALUES(1,'bus',1,'[]',1,hex(zeroblob(32)),1);
+        UPDATE cosim_studies SET config_json='{"federates":[{"federateId":"dn","modelVersionId":1}],"dataBindings":[]}' WHERE id=1;
+    "#).unwrap();
+    let user = UserId("u1".into());
+    let versions = VersionRepo::new(pool.clone());
+    versions
+        .preview_deletion(&user, 1, "e".repeat(64), 100, 10)
+        .await
+        .unwrap();
+    versions
+        .delete_version(&user, 1, "e".repeat(64), 20)
+        .await
+        .unwrap();
+    assert!(
+        repo.create_or_find(&user, new_run("deleted-model"))
+            .await
+            .is_err(),
+        "确认后但接受前删除的模型不得作为空网络被接受"
+    );
+    assert_eq!(
+        zjudss::db::schema::cosim_runs::table
+            .count()
+            .get_result::<i64>(&mut pool.get().unwrap())
+            .unwrap(),
+        0
+    );
+}
+
+#[tokio::test]
+async fn deleting_a_run_removes_its_resource_frozen_reference_from_deletion_impact() {
+    use zjudss::db::repositories::DataResourceRepo;
+    let (root, repo) = setup().await;
+    let pool = zjudss::db::establish_pool(&format!(
+        "sqlite://{}",
+        root.path().join("runs.db").display()
+    ))
+    .unwrap();
+    seed_frozen_source(&pool);
+    pool.get().unwrap().batch_execute(r#"
+        INSERT INTO data_resources(id,session_id,display_name,alias,normalized_alias,status,source_kind,normalized_artifact_id,schema_json,schema_hash,row_count,lineage_json,created_at_ms,updated_at_ms)
+          VALUES('curve',1,'曲线','curve','curve','live','upload',1,'[]',hex(zeroblob(32)),1,'{}',1,1);
+        UPDATE cosim_studies SET config_json='{"federates":[],"dataBindings":[{"resourceId":"curve","inputName":"scenario.distribution_load_multiplier"}]}' WHERE id=1;
+    "#).unwrap();
+    let user = UserId("u1".into());
+    let (run, _) = repo
+        .create_or_find(&user, new_run("released-input"))
+        .await
+        .unwrap();
+    let resources = DataResourceRepo::new(pool.clone());
+    assert_eq!(
+        resources
+            .deletion_impact(&user, "curve")
+            .await
+            .unwrap()
+            .frozen_reference_count,
+        1
+    );
+    repo.cancel(&user, run.run.id, 20).await.unwrap();
+    repo.preview_deletion(&user, run.run.id, "d".repeat(64), 100, 21)
+        .await
+        .unwrap();
+    repo.delete_run(&user, run.run.id, "d".repeat(64), 22)
+        .await
+        .unwrap();
+    assert_eq!(
+        resources
+            .deletion_impact(&user, "curve")
+            .await
+            .unwrap()
+            .frozen_reference_count,
+        0,
+        "已 tombstone 运行不再持有冻结输入，删除影响不得继续计数"
+    );
+}

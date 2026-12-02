@@ -342,12 +342,37 @@ impl CosimRunRepo {
                 if run.status != "succeeded" {
                     return Err(RepoError::InvalidState("历史结果状态无效".into()));
                 }
+                let dataset = schema::cosim_result_datasets::table
+                    .find(dataset_id)
+                    .first::<CosimResultDatasetRecord>(conn)?;
+                let result_dataset_id = match dataset.result_dataset_id {
+                    Some(id) => id,
+                    None => {
+                        // 审计和普通结果共享本次 CAS 提交的一份引用，不额外 retain。
+                        diesel::insert_into(schema::result_datasets::table)
+                            .values((
+                                schema::result_datasets::cosim_run_id.eq(Some(run_id)),
+                                schema::result_datasets::artifact_id.eq(Some(artifacts[0].id)),
+                                schema::result_datasets::result_name.eq(&dataset.dataset),
+                                schema::result_datasets::schema_json.eq(&dataset.schema_json),
+                                schema::result_datasets::schema_hash.eq(&dataset.schema_hash),
+                                schema::result_datasets::row_count.eq(dataset.row_count),
+                                schema::result_datasets::size_bytes.eq(dataset.size_bytes),
+                                schema::result_datasets::created_at_ms.eq(dataset.created_at_ms),
+                            ))
+                            .execute(conn)?;
+                        last_insert_rowid(conn)?
+                    }
+                };
                 let changed = diesel::update(
                     schema::cosim_result_datasets::table
                         .find(dataset_id)
                         .filter(schema::cosim_result_datasets::artifact_id.is_null()),
                 )
-                .set(schema::cosim_result_datasets::artifact_id.eq(Some(artifacts[0].id)))
+                .set((
+                    schema::cosim_result_datasets::artifact_id.eq(Some(artifacts[0].id)),
+                    schema::cosim_result_datasets::result_dataset_id.eq(Some(result_dataset_id)),
+                ))
                 .execute(conn)?;
                 if changed != 1 {
                     return Err(RepoError::InvalidState("历史结果已迁入".into()));
@@ -541,12 +566,12 @@ impl CosimRunRepo {
         run_id: i32,
         token_hash: String,
         now_ms: i64,
-    ) -> Result<String, CosimRunDeletionError> {
+    ) -> Result<Option<String>, CosimRunDeletionError> {
         let pool = self.pool.clone();
         let user = user.0.clone();
         tokio::task::spawn_blocking(move || {
             let mut conn = pool.get().map_err(RepoError::Pool)?;
-            conn.immediate_transaction::<String, CosimRunDeletionError, _>(|conn| {
+            conn.immediate_transaction::<Option<String>, CosimRunDeletionError, _>(|conn| {
                 #[derive(QueryableByName)]
                 struct Preview {
                     #[diesel(sql_type = Text)]
@@ -562,7 +587,7 @@ impl CosimRunRepo {
                     .ok_or(CosimRunDeletionError::InvalidDeletionToken)?;
                 let run = scoped_run_record(conn, &user, run_id)?;
                 if run.deleted_at_ms.is_some() {
-                    return Ok(run.work_dir);
+                    return Ok(unshared_work_dir(conn, &run.work_dir)?);
                 }
                 if matches!(run.status.as_str(), "queued" | "running") {
                     return Err(CosimRunDeletionError::RunBusy);
@@ -637,7 +662,7 @@ impl CosimRunRepo {
                     .bind::<Text, _>(tombstone)
                     .bind::<Integer, _>(run_id)
                     .execute(conn)?;
-                Ok(run.work_dir)
+                Ok(unshared_work_dir(conn, &run.work_dir)?)
             })
         })
         .await
@@ -660,6 +685,17 @@ impl CosimRunRepo {
         .await
         .map_err(RepoError::Join)?
     }
+}
+
+/// 旧版运行可能共享目录；只回收不再被任何用户存活运行引用的目录。
+fn unshared_work_dir(conn: &mut SqliteConnection, directory: &str) -> RepoResult<Option<String>> {
+    let held = schema::cosim_runs::table
+        .filter(schema::cosim_runs::work_dir.eq(directory))
+        .filter(schema::cosim_runs::deleted_at_ms.is_null())
+        .select(schema::cosim_runs::id)
+        .first::<i32>(conn)
+        .optional()?;
+    Ok(held.is_none().then(|| directory.to_owned()))
 }
 
 fn scoped_run_record(
@@ -865,6 +901,7 @@ fn freeze_inputs(
                         .on(schema::workspaces::id.eq(schema::model_versions::workspace_id)),
                 )
                 .filter(schema::model_versions::id.eq(version_id))
+                .filter(schema::model_versions::deleted_at_ms.is_null())
                 .filter(schema::workspaces::session_id.eq(input.session_id))
                 .select(schema::model_versions::content_hash)
                 .first::<String>(conn)

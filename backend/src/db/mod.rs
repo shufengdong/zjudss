@@ -69,7 +69,7 @@ pub fn recover_interrupted_runs(
         #[diesel(sql_type = diesel::sql_types::Text)]
         work_dir: String,
     }
-    let work_dirs = diesel::sql_query("SELECT r.work_dir FROM cosim_runs r WHERE r.status IN ('queued','running') AND NOT EXISTS (SELECT 1 FROM cosim_result_datasets d WHERE d.run_id=r.id)").load::<WorkDir>(conn)?;
+    let work_dirs = diesel::sql_query("SELECT r.work_dir FROM cosim_runs r WHERE r.status IN ('queued','running') AND NOT EXISTS (SELECT 1 FROM cosim_result_datasets d WHERE d.run_id=r.id) AND NOT EXISTS (SELECT 1 FROM cosim_runs owner WHERE owner.work_dir=r.work_dir AND owner.id<>r.id AND owner.deleted_at_ms IS NULL AND owner.status='succeeded')").load::<WorkDir>(conn)?;
     repositories::recover_interrupted_workflows(conn, now_ms)?;
     conn.batch_execute(&format!(
         "UPDATE cosim_runs

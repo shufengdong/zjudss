@@ -50,7 +50,7 @@ impl DataResourceRepo {
                 .get_result::<Count>(&mut conn)?
                 .value;
             let frozen = diesel::sql_query(
-                "SELECT (SELECT count(*) FROM workflow_input_snapshots WHERE resource_id=?1) + (SELECT count(*) FROM cosim_runs r,json_each(r.input_snapshot_json,'$.inputs') j WHERE json_extract(j.value,'$.artifact_id')=(SELECT normalized_artifact_id FROM data_resources WHERE id=?1)) value",
+                "SELECT (SELECT count(*) FROM workflow_input_snapshots WHERE resource_id=?1) + (SELECT count(*) FROM cosim_runs r,json_each(r.input_snapshot_json,'$.inputs') j WHERE r.deleted_at_ms IS NULL AND json_extract(j.value,'$.artifact_id')=(SELECT normalized_artifact_id FROM data_resources WHERE id=?1)) value",
             )
             .bind::<Text, _>(&id)
             .get_result::<Count>(&mut conn)?

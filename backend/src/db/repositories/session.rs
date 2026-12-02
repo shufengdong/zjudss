@@ -325,8 +325,7 @@ impl SessionRepo {
             let mut conn = pool.get().map_err(RepoError::Pool)?;
             #[derive(QueryableByName)]
             struct WorkDir { #[diesel(sql_type = Text)] work_dir: String }
-            let work_dirs = diesel::sql_query("SELECT r.work_dir FROM cosim_runs r JOIN sessions s ON s.id=r.session_id WHERE s.id=?1 AND s.user_id=?2 AND r.deleted_at_ms IS NULL")
-                .bind::<Integer,_>(session_id).bind::<Text,_>(&user_id.0).load::<WorkDir>(&mut conn)?;
+            let mut work_dirs = Vec::new();
             let result = conn.immediate_transaction::<Vec<i32>, RepoError, _>(|conn| {
                 let status = schema::sessions::table
                     .filter(schema::sessions::id.eq(session_id))
@@ -341,6 +340,9 @@ impl SessionRepo {
                 if status != "live" && status != "deleting" {
                     return Err(RepoError::InvalidState("session_deleting".into()));
                 }
+                // 持有者检查必须与删除共用写锁，确保并发删除的最后持有者回收共享目录。
+                work_dirs = diesel::sql_query("SELECT r.work_dir FROM cosim_runs r JOIN sessions s ON s.id=r.session_id WHERE s.id=?1 AND s.user_id=?2 AND r.deleted_at_ms IS NULL AND NOT EXISTS (SELECT 1 FROM cosim_runs owner WHERE owner.work_dir=r.work_dir AND owner.session_id<>r.session_id AND owner.deleted_at_ms IS NULL)")
+                    .bind::<Integer,_>(session_id).bind::<Text,_>(&user_id.0).load::<WorkDir>(conn)?;
                 if status == "deleting" {
                     // The immediate transaction keeps the session hidden as `deleting` from other
                     // connections. Locally restoring `live` lets FK cleanup perform its required

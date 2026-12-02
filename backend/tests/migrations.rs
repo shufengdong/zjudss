@@ -449,10 +449,8 @@ async fn cosim_audit_cleanup_migration_repairs_deleted_refs_and_preserves_live_b
     }
     let before = service.get_usage(1).await.unwrap();
     assert_eq!(before.used_artifacts, 2);
-    pool.get()
-        .unwrap()
-        .run_pending_migrations(MIGRATIONS)
-        .unwrap();
+    // 本用例只验证迁移 10；后续旧结果索引迁移由独立回归覆盖。
+    pool.get().unwrap().run_next_migration(MIGRATIONS).unwrap();
     let report = service
         .collect_unreferenced()
         .await

@@ -830,3 +830,332 @@ fn object_files(path: &Path) -> usize {
         })
         .sum()
 }
+
+// 使用真正没有 artifact/result_dataset 字段的旧 schema，避免把 V5 新运行误当作迁移数据。
+fn legacy_success_fixture() -> (Fixture, PathBuf) {
+    use diesel_migrations::MigrationHarness;
+    use sha2::{Digest, Sha256};
+    let f = fixture("snap");
+    let work = f.root.path().join("cosim-runs/1-r1-1700000000-42");
+    let result = work.join("result");
+    std::fs::create_dir_all(&result).unwrap();
+    let path = result.join("bus_voltage.parquet");
+    let batch = RecordBatch::try_from_iter(vec![(
+        "voltage",
+        Arc::new(arrow_array::Float64Array::from(vec![1.0, 2.0])) as arrow_array::ArrayRef,
+    )])
+    .unwrap();
+    let properties = parquet::file::properties::WriterProperties::builder()
+        .set_compression(parquet::basic::Compression::SNAPPY)
+        .build();
+    let mut writer = parquet::arrow::ArrowWriter::try_new(
+        std::fs::File::create(&path).unwrap(),
+        batch.schema(),
+        Some(properties),
+    )
+    .unwrap();
+    writer.write(&batch).unwrap();
+    writer.close().unwrap();
+    let metadata = ParquetInspector::metadata(&path).unwrap();
+    let (schema, schema_hash) = zjudss::application::datasets::schema_json_and_hash(&metadata);
+    let sha = hex::encode(Sha256::digest(std::fs::read(&path).unwrap()));
+    let mut connection = f.pool.get().unwrap();
+    while connection
+        .applied_migrations()
+        .unwrap()
+        .iter()
+        .any(|version| version.to_string().as_str() > "00000000000003")
+    {
+        connection
+            .revert_last_migration(zjudss::db::MIGRATIONS)
+            .unwrap();
+    }
+    diesel::sql_query("INSERT INTO cosim_runs(id,session_id,study_id,study_revision,client_run_id,status,stage,helics_snapshot_id,config_sha256,work_dir,result_dir,report_dir,created_at_ms,finished_at_ms) VALUES(1,1,1,1,'old-success','succeeded','succeeded','snap',?1,?2,?3,?4,1,2)")
+        .bind::<diesel::sql_types::Text,_>("a".repeat(64))
+        .bind::<diesel::sql_types::Text,_>(work.to_str().unwrap())
+        .bind::<diesel::sql_types::Text,_>(result.to_str().unwrap())
+        .bind::<diesel::sql_types::Text,_>(work.join("report").to_str().unwrap())
+        .execute(&mut connection).unwrap();
+    diesel::sql_query("INSERT INTO cosim_result_datasets(id,run_id,dataset,file_name,schema_json,schema_hash,row_count,size_bytes,sha256,created_at_ms) VALUES(1,1,'bus_voltage','bus_voltage.parquet',?1,?2,2,?3,?4,2)")
+        .bind::<diesel::sql_types::Text,_>(schema)
+        .bind::<diesel::sql_types::Text,_>(schema_hash)
+        .bind::<diesel::sql_types::BigInt,_>(metadata.size_bytes as i64)
+        .bind::<diesel::sql_types::Text,_>(sha)
+        .execute(&mut connection).unwrap();
+    connection
+        .run_pending_migrations(zjudss::db::MIGRATIONS)
+        .unwrap();
+    drop(connection);
+    (f, path)
+}
+
+#[tokio::test]
+async fn pre_cas_schema_success_adopts_a_unified_dataset_without_duplicate_refs() {
+    let (f, old_path) = legacy_success_fixture();
+    let bytes = std::fs::read(&old_path).unwrap();
+    assert!(
+        f.service.get(&f.user.id, 1).await.unwrap().datasets[0]
+            .dataset_id
+            .is_none()
+    );
+    let path = f
+        .service
+        .dataset_path(&f.user.id, 1, "bus_voltage")
+        .await
+        .unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    let view = f.service.get(&f.user.id, 1).await.unwrap();
+    let dataset_id = view.datasets[0]
+        .dataset_id
+        .as_ref()
+        .expect("真正旧 schema 迁入后也必须有统一 datasetId")
+        .parse()
+        .unwrap();
+    let datasets = DatasetService::new(
+        ResultRepo::new(f.pool.clone()),
+        f.artifacts.clone(),
+        MessageRepo::new(f.pool.clone()),
+        EventBus::new(),
+    );
+    assert_eq!(
+        datasets
+            .page(&f.user, dataset_id, Some(10), None, &[])
+            .await
+            .unwrap()
+            .rows
+            .len(),
+        2
+    );
+    assert_eq!(f.artifacts.get_usage(1).await.unwrap().used_artifacts, 1);
+    assert_eq!(
+        f.service
+            .dataset_path(&f.user.id, 1, "bus_voltage")
+            .await
+            .unwrap(),
+        path
+    );
+    assert_eq!(f.artifacts.get_usage(1).await.unwrap().used_artifacts, 1);
+    datasets.delete(&f.user, dataset_id).await.unwrap();
+    assert!(
+        !path.exists(),
+        "审计桥接不得额外 retain，否则单结果删除不能回收 blob"
+    );
+    assert!(old_path.exists(), "迁入不得提前删除旧目录");
+    let preview = f.service.preview_deletion(&f.user.id, 1).await.unwrap();
+    f.service
+        .delete(&f.user.id, 1, &preview.impact_token)
+        .await
+        .unwrap();
+    assert!(!old_path.exists());
+    SessionRepo::new(f.pool.clone())
+        .delete(&f.user.id, 1)
+        .await
+        .unwrap();
+    assert_eq!(f.artifacts.get_usage(1).await.unwrap().used_artifacts, 0);
+}
+
+fn insert_shared_legacy_run(f: &Fixture, status: &str) {
+    diesel::sql_query("INSERT INTO cosim_runs(id,session_id,study_id,study_revision,client_run_id,status,stage,helics_snapshot_id,config_sha256,work_dir,result_dir,report_dir,created_at_ms) SELECT 2,session_id,study_id,study_revision,'old-collision',?1,?1,helics_snapshot_id,config_sha256,work_dir,result_dir,report_dir,3 FROM cosim_runs WHERE id=1")
+        .bind::<diesel::sql_types::Text,_>(status)
+        .execute(&mut f.pool.get().unwrap()).unwrap();
+}
+
+#[tokio::test]
+async fn restart_preserves_successful_result_shared_with_interrupted_legacy_run() {
+    let (f, old_path) = legacy_success_fixture();
+    insert_shared_legacy_run(&f, "queued");
+    zjudss::db::recover_interrupted_runs(&mut f.pool.get().unwrap(), 10).unwrap();
+    assert!(
+        old_path.exists(),
+        "恢复同目录旧 queued 运行不得删除成功结果"
+    );
+    assert_eq!(f.service.get(&f.user.id, 2).await.unwrap().status, "failed");
+    assert_eq!(
+        f.service
+            .dataset_page(&f.user.id, 1, "bus_voltage", 0, 10)
+            .await
+            .unwrap()
+            .rows
+            .len(),
+        2
+    );
+}
+
+#[tokio::test]
+async fn deleting_failed_legacy_run_preserves_shared_success_until_last_owner_deleted() {
+    let (f, old_path) = legacy_success_fixture();
+    insert_shared_legacy_run(&f, "failed");
+    let preview = f.service.preview_deletion(&f.user.id, 2).await.unwrap();
+    f.service
+        .delete(&f.user.id, 2, &preview.impact_token)
+        .await
+        .unwrap();
+    assert!(
+        old_path.exists(),
+        "删除失败旧运行不得删除另一成功运行的共享目录"
+    );
+    assert_eq!(
+        f.service
+            .dataset_page(&f.user.id, 1, "bus_voltage", 0, 10)
+            .await
+            .unwrap()
+            .rows
+            .len(),
+        2
+    );
+    let preview = f.service.preview_deletion(&f.user.id, 1).await.unwrap();
+    f.service
+        .delete(&f.user.id, 1, &preview.impact_token)
+        .await
+        .unwrap();
+    assert!(!old_path.exists(), "最后一个目录持有者删除后应回收旧文件");
+    f.artifacts.collect_unreferenced().await.unwrap();
+    assert_eq!(f.artifacts.get_usage(1).await.unwrap().used_artifacts, 0);
+}
+
+#[tokio::test]
+async fn upgrade_bridges_previously_adopted_legacy_result_without_another_retain() {
+    use diesel_migrations::MigrationHarness;
+    let (f, old_path) = legacy_success_fixture();
+    {
+        let mut connection = f.pool.get().unwrap();
+        while connection
+            .applied_migrations()
+            .unwrap()
+            .iter()
+            .any(|version| version.to_string().as_str() > "00000000000010")
+        {
+            connection
+                .revert_last_migration(zjudss::db::MIGRATIONS)
+                .unwrap();
+        }
+    }
+    let staged = f
+        .artifacts
+        .store()
+        .stage(std::fs::File::open(&old_path).unwrap(), Default::default())
+        .unwrap();
+    let artifact = f
+        .artifacts
+        .commit(
+            1,
+            staged,
+            zjudss::application::ArtifactMetadata {
+                format: "parquet".into(),
+                media_type: Some("application/vnd.apache.parquet".into()),
+            },
+        )
+        .await
+        .unwrap();
+    diesel::sql_query("UPDATE cosim_result_datasets SET artifact_id=?1 WHERE id=1")
+        .bind::<diesel::sql_types::Integer, _>(artifact.id)
+        .execute(&mut f.pool.get().unwrap())
+        .unwrap();
+    zjudss::db::run_migrations(&mut f.pool.get().unwrap()).unwrap();
+    let view = f.service.get(&f.user.id, 1).await.unwrap();
+    let dataset_id = view.datasets[0]
+        .dataset_id
+        .as_ref()
+        .expect("已被旧代码收养的结果也必须在升级时补齐 datasetId")
+        .parse()
+        .unwrap();
+    let datasets = DatasetService::new(
+        ResultRepo::new(f.pool.clone()),
+        f.artifacts.clone(),
+        MessageRepo::new(f.pool.clone()),
+        EventBus::new(),
+    );
+    assert_eq!(
+        datasets
+            .page(&f.user, dataset_id, Some(10), None, &[])
+            .await
+            .unwrap()
+            .rows
+            .len(),
+        2
+    );
+    assert_eq!(f.artifacts.get_usage(1).await.unwrap().used_artifacts, 1);
+    let path = f
+        .service
+        .dataset_path(&f.user.id, 1, "bus_voltage")
+        .await
+        .unwrap();
+    datasets.delete(&f.user, dataset_id).await.unwrap();
+    assert!(!path.exists(), "数据修复迁移不能增加第二份 artifact 引用");
+    assert_eq!(f.artifacts.get_usage(1).await.unwrap().used_artifacts, 0);
+}
+
+fn share_legacy_directory_with_another_user(f: &Fixture) {
+    f.pool.get().unwrap().batch_execute("INSERT INTO storage_scopes(id,kind,scope_key,created_at_ms) VALUES(2,'user','u2',1); INSERT INTO users(id,name,password_hash,storage_scope_id,created_at_ms) VALUES('u2','Two','x',2,1); INSERT INTO sessions(id,title,created_at_ms,updated_at_ms,user_id) VALUES(2,'其他会话',1,1,'u2'); INSERT INTO cosim_studies(id,session_id,template_case_id,helics_snapshot_id,status,revision,intent_json,config_json,created_at_ms,updated_at_ms) VALUES(2,2,'case','snap','confirmed',1,'{}','{}',1,1); INSERT INTO cosim_runs(id,session_id,study_id,study_revision,client_run_id,status,stage,helics_snapshot_id,config_sha256,work_dir,result_dir,report_dir,created_at_ms) SELECT 2,2,2,study_revision,'other-user','succeeded','succeeded',helics_snapshot_id,config_sha256,work_dir,result_dir,report_dir,3 FROM cosim_runs WHERE id=1; INSERT INTO cosim_result_datasets(run_id,dataset,file_name,schema_json,schema_hash,row_count,size_bytes,sha256,created_at_ms) SELECT 2,dataset,file_name,schema_json,schema_hash,row_count,size_bytes,sha256,created_at_ms FROM cosim_result_datasets WHERE run_id=1;").unwrap();
+}
+
+#[tokio::test]
+async fn session_deletion_preserves_legacy_directory_owned_by_another_user() {
+    let (f, old_path) = legacy_success_fixture();
+    share_legacy_directory_with_another_user(&f);
+    let sessions = SessionRepo::new(f.pool.clone());
+    sessions.delete(&f.user.id, 1).await.unwrap();
+    assert!(
+        old_path.exists(),
+        "会话删除必须保护其他用户仍持有的历史目录"
+    );
+    assert_eq!(
+        f.service
+            .dataset_page(&UserId("u2".into()), 2, "bus_voltage", 0, 10)
+            .await
+            .unwrap()
+            .rows
+            .len(),
+        2
+    );
+    sessions.delete(&UserId("u2".into()), 2).await.unwrap();
+    assert!(!old_path.exists());
+    f.artifacts.collect_unreferenced().await.unwrap();
+    assert_eq!(f.artifacts.get_usage(2).await.unwrap().used_artifacts, 0);
+}
+
+// Both deletions reach BEGIN before either obtains SQLite's write lock. A holder
+// check before that lock would make both callers leave the shared directory.
+#[tokio::test]
+async fn concurrent_session_deletions_reclaim_the_last_shared_legacy_directory() {
+    use diesel::{Connection, connection::InstrumentationEvent};
+    use std::sync::Condvar;
+    use std::time::Duration;
+
+    let (f, old_path) = legacy_success_fixture();
+    share_legacy_directory_with_another_user(&f);
+    let gate = Arc::new((Mutex::new(0usize), Condvar::new()));
+    let mut connections = Vec::new();
+    for _ in 0..8 {
+        let mut connection = f.pool.get().unwrap();
+        let gate = gate.clone();
+        let mut first_transaction = true;
+        connection.set_instrumentation(move |event: InstrumentationEvent<'_>| {
+            if matches!(event, InstrumentationEvent::BeginTransaction { depth, .. } if depth.get() == 1)
+                && first_transaction
+            {
+                first_transaction = false;
+                let (mutex, ready) = &*gate;
+                let mut arrived = mutex.lock().unwrap();
+                *arrived += 1;
+                ready.notify_all();
+                let (arrived, _) = ready
+                    .wait_timeout_while(arrived, Duration::from_secs(5), |count| *count < 2)
+                    .unwrap();
+                assert_eq!(*arrived, 2, "both deletions must reach the write lock");
+            }
+        });
+        connections.push(connection);
+    }
+    drop(connections);
+
+    let sessions = SessionRepo::new(f.pool.clone());
+    let other = UserId("u2".into());
+    let (first, second) = tokio::join!(sessions.delete(&f.user.id, 1), sessions.delete(&other, 2));
+    first.unwrap();
+    second.unwrap();
+    assert!(
+        !old_path.exists(),
+        "最后持有者并发删除后必须回收共享历史目录"
+    );
+}

@@ -346,7 +346,9 @@ impl CosimExecutionService {
             .delete_run(user, id, token_hash, now_ms())
             .await
             .map_err(map_deletion)?;
-        crate::db::cleanup_cosim_work_dir(&work_dir);
+        if let Some(work_dir) = work_dir {
+            crate::db::cleanup_cosim_work_dir(&work_dir);
+        }
         Ok(())
     }
 

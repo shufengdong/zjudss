@@ -9,9 +9,10 @@ V4 不迁移或兼容任何旧数据库。切换前停止服务，备份后同�
 执行唯一 initial migration；只删除其中一项会留下无法解释的 artifact 或元数据，禁止启动。确认新版本稳定前保留备份，
 但不能把旧库或旧 artifact 混入 V4 目录。`backend/resources/init_users.csv` 必须为 `ID,NAME`；初始密码等于 ID。
 种子 SHA-256 变化会让已有库启动失败，此时也必须再次同时重置数据库和 `DATA_DIR`。V5 新增 `00000000000005_aoe_strategy_bundle`、`00000000000006_source_kind_check`、
-`00000000000007_result_datasets_cosim`、`00000000000008_comparison_dataset_pair`、`00000000000009_cosim_run_deletion`
-和 `00000000000010_cosim_audit_cleanup`；最后一项只清理已删除联仿结果的残留审计 artifact 引用，使 GC 和重启可继续，
-不重复释放配额，不改动存活结果。若开发库由不兼容 schema 构建，仍必须执行这套空库重置，不能只替换
+`00000000000007_result_datasets_cosim`、`00000000000008_comparison_dataset_pair`、`00000000000009_cosim_run_deletion`、
+`00000000000010_cosim_audit_cleanup` 和 `00000000000011_cosim_legacy_datasets`。迁移 10 只清理已删除联仿结果的残留
+审计 artifact 引用，使 GC 和重启可继续，不重复释放配额，不改动存活结果；迁移 11 为已经迁入 CAS 的旧成功结果
+补齐普通数据集索引，不重复持有引用，down 不拆除已发布血缘。若开发库由不兼容 schema 构建，仍必须执行这套空库重置，不能只替换
 二进制或只清空其中一侧。
 
 ## Required configuration
