@@ -28,6 +28,8 @@ vi.mock('../../api/client', () => ({
   listCosimRuns: vi.fn().mockResolvedValue([]),
   startCosimRun: vi.fn(),
   cancelCosimRun: vi.fn().mockResolvedValue(undefined),
+  previewCosimRunDeletion: vi.fn(),
+  deleteCosimRun: vi.fn().mockResolvedValue(undefined),
   cosimRunRows: vi.fn().mockResolvedValue({ columns: ['tick','v_mag_v'], rows: [[0,1.0]], offset: 0, nextOffset: null }),
   cosimRunDownloadUrl: (id: number, name: string) => `/api/cosim-runs/${id}/datasets/${name}/download`,
 }))
@@ -123,6 +125,31 @@ it('shows confirmed study runs and previews result rows', async () => {
   expect(await screen.findByText('v_mag_v')).toBeInTheDocument()
 })
 
+
+it('previews and confirms deletion of a terminal run', async () => {
+  const confirmed = { ...view, status: 'confirmed', confirmedAtMs: 2 }
+  const api = await import('../../api/client')
+  const run = {
+    id: 9, sessionId: 1, studyId: 1, studyRevision: 1, clientRunId: 'run-1', status: 'succeeded', stage: 'succeeded',
+    helicsSnapshotId: 'snap-1', configSha256: 'a'.repeat(64), createdAtMs: 1, startedAtMs: 1, finishedAtMs: 2, error: null,
+    datasets: [{ name: 'bus_voltage', fileName: 'bus_voltage.parquet', schema: [], schemaHash: 'b'.repeat(64), rowCount: 1, sizeBytes: 100, sha256: 'c'.repeat(64) }],
+  }
+  let deleted = false
+  vi.mocked(api.getCosimStudy).mockResolvedValue(confirmed)
+  vi.mocked(api.listCosimRuns).mockImplementation(async () => deleted ? [] : [run])
+  vi.mocked(api.previewCosimRunDeletion).mockResolvedValue({
+    impactToken: 'token', expiresAt: 'soon',
+    impact: { status: 'succeeded', resultCount: 1, resultBytes: 100, inputArtifactCount: 2, derivedReferenceCount: 0, promotedReferenceCount: 0, resultIds: [11] },
+  })
+  vi.mocked(api.deleteCosimRun).mockImplementation(async () => { deleted = true })
+  render(<CosimStudyWorkbench sessionId="1" studyId={1} onClose={vi.fn()} notify={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('button', { name: '删除运行' }))
+  expect(await screen.findByText(/1 个结果数据集（100 B）/)).toBeInTheDocument()
+  expect(screen.getByText(/2 个冻结输入 artifact/)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '确认删除' }))
+  await waitFor(() => expect(api.deleteCosimRun).toHaveBeenCalledWith(9, 'token'))
+  await waitFor(() => expect(screen.queryByRole('button', { name: '删除运行' })).not.toBeInTheDocument())
+})
 
 it('selects an older confirmed study after reopening a newer draft', async () => {
   const api = await import('../../api/client')

@@ -88,6 +88,7 @@ fn result_datasets_cosim_migration_preserves_run_rows_and_backfills_artifacts() 
     let mut connection = database();
     connection.revert_last_migration(MIGRATIONS).unwrap();
     connection.revert_last_migration(MIGRATIONS).unwrap();
+    connection.revert_last_migration(MIGRATIONS).unwrap();
     seed_pre_cosim_migration_data(&mut connection);
 
     connection.run_pending_migrations(MIGRATIONS).unwrap();
@@ -134,6 +135,7 @@ fn result_datasets_cosim_migration_preserves_run_rows_and_backfills_artifacts() 
 
     connection.revert_last_migration(MIGRATIONS).unwrap();
     connection.revert_last_migration(MIGRATIONS).unwrap();
+    connection.revert_last_migration(MIGRATIONS).unwrap();
     assert_eq!(
         count(
             &mut connection,
@@ -173,8 +175,65 @@ fn result_datasets_cosim_migration_preserves_run_rows_and_backfills_artifacts() 
 }
 
 #[test]
+fn cosim_run_deletion_migration_adds_tombstone_and_preview_state() {
+    let mut connection = database();
+    assert_eq!(
+        count(
+            &mut connection,
+            "SELECT count(*) count FROM pragma_table_info('cosim_runs') WHERE name IN ('deleted_at_ms','tombstone_json')"
+        ),
+        2
+    );
+    assert_eq!(
+        count(
+            &mut connection,
+            "SELECT count(*) count FROM sqlite_master WHERE type='table' AND name='cosim_run_deletion_previews'"
+        ),
+        1
+    );
+    assert_eq!(
+        count(
+            &mut connection,
+            "SELECT count(*) count FROM pragma_table_info('cosim_result_datasets') WHERE name='deleted_at_ms'"
+        ),
+        1
+    );
+    connection.revert_last_migration(MIGRATIONS).unwrap();
+    assert_eq!(
+        count(
+            &mut connection,
+            "SELECT count(*) count FROM pragma_table_info('cosim_runs') WHERE name IN ('deleted_at_ms','tombstone_json')"
+        ),
+        0
+    );
+    assert_eq!(
+        count(
+            &mut connection,
+            "SELECT count(*) count FROM sqlite_master WHERE type='table' AND name='cosim_run_deletion_previews'"
+        ),
+        0
+    );
+    assert_eq!(
+        count(
+            &mut connection,
+            "SELECT count(*) count FROM pragma_table_info('cosim_result_datasets') WHERE name='deleted_at_ms'"
+        ),
+        0
+    );
+    connection.run_pending_migrations(MIGRATIONS).unwrap();
+    assert_eq!(
+        count(
+            &mut connection,
+            "SELECT count(*) count FROM pragma_table_info('cosim_runs') WHERE name IN ('deleted_at_ms','tombstone_json')"
+        ),
+        2
+    );
+}
+
+#[test]
 fn comparison_dataset_pair_migration_preserves_run_rows_and_removes_dataset_rows_on_down() {
     let mut connection = database();
+    connection.revert_last_migration(MIGRATIONS).unwrap();
     connection.revert_last_migration(MIGRATIONS).unwrap();
     connection
         .batch_execute(
@@ -246,6 +305,7 @@ fn comparison_dataset_pair_migration_preserves_run_rows_and_removes_dataset_rows
         1
     );
 
+    connection.revert_last_migration(MIGRATIONS).unwrap();
     connection.revert_last_migration(MIGRATIONS).unwrap();
     assert_eq!(
         count(

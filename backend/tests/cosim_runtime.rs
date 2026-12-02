@@ -515,6 +515,49 @@ async fn concurrent_requests_have_distinct_exclusive_work_directories() {
 
 #[cfg(feature = "e2e-test")]
 #[tokio::test]
+async fn terminal_run_deletion_previews_releases_results_and_hides_run() {
+    let f = fixture("snap");
+    let run = f
+        .service
+        .start(
+            &f.user,
+            1,
+            StartCosimRunRequest {
+                client_run_id: "delete-me".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let done = finish(&f, run.id).await;
+    assert_eq!(done.status, "succeeded", "{:?}", done.error);
+    let before = f.artifacts.get_usage(1).await.unwrap();
+    let preview = f
+        .service
+        .preview_deletion(&f.user.id, run.id)
+        .await
+        .unwrap();
+    assert_eq!(preview.impact.status, "succeeded");
+    assert_eq!(preview.impact.result_count, done.datasets.len() as i64);
+    assert_eq!(preview.impact.result_ids.len(), done.datasets.len());
+    f.service
+        .delete(&f.user.id, run.id, &preview.impact_token)
+        .await
+        .unwrap();
+    let missing = f.service.get(&f.user.id, run.id).await.unwrap_err();
+    assert_eq!(missing.code(), "not_found");
+    assert!(
+        f.service
+            .list_for_study(&f.user.id, 1)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let after = f.artifacts.get_usage(1).await.unwrap();
+    assert!(after.used_artifacts < before.used_artifacts);
+    assert!(after.used_bytes < before.used_bytes);
+}
+
+#[tokio::test]
 async fn cancelled_publication_rolls_back_artifacts_and_datasets() {
     let f = fixture("snap");
     let gate = zjudss::testing::RunControlGate::result_publication(f.root.path(), 1);

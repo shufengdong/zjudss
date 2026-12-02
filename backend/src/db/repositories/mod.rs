@@ -42,7 +42,8 @@ pub use chart_view::{
 pub use comparison::ComparisonRepo;
 pub(crate) use cosim_run::CosimArtifactOutputs;
 pub use cosim_run::{
-    CosimRunAggregate, CosimRunRepo, FrozenCosimInput, NewCosimDataset, NewCosimRun,
+    CosimRunAggregate, CosimRunDeletionError, CosimRunDeletionImpact, CosimRunRepo,
+    FrozenCosimInput, NewCosimDataset, NewCosimRun,
 };
 pub use cosim_study::{
     CosimStudyAggregate, CosimStudyRepo, CosimStudyRevisionUpdate, NewCosimStudy,

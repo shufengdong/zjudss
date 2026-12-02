@@ -475,6 +475,8 @@ Arrow 字段允许可空标记，但必填列实际出现空值仍被拒绝；�
 | `POST` | `/api/cosim-studies/{id}/runs` | 以 `clientRunId` 启动已确认配置；幂等重放返回同一运行 |
 | `GET` | `/api/cosim-studies/{id}/runs` | 列出该研究的运行 |
 | `GET` | `/api/cosim-runs/{id}` | 状态、stage、脱敏错误与 dataset 清单 |
+| `DELETE` | `/api/cosim-runs/{id}?impactToken=...` | 删除终态运行并释放结果/输入 artifact；token 失效或影响变化返回 409 |
+| `POST` | `/api/cosim-runs/{id}/deletion-preview` | 计算结果数/字节、输入 artifact、下游派生/提升引用并签发 5 分钟 token |
 | `POST` | `/api/cosim-runs/{id}/cancel` | 终止联邦进程组；终态不可再次取消 |
 | `GET` | `/api/cosim-runs/{id}/datasets/{name}/rows` | 分页读取结果 Parquet（最多 500 行） |
 | `GET` | `/api/cosim-runs/{id}/datasets/{name}/download` | Snappy Parquet 下载 |
@@ -482,6 +484,10 @@ Arrow 字段允许可空标记，但必填列实际出现空值仍被拒绝；�
 运行只接受 `confirmed` 配置。执行器把每网络 model version Parquet 导出到
 `DATA_DIR/cosim-runs` 私有树，调用 `cosim compose` 生成案例，再通过
 `CosimEngine::run` 启动联邦；成功后才写入 dataset 行。失败或取消不发布部分结果。
+终态运行删除要求 `deletion-preview` 签发的当前影响 token；queued/running 返回 `run_busy`，仍被 pending/running
+分析使用时返回 `result_busy`。删除事务释放结果、旧 cosim 审计结果和冻结输入 artifact，tombstone 普通
+`result_datasets` 与 `cosim_runs` 并保留血缘；提交后清理私有工作目录。会话删除把未终态联仿运行置为 cancelled，
+统计并入普通 run/result 数量，并释放相同 artifact 引用与工作目录；已删除联仿运行不重复计数或释放。
 
 联仿最终确认只经用户操作的 REST/UI 完成，Agent 不暴露确认工具。Agent 的更新、启动、研究和运行发现、运行读取和结果读取均限当前会话；`list_cosim_studies` 分页返回最新研究，`list_cosim_runs` 返回指定研究的运行和已发布 `datasetId`；同用户跨会话资源返回 `not_found`。启动还要求当前消息明确仿真授权，否则工具返回 `cosim_run_authorization_required`；确认状态仍由运行服务验证。
 

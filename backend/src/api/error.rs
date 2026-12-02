@@ -539,7 +539,11 @@ impl From<CosimRunError> for ApiError {
             | "cosim_study_state"
             | "cosim_run_state"
             | "idempotency_conflict"
-            | "cosim_run_cancelled" => StatusCode::CONFLICT,
+            | "cosim_run_cancelled"
+            | "run_busy"
+            | "result_busy"
+            | "invalid_deletion_impact_token"
+            | "deletion_impact_changed" => StatusCode::CONFLICT,
             "run_queue_full" => StatusCode::TOO_MANY_REQUESTS,
             "storage_quota_exceeded" => StatusCode::PAYLOAD_TOO_LARGE,
             "internal_error" => StatusCode::INTERNAL_SERVER_ERROR,
@@ -565,6 +569,10 @@ mod tests {
     async fn cosim_capacity_and_snapshot_errors_keep_the_public_status_contract() {
         for (code, expected) in [
             ("cosim_snapshot_stale", StatusCode::CONFLICT),
+            ("run_busy", StatusCode::CONFLICT),
+            ("result_busy", StatusCode::CONFLICT),
+            ("invalid_deletion_impact_token", StatusCode::CONFLICT),
+            ("deletion_impact_changed", StatusCode::CONFLICT),
             ("run_queue_full", StatusCode::TOO_MANY_REQUESTS),
             ("storage_quota_exceeded", StatusCode::PAYLOAD_TOO_LARGE),
         ] {

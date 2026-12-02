@@ -184,6 +184,8 @@ export const startCosimRun=(studyId:number,clientRunId:string)=>request<import('
 export const listCosimRuns=(studyId:number)=>request<import('../types').CosimRunView[]>(`/api/cosim-studies/${studyId}/runs`)
 export const getCosimRun=(id:number)=>request<import('../types').CosimRunView>(`/api/cosim-runs/${id}`)
 export const cancelCosimRun=(id:number)=>request<void>(`/api/cosim-runs/${id}/cancel`,{method:'POST'},async()=>undefined)
+export const previewCosimRunDeletion=(id:number)=>request<import('../types').CosimRunDeletionPreview>(`/api/cosim-runs/${id}/deletion-preview`,{method:'POST'})
+export const deleteCosimRun=(id:number,impactToken:string)=>request<void>(`/api/cosim-runs/${id}${params({impactToken})}`,{method:'DELETE'},async()=>undefined)
 export const cosimRunRows=(id:number,name:string,offset=0,limit=100)=>request<import('../types').CosimDatasetPage>(`/api/cosim-runs/${id}/datasets/${encodeURIComponent(name)}/rows?offset=${offset}&limit=${limit}`)
 export const cosimRunDownloadUrl=(id:number,name:string)=>`/api/cosim-runs/${id}/datasets/${encodeURIComponent(name)}/download`
 

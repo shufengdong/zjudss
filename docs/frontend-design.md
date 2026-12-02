@@ -226,7 +226,7 @@ accessible name，并通过 `aria-expanded` 暴露状态；窄屏模型表工作
 不接触路径、命令或任意脚本。
 
 确认后的联合仿真工作台显示运行列表、状态/stage、错误和结果 dataset；可启动运行、
-取消 queued/running 运行、分页预览结果并下载 Parquet。界面只使用 runId/dataset
+取消 queued/running 运行、删除终态运行（先显示结果/输入 artifact/下游引用影响并要求确认）、分页预览结果并下载 Parquet。界面只使用 runId/dataset
 稳定 ID，不接触服务器路径。每个结果若返回 `datasetId`，显示“结果工作台”按钮并打开普通
 `DatasetWorkbench`，复用统一分页、下载、分析、图表和删除。比较卡按比较类型显示运行或数据集 ID；Agent 可用
 `compare_simulations` 的 `baselineDatasetId`/`candidateDatasetId` 比较两次 cosim 运行的同名结果，比较详情复用现有

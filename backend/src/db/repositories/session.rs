@@ -325,7 +325,7 @@ impl SessionRepo {
             let mut conn = pool.get().map_err(RepoError::Pool)?;
             #[derive(QueryableByName)]
             struct WorkDir { #[diesel(sql_type = Text)] work_dir: String }
-            let work_dirs = diesel::sql_query("SELECT r.work_dir FROM cosim_runs r JOIN sessions s ON s.id=r.session_id WHERE s.id=?1 AND s.user_id=?2")
+            let work_dirs = diesel::sql_query("SELECT r.work_dir FROM cosim_runs r JOIN sessions s ON s.id=r.session_id WHERE s.id=?1 AND s.user_id=?2 AND r.deleted_at_ms IS NULL")
                 .bind::<Integer,_>(session_id).bind::<Text,_>(&user_id.0).load::<WorkDir>(&mut conn)?;
             let result = conn.immediate_transaction::<Vec<i32>, RepoError, _>(|conn| {
                 let status = schema::sessions::table
@@ -421,10 +421,10 @@ impl SessionRepo {
                        UNION ALL
                        SELECT CAST(json_extract(j.value,'$.artifact_id') AS INTEGER)
                        FROM cosim_runs r,json_each(r.input_snapshot_json,'$.inputs') j
-                       WHERE r.session_id=?1
+                       WHERE r.session_id=?1 AND r.deleted_at_ms IS NULL
                        UNION ALL
                        SELECT d.artifact_id FROM cosim_result_datasets d JOIN cosim_runs r ON r.id=d.run_id
-                       WHERE r.session_id=?1 AND d.artifact_id IS NOT NULL AND d.result_dataset_id IS NULL
+                       WHERE r.session_id=?1 AND r.deleted_at_ms IS NULL AND d.artifact_id IS NOT NULL AND d.result_dataset_id IS NULL
                        UNION ALL
                        SELECT d.artifact_id
                        FROM result_datasets d
@@ -598,8 +598,8 @@ fn session_deletion_impact(
           UNION SELECT normalized_artifact_id FROM data_resources WHERE session_id=?1 AND normalized_artifact_id IS NOT NULL
           UNION SELECT source_artifact_id FROM data_resources WHERE session_id=?1 AND source_artifact_id IS NOT NULL
           UNION SELECT p.pending_artifact_id FROM data_resource_replacement_previews p JOIN data_resources d ON d.id=p.old_resource_id WHERE d.session_id=?1
-          UNION SELECT CAST(json_extract(j.value,'$.artifact_id') AS INTEGER) FROM cosim_runs r,json_each(r.input_snapshot_json,'$.inputs') j WHERE r.session_id=?1
-          UNION SELECT d.artifact_id FROM cosim_result_datasets d JOIN cosim_runs r ON r.id=d.run_id WHERE r.session_id=?1 AND d.artifact_id IS NOT NULL AND d.result_dataset_id IS NULL
+          UNION SELECT CAST(json_extract(j.value,'$.artifact_id') AS INTEGER) FROM cosim_runs r,json_each(r.input_snapshot_json,'$.inputs') j WHERE r.session_id=?1 AND r.deleted_at_ms IS NULL
+          UNION SELECT d.artifact_id FROM cosim_result_datasets d JOIN cosim_runs r ON r.id=d.run_id WHERE r.session_id=?1 AND r.deleted_at_ms IS NULL AND d.artifact_id IS NOT NULL AND d.result_dataset_id IS NULL
           UNION SELECT artifact_id FROM script_resources WHERE session_id=?1
           UNION SELECT script_artifact_id FROM simulation_runs WHERE session_id=?1 AND script_artifact_id IS NOT NULL
           UNION SELECT i.artifact_id FROM workflow_input_snapshots i JOIN managed_workflows w ON w.id=i.workflow_id WHERE w.session_id=?1 AND i.artifact_id IS NOT NULL
@@ -614,8 +614,8 @@ fn session_deletion_impact(
           (SELECT count(*) FROM model_versions v JOIN workspaces w ON w.id=v.workspace_id WHERE w.session_id=?1) AS model_count,
           (SELECT count(*) FROM data_resources WHERE session_id=?1 AND status IN ('live','needs_rename')) AS data_resource_count,
           (SELECT count(*) FROM script_resources WHERE session_id=?1) AS script_count,
-          ((SELECT count(*) FROM simulation_runs WHERE session_id=?1 AND deleted_at_ms IS NULL)+(SELECT count(*) FROM cosim_runs WHERE session_id=?1)) AS run_count,
-          (SELECT count(*) FROM result_datasets d JOIN result_dataset_sources src ON src.dataset_id=d.id WHERE src.session_id=?1 AND d.deleted_at_ms IS NULL)+(SELECT count(*) FROM cosim_result_datasets d JOIN cosim_runs r ON r.id=d.run_id WHERE r.session_id=?1 AND d.result_dataset_id IS NULL) AS result_count,
+          ((SELECT count(*) FROM simulation_runs WHERE session_id=?1 AND deleted_at_ms IS NULL)+(SELECT count(*) FROM cosim_runs WHERE session_id=?1 AND deleted_at_ms IS NULL)) AS run_count,
+          (SELECT count(*) FROM result_datasets d JOIN result_dataset_sources src ON src.dataset_id=d.id WHERE src.session_id=?1 AND d.deleted_at_ms IS NULL)+(SELECT count(*) FROM cosim_result_datasets d JOIN cosim_runs r ON r.id=d.run_id WHERE r.session_id=?1 AND r.deleted_at_ms IS NULL AND d.result_dataset_id IS NULL) AS result_count,
           (SELECT count(*) FROM result_analysis_runs WHERE session_id=?1) AS analysis_artifact_count,
           (SELECT count(*) FROM dataset_views WHERE session_id=?1 AND deleted_at_ms IS NULL) AS chart_count,
           COALESCE((SELECT sum(size_bytes) FROM dataset_views WHERE session_id=?1 AND deleted_at_ms IS NULL),0) AS chart_bytes,
@@ -630,8 +630,8 @@ fn session_deletion_impact(
             UNION ALL SELECT 'script:'||id||':'||artifact_id||':'||content_hash FROM script_resources WHERE session_id=?1
             UNION ALL SELECT 'run:'||id||':'||status||':'||COALESCE(script_artifact_id,-1)||':'||COALESCE(script_message_id,-1) FROM simulation_runs WHERE session_id=?1
             UNION ALL SELECT 'cosim_study:'||id||':'||revision||':'||status||':'||config_json FROM cosim_studies WHERE session_id=?1
-            UNION ALL SELECT 'cosim_run:'||id||':'||status||':'||input_snapshot_json FROM cosim_runs WHERE session_id=?1
-            UNION ALL SELECT 'cosim_result:'||d.id||':'||COALESCE(d.artifact_id,-1)||':'||d.sha256 FROM cosim_result_datasets d JOIN cosim_runs r ON r.id=d.run_id WHERE r.session_id=?1
+            UNION ALL SELECT 'cosim_run:'||id||':'||status||':'||input_snapshot_json FROM cosim_runs WHERE session_id=?1 AND deleted_at_ms IS NULL
+            UNION ALL SELECT 'cosim_result:'||d.id||':'||COALESCE(d.artifact_id,-1)||':'||d.sha256 FROM cosim_result_datasets d JOIN cosim_runs r ON r.id=d.run_id WHERE r.session_id=?1 AND r.deleted_at_ms IS NULL
             UNION ALL SELECT 'analysis:'||id||':'||status||':'||script_artifact_id FROM result_analysis_runs WHERE session_id=?1
             UNION ALL SELECT 'result:'||d.id||':'||COALESCE(d.artifact_id,-1)||':'||d.schema_hash||':'||COALESCE(d.deleted_at_ms,-1) FROM result_datasets d JOIN result_dataset_sources src ON src.dataset_id=d.id WHERE src.session_id=?1
             UNION ALL SELECT 'chart:'||id||':'||COALESCE(artifact_id,-1)||':'||plot_content_hash||':'||COALESCE(deleted_at_ms,-1) FROM dataset_views WHERE session_id=?1

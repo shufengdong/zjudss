@@ -559,6 +559,8 @@ diesel::table! {
         started_at_ms -> Nullable<BigInt>,
         finished_at_ms -> Nullable<BigInt>,
         input_snapshot_json -> Text,
+        deleted_at_ms -> Nullable<BigInt>,
+        tombstone_json -> Nullable<Text>,
     }
 }
 
@@ -576,6 +578,7 @@ diesel::table! {
         created_at_ms -> BigInt,
         artifact_id -> Nullable<Integer>,
         result_dataset_id -> Nullable<Integer>,
+        deleted_at_ms -> Nullable<BigInt>,
     }
 }
 

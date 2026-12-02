@@ -8,7 +8,8 @@ use axum::http::StatusCode;
 use serde::Deserialize;
 
 use crate::application::{
-    AppState, CosimDatasetPage, CosimExecutionService, CosimRunView, StartCosimRunRequest,
+    AppState, CosimDatasetPage, CosimExecutionService, CosimRunDeletionPreview, CosimRunView,
+    StartCosimRunRequest,
 };
 use crate::auth::CurrentUser;
 
@@ -59,6 +60,34 @@ pub async fn get(
     Path(id): Path<i32>,
 ) -> Result<Json<CosimRunView>, ApiError> {
     Ok(Json(service(&state)?.get(&user.id, id).await?))
+}
+
+/// `POST /api/cosim-runs/{id}/deletion-preview`：计算终态运行的删除影响并签发确认 token。
+pub async fn deletion_preview(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Path(id): Path<i32>,
+) -> Result<Json<CosimRunDeletionPreview>, ApiError> {
+    Ok(Json(service(&state)?.preview_deletion(&user.id, id).await?))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeleteQuery {
+    pub impact_token: String,
+}
+
+/// `DELETE /api/cosim-runs/{id}?impactToken=...`：删除终态运行、结果与冻结输入 artifact。
+pub async fn delete(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Path(id): Path<i32>,
+    Query(query): Query<DeleteQuery>,
+) -> Result<StatusCode, ApiError> {
+    service(&state)?
+        .delete(&user.id, id, &query.impact_token)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// `POST /api/cosim-runs/{id}/cancel`：请求取消运行并终止联邦进程组。

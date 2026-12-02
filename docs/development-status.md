@@ -30,7 +30,7 @@
 | Task 14：确定性全链路测试与功能追溯 | complete | 34 条 Playwright 旅程；当前门禁数量以 `check-functional-coverage` 本次输出为准 |
 | Task 15：文档、真实依赖门禁与发布切换 | implemented / gate blocked | V4 文档与空库合同已实现；真实百炼语义旅程通过，当前 eig-rs 资源树全案例 projector 为 171/193，严格候选发布仍阻塞 |
 | 用户配置图表工作台 | complete | 六类受控配置、capability/预览/保存/会话发现/删除七条 API、不可变 Snappy Parquet Plot Data、来源删除后恢复、390px 与跨用户浏览器旅程；不授予 LLM 图表权限 |
-| HELICS 联合仿真 | run/results/tools implemented | `PSA_HELICS_BIN` 可选；独立 `CosimEngine` 完成 project/validate/compose/run、Parquet 清单/哈希与进程组取消；多网络配置、运行/结果 API、前端工作台与 8 个 Agent 工具已接入。V5 起成功结果同时发布为普通 `result_datasets`（带 `datasetId` 与 `result_dataset_sources`），可进入统一结果工作台；比较支持运行对与显式 dataset-pair（含 cosim 同名结果）。真实 one-MG 配置→组合→运行→结果回归通过；Agent 可发现最新研究与运行；运行删除 UX 仍待补齐 |
+| HELICS 联合仿真 | run/results/tools implemented | `PSA_HELICS_BIN` 可选；独立 `CosimEngine` 完成 project/validate/compose/run、Parquet 清单/哈希与进程组取消；多网络配置、运行/结果 API、前端工作台与 8 个 Agent 工具已接入。V5 起成功结果同时发布为普通 `result_datasets`（带 `datasetId` 与 `result_dataset_sources`），可进入统一结果工作台；比较支持运行对与显式 dataset-pair（含 cosim 同名结果）。真实 one-MG 配置→组合→运行→结果回归通过；Agent 可发现最新研究与运行；终态运行删除支持影响预览、token 校验、artifact/工作目录清理和会话删除统计 |
 
 旧模型导入前端协议和旧确认界面已经移除，不提供兼容层。Playwright 已统一使用 V4 upload batch、
 数据资源和受管研究全链路旅程。
@@ -107,12 +107,15 @@ Z5 仍是配置层：保存和确认验证必需时间卡、实际 Data Parquet 
   `ComparisonService::compare_datasets` 校验同会话、存活、同名结果并复用兼容性/分析链路；`compare_simulations`
   接受 run pair 或 dataset pair，混用/缺失返回 `comparison_targets_invalid`；比较消息和 DTO 同时携带 run/dataset
   ID，前端比较卡/详情按类型展示。迁移 up/down、dataset-pair 服务/API、工具目标校验与比较卡渲染回归通过；
-  前端 61 文件/323 项与生产构建通过，PR 功能门禁为 434/434 功能证据、379/379 公共合同、100%。
+  前端 61 文件/324 项与生产构建通过；PR 功能门禁为 436/436 功能证据、381/381 公共合同、100%。
 - HELICS Agent 发现：新增只读 `list_cosim_studies` 与 `list_cosim_runs`，刷新后可按会话发现最新研究、
   运行状态和已发布 `datasetId`；工具总数 36。cosim 结果图表继续复用 `DatasetWorkbench`。
-- 未完成：cosim run 删除与 session 删除影响 UX；HELICS 图表已复用 `DatasetWorkbench`，Agent 已可发现
-  最新研究与运行；上述
-  `engine_resources` 失败源于当前 loader 为使阻塞中的上游 projection catalog 全部可见而保留
+- HELICS 运行删除：迁移 `00000000000009_cosim_run_deletion` 为 `cosim_runs` 增加 tombstone，并新增
+  删除预览表；终态运行经 5 分钟影响 token 删除，释放结果/旧 cosim 审计结果/冻结输入 artifact，
+  tombstone `result_datasets` 与运行并清理私有工作目录。queued/running 返回 `run_busy`，被分析使用返回
+  `result_busy`；会话删除统计和清理只计入未删除联仿运行，避免重复释放。前端运行卡提供影响预览与确认删除。
+  迁移 up/down、10 项联仿运行、会话删除、前端删除确认和 Playwright 删除路由证据通过。
+- 未完成：上述 `engine_resources` 失败源于当前 loader 为使阻塞中的上游 projection catalog 全部可见而保留
   `importable=true`，不能据此宣布全仓门禁通过。
 
 ## Current release
@@ -151,7 +154,7 @@ V4 已直接替换未上线的旧版本。当前产品合同是模型版本、�
   普通文件和路径边界；默认单文件上限为 2 GiB、单次执行全部结果上限为 8 GiB，超限结果不会截断或部分发布。实际失败、
   结果监控/安全拒绝或调用 future 被取消时会终止整个进程组并清理未发布目录。
   普通运行与受管工作流提供用户取消；导入、案例投影和派生分析没有用户取消入口，只会因完成、实际失败、结果安全拒绝或服务停止结束。
-- 公共合同：96 条唯一 method/path 路由、12 类消息、30 个工具、5 个 skills、8 个上传来源、6 类图表。
+- 公共合同：100 条唯一 method/path 路由、12 类消息、36 个工具、6 个 skills、9 个上传来源、6 类图表。
 - 静态 DSS adapter profile 固定输出 21 张规范 DataFrame；统一上传把其中 20 张网络表作为模型候选，把 `para`
   作为普通 Data resource 候选。其他模型表完全由当前 engine snapshot 的有效 model schema 和实际表头推断。
 - 研究配置：`search_study_facades` 按当前 snapshot 返回目录门面、方法差异和禁用诊断，显式函数不会被拓扑改写；

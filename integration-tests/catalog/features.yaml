@@ -1902,6 +1902,9 @@
     - runner: vitest
       file: frontend/src/components/studies/CosimStudyWorkbench.test.tsx
       name: shows confirmed study runs and previews result rows
+    - runner: vitest
+      file: frontend/src/components/studies/CosimStudyWorkbench.test.tsx
+      name: previews and confirms deletion of a terminal run
     - runner: playwright
       file: integration-tests/e2e/cosim-workbench.spec.ts
       name: HELICS workbench selects models, edits PCC, confirms, runs and previews results
@@ -1935,7 +1938,16 @@
     - runner: rust
       file: backend/tests/cosim_runtime.rs
       name: deleted_result_dataset_disappears_from_cosim_run_view_and_legacy_reads
-  assertions: [template case and per-federate model versions are required before confirmation, same table names in different networks do not collide, PCC/result closure and stale revisions fail closed, cross-user IDs return not_found, Agent discovers only current-session studies and runs with published dataset IDs, frontend edits stable IDs and confirms the saved revision]
+    - runner: rust
+      file: backend/tests/cosim_runtime.rs
+      name: terminal_run_deletion_previews_releases_results_and_hides_run
+    - runner: rust
+      file: backend/tests/session_deletion.rs
+      name: deletion_impact_and_cleanup_include_each_chart_reference
+    - runner: rust
+      file: backend/tests/migrations.rs
+      name: cosim_run_deletion_migration_adds_tombstone_and_preview_state
+  assertions: [template case and per-federate model versions are required before confirmation, same table names in different networks do not collide, PCC/result closure and stale revisions fail closed, cross-user IDs return not_found, Agent discovers only current-session studies and runs with published dataset IDs, terminal runs require a fresh deletion preview and release result/input artifacts before disappearing, session deletion includes live cosim runs and results, frontend edits stable IDs and confirms the saved revision]
   fixtures: [temporary SQLite V4 database, isolated HELICS snapshot, external CosimEngine seam, real Snappy Parquet, published ieee34_one_microgrid resources]
   contracts:
     - "route:POST /api/cosim-studies"
@@ -1949,6 +1961,8 @@
     - "route:POST /api/cosim-studies/{id}/runs"
     - "route:GET /api/cosim-studies/{id}/runs"
     - "route:GET /api/cosim-runs/{id}"
+    - "route:DELETE /api/cosim-runs/{id}"
+    - "route:POST /api/cosim-runs/{id}/deletion-preview"
     - "route:POST /api/cosim-runs/{id}/cancel"
     - "route:GET /api/cosim-runs/{id}/datasets/{name}/rows"
     - "route:GET /api/cosim-runs/{id}/datasets/{name}/download"

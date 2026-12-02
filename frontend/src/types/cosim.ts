@@ -115,6 +115,22 @@ export interface CosimDatasetPage {
   nextOffset: number | null
 }
 
+export interface CosimRunDeletionImpact {
+  status: string
+  resultCount: number
+  resultBytes: number
+  inputArtifactCount: number
+  derivedReferenceCount: number
+  promotedReferenceCount: number
+  resultIds: number[]
+}
+
+export interface CosimRunDeletionPreview {
+  impactToken: string
+  impact: CosimRunDeletionImpact
+  expiresAt: string
+}
+
 export interface CosimStudyPage {
   studies: CosimStudyView[]
   nextOffset: number | null

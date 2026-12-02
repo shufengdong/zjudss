@@ -4,9 +4,11 @@
 //! 成功后再与状态在同一事务中写入 dataset 行。
 
 use diesel::prelude::*;
+use diesel::sql_types::{BigInt, Integer, Text};
 use diesel::sqlite::SqliteConnection;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use sha2::Digest;
 
 use crate::auth::UserId;
 use crate::db::models::{CosimResultDatasetRecord, CosimRunRecord};
@@ -45,6 +47,51 @@ pub struct CosimRunAggregate {
     pub datasets: Vec<CosimResultDatasetRecord>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CosimRunDeletionImpact {
+    pub status: String,
+    pub result_count: i64,
+    pub result_bytes: i64,
+    pub input_artifact_count: i64,
+    pub derived_reference_count: i64,
+    pub promoted_reference_count: i64,
+    pub result_ids: Vec<i32>,
+}
+
+#[derive(Debug)]
+pub enum CosimRunDeletionError {
+    Repository(RepoError),
+    RunBusy,
+    ResultBusy,
+    InvalidDeletionToken,
+    DeletionImpactChanged,
+    Deleted,
+}
+impl From<RepoError> for CosimRunDeletionError {
+    fn from(value: RepoError) -> Self {
+        Self::Repository(value)
+    }
+}
+impl std::fmt::Display for CosimRunDeletionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Repository(error) => write!(f, "{error}"),
+            Self::RunBusy => write!(f, "运行尚未结束"),
+            Self::ResultBusy => write!(f, "运行结果正在被使用"),
+            Self::InvalidDeletionToken => write!(f, "删除确认已失效"),
+            Self::DeletionImpactChanged => write!(f, "删除影响已经变化"),
+            Self::Deleted => write!(f, "运行已删除"),
+        }
+    }
+}
+impl std::error::Error for CosimRunDeletionError {}
+impl From<diesel::result::Error> for CosimRunDeletionError {
+    fn from(value: diesel::result::Error) -> Self {
+        Self::Repository(RepoError::from(value))
+    }
+}
+
 #[derive(Clone)]
 pub struct CosimRunRepo {
     pool: DbPool,
@@ -76,6 +123,16 @@ impl CosimRunRepo {
                         return Err(RepoError::IdempotencyConflict);
                     }
                     return Ok((existing, true));
+                }
+                let deleted = schema::cosim_runs::table
+                    .filter(schema::cosim_runs::session_id.eq(input.session_id))
+                    .filter(schema::cosim_runs::client_run_id.eq(&input.client_run_id))
+                    .filter(schema::cosim_runs::deleted_at_ms.is_not_null())
+                    .select(schema::cosim_runs::id)
+                    .first::<i32>(conn)
+                    .optional()?;
+                if deleted.is_some() {
+                    return Err(RepoError::IdempotencyConflict);
                 }
                 let frozen = freeze_inputs(conn, &user, &input)?;
                 diesel::insert_into(schema::cosim_runs::table)
@@ -135,6 +192,7 @@ impl CosimRunRepo {
                 .filter(schema::cosim_runs::study_id.eq(study_id))
                 .filter(schema::sessions::user_id.eq(&user))
                 .filter(schema::sessions::deletion_status.eq("live"))
+                .filter(schema::cosim_runs::deleted_at_ms.is_null())
                 .select(schema::cosim_runs::id)
                 .order((
                     schema::cosim_runs::created_at_ms.desc(),
@@ -434,6 +492,158 @@ impl CosimRunRepo {
         .map_err(RepoError::Join)?
     }
 
+    pub async fn preview_deletion(
+        &self,
+        user: &UserId,
+        run_id: i32,
+        token_hash: String,
+        expires_at_ms: i64,
+        now_ms: i64,
+    ) -> Result<CosimRunDeletionImpact, CosimRunDeletionError> {
+        let pool = self.pool.clone();
+        let user = user.0.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut conn = pool.get().map_err(RepoError::Pool)?;
+            conn.immediate_transaction::<CosimRunDeletionImpact, CosimRunDeletionError, _>(
+                |conn| {
+                    let run = load_owned(conn, &user, run_id)?.run;
+                    if matches!(run.status.as_str(), "queued" | "running") {
+                        return Err(CosimRunDeletionError::RunBusy);
+                    }
+                    let impact = cosim_deletion_impact(conn, &run)?;
+                    let impact_json = serde_json::to_string(&impact)
+                        .map_err(|error| RepoError::Storage(error.to_string()))?;
+                    let impact_hash = hex::encode(sha2::Sha256::digest(impact_json.as_bytes()));
+                    diesel::sql_query("DELETE FROM cosim_run_deletion_previews WHERE expires_at_ms<?1 OR (user_id=?2 AND run_id=?3)")
+                        .bind::<BigInt, _>(now_ms)
+                        .bind::<Text, _>(&user)
+                        .bind::<Integer, _>(run_id)
+                        .execute(conn)?;
+                    diesel::sql_query("INSERT INTO cosim_run_deletion_previews(token_hash,user_id,run_id,impact_hash,impact_json,expires_at_ms,created_at_ms) VALUES(?1,?2,?3,?4,?5,?6,?7)")
+                        .bind::<Text, _>(token_hash)
+                        .bind::<Text, _>(user)
+                        .bind::<Integer, _>(run_id)
+                        .bind::<Text, _>(impact_hash)
+                        .bind::<Text, _>(impact_json)
+                        .bind::<BigInt, _>(expires_at_ms)
+                        .bind::<BigInt, _>(now_ms)
+                        .execute(conn)?;
+                    Ok(impact)
+                },
+            )
+        })
+        .await
+        .map_err(|error| CosimRunDeletionError::Repository(RepoError::Join(error)))?
+    }
+
+    pub async fn delete_run(
+        &self,
+        user: &UserId,
+        run_id: i32,
+        token_hash: String,
+        now_ms: i64,
+    ) -> Result<String, CosimRunDeletionError> {
+        let pool = self.pool.clone();
+        let user = user.0.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut conn = pool.get().map_err(RepoError::Pool)?;
+            conn.immediate_transaction::<String, CosimRunDeletionError, _>(|conn| {
+                #[derive(QueryableByName)]
+                struct Preview {
+                    #[diesel(sql_type = Text)]
+                    impact_hash: String,
+                }
+                let preview = diesel::sql_query("SELECT impact_hash FROM cosim_run_deletion_previews WHERE token_hash=?1 AND user_id=?2 AND run_id=?3 AND expires_at_ms>=?4")
+                    .bind::<Text, _>(&token_hash)
+                    .bind::<Text, _>(&user)
+                    .bind::<Integer, _>(run_id)
+                    .bind::<BigInt, _>(now_ms)
+                    .get_result::<Preview>(conn)
+                    .optional()?
+                    .ok_or(CosimRunDeletionError::InvalidDeletionToken)?;
+                let run = scoped_run_record(conn, &user, run_id)?;
+                if run.deleted_at_ms.is_some() {
+                    return Ok(run.work_dir);
+                }
+                if matches!(run.status.as_str(), "queued" | "running") {
+                    return Err(CosimRunDeletionError::RunBusy);
+                }
+                let impact = cosim_deletion_impact(conn, &run)?;
+                let impact_json = serde_json::to_string(&impact)
+                    .map_err(|error| RepoError::Storage(error.to_string()))?;
+                let actual_hash = hex::encode(sha2::Sha256::digest(impact_json.as_bytes()));
+                if actual_hash != preview.impact_hash {
+                    return Err(CosimRunDeletionError::DeletionImpactChanged);
+                }
+                #[derive(QueryableByName)]
+                struct Count {
+                    #[diesel(sql_type = BigInt)]
+                    count: i64,
+                }
+                let busy = diesel::sql_query("SELECT count(*) count FROM result_analysis_inputs i JOIN result_analysis_runs a ON a.id=i.analysis_run_id WHERE i.dataset_id IN(SELECT id FROM result_datasets WHERE cosim_run_id=?1 AND deleted_at_ms IS NULL) AND a.status IN('pending','running')")
+                    .bind::<Integer, _>(run_id)
+                    .get_result::<Count>(conn)?
+                    .count;
+                if busy > 0 {
+                    return Err(CosimRunDeletionError::ResultBusy);
+                }
+                #[derive(QueryableByName)]
+                struct ArtifactId {
+                    #[diesel(sql_type = Integer)]
+                    artifact_id: i32,
+                }
+                let mut artifacts = diesel::sql_query("SELECT artifact_id FROM result_datasets WHERE cosim_run_id=?1 AND deleted_at_ms IS NULL AND artifact_id IS NOT NULL ORDER BY id")
+                    .bind::<Integer, _>(run_id)
+                    .load::<ArtifactId>(conn)?
+                    .into_iter()
+                    .map(|row| row.artifact_id)
+                    .collect::<Vec<_>>();
+                artifacts.extend(
+                    diesel::sql_query("SELECT artifact_id FROM cosim_result_datasets WHERE run_id=?1 AND result_dataset_id IS NULL AND artifact_id IS NOT NULL ORDER BY id")
+                        .bind::<Integer, _>(run_id)
+                        .load::<ArtifactId>(conn)?
+                        .into_iter()
+                        .map(|row| row.artifact_id),
+                );
+                artifacts.extend(
+                    diesel::sql_query("SELECT CAST(json_extract(j.value,'$.artifact_id') AS INTEGER) artifact_id FROM cosim_runs r,json_each(r.input_snapshot_json,'$.inputs') j WHERE r.id=?1 AND json_extract(j.value,'$.artifact_id') IS NOT NULL")
+                        .bind::<Integer, _>(run_id)
+                        .load::<ArtifactId>(conn)?
+                        .into_iter()
+                        .map(|row| row.artifact_id),
+                );
+                let scope_id = schema::users::table
+                    .find(&user)
+                    .select(schema::users::storage_scope_id)
+                    .first::<i32>(conn)?;
+                super::artifact_refs::release_refs(conn, scope_id, artifacts, now_ms)?;
+                diesel::sql_query("UPDATE result_datasets SET artifact_id=NULL,deleted_at_ms=?1,tombstone_json=json_object('resultName',result_name,'cosimRunId',?2) WHERE cosim_run_id=?2 AND deleted_at_ms IS NULL")
+                    .bind::<BigInt, _>(now_ms)
+                    .bind::<Integer, _>(run_id)
+                    .execute(conn)?;
+                diesel::sql_query("UPDATE cosim_result_datasets SET deleted_at_ms=?1 WHERE run_id=?2 AND deleted_at_ms IS NULL")
+                    .bind::<BigInt, _>(now_ms)
+                    .bind::<Integer, _>(run_id)
+                    .execute(conn)?;
+                let tombstone = serde_json::json!({
+                    "clientRunId": run.client_run_id,
+                    "status": run.status,
+                    "configSha256": run.config_sha256,
+                    "impact": impact
+                })
+                .to_string();
+                diesel::sql_query("UPDATE cosim_runs SET deleted_at_ms=?1,tombstone_json=?2 WHERE id=?3 AND deleted_at_ms IS NULL")
+                    .bind::<BigInt, _>(now_ms)
+                    .bind::<Text, _>(tombstone)
+                    .bind::<Integer, _>(run_id)
+                    .execute(conn)?;
+                Ok(run.work_dir)
+            })
+        })
+        .await
+        .map_err(|error| CosimRunDeletionError::Repository(RepoError::Join(error)))?
+    }
+
     async fn transition<F>(&self, user: &UserId, id: i32, _now_ms: i64, update: F) -> RepoResult<()>
     where
         F: FnOnce(&mut SqliteConnection) -> RepoResult<()> + Send + 'static,
@@ -450,6 +660,85 @@ impl CosimRunRepo {
         .await
         .map_err(RepoError::Join)?
     }
+}
+
+fn scoped_run_record(
+    conn: &mut SqliteConnection,
+    user: &str,
+    id: i32,
+) -> RepoResult<CosimRunRecord> {
+    schema::cosim_runs::table
+        .inner_join(
+            schema::sessions::table.on(schema::sessions::id.eq(schema::cosim_runs::session_id)),
+        )
+        .filter(schema::cosim_runs::id.eq(id))
+        .filter(schema::sessions::user_id.eq(user))
+        .filter(schema::sessions::deletion_status.eq("live"))
+        .select(schema::cosim_runs::all_columns)
+        .first::<CosimRunRecord>(conn)
+        .optional()?
+        .ok_or(RepoError::NotFound)
+}
+
+fn cosim_deletion_impact(
+    conn: &mut SqliteConnection,
+    run: &CosimRunRecord,
+) -> RepoResult<CosimRunDeletionImpact> {
+    #[derive(QueryableByName)]
+    struct Totals {
+        #[diesel(sql_type = BigInt)]
+        count: i64,
+        #[diesel(sql_type = BigInt)]
+        bytes: i64,
+    }
+    #[derive(QueryableByName)]
+    struct Id {
+        #[diesel(sql_type = Integer)]
+        id: i32,
+    }
+    #[derive(QueryableByName)]
+    struct Count {
+        #[diesel(sql_type = BigInt)]
+        count: i64,
+    }
+    let result_ids = diesel::sql_query("SELECT id FROM result_datasets WHERE cosim_run_id=?1 AND deleted_at_ms IS NULL ORDER BY id")
+        .bind::<Integer, _>(run.id)
+        .load::<Id>(conn)?
+        .into_iter()
+        .map(|row| row.id)
+        .collect::<Vec<_>>();
+    let totals = diesel::sql_query(
+        "SELECT count(*) count,COALESCE(SUM(size_bytes),0) bytes FROM (
+           SELECT size_bytes FROM result_datasets WHERE cosim_run_id=?1 AND deleted_at_ms IS NULL
+           UNION ALL
+           SELECT size_bytes FROM cosim_result_datasets WHERE run_id=?1 AND result_dataset_id IS NULL AND artifact_id IS NOT NULL
+         )",
+    )
+    .bind::<Integer, _>(run.id)
+    .get_result::<Totals>(conn)?;
+    let input_artifact_count = diesel::sql_query(
+        "SELECT count(*) count FROM json_each(json_extract(?1,'$.inputs')) WHERE json_extract(value,'$.artifact_id') IS NOT NULL",
+    )
+    .bind::<Text, _>(&run.input_snapshot_json)
+    .get_result::<Count>(conn)?
+    .count;
+    let derived_reference_count = diesel::sql_query("SELECT count(*) count FROM dataset_lineage_snapshots WHERE source_dataset_id IN(SELECT id FROM result_datasets WHERE cosim_run_id=?1 AND deleted_at_ms IS NULL)")
+        .bind::<Integer, _>(run.id)
+        .get_result::<Count>(conn)?
+        .count;
+    let promoted_reference_count = diesel::sql_query("SELECT count(*) count FROM data_resources WHERE source_kind='result' AND status<>'deleted' AND CAST(json_extract(lineage_json,'$.datasetId') AS INTEGER) IN(SELECT id FROM result_datasets WHERE cosim_run_id=?1 AND deleted_at_ms IS NULL)")
+        .bind::<Integer, _>(run.id)
+        .get_result::<Count>(conn)?
+        .count;
+    Ok(CosimRunDeletionImpact {
+        status: run.status.clone(),
+        result_count: totals.count,
+        result_bytes: totals.bytes,
+        input_artifact_count,
+        derived_reference_count,
+        promoted_reference_count,
+        result_ids,
+    })
 }
 
 fn ensure_session(conn: &mut SqliteConnection, user: &str, session_id: i32) -> RepoResult<()> {
@@ -478,6 +767,7 @@ fn find_by_client(
         .filter(schema::cosim_runs::client_run_id.eq(client_run_id))
         .filter(schema::sessions::user_id.eq(user))
         .filter(schema::sessions::deletion_status.eq("live"))
+        .filter(schema::cosim_runs::deleted_at_ms.is_null())
         .select(schema::cosim_runs::id)
         .first::<i32>(conn)
         .optional()?;
@@ -492,12 +782,14 @@ fn load_owned(conn: &mut SqliteConnection, user: &str, id: i32) -> RepoResult<Co
         .filter(schema::cosim_runs::id.eq(id))
         .filter(schema::sessions::user_id.eq(user))
         .filter(schema::sessions::deletion_status.eq("live"))
+        .filter(schema::cosim_runs::deleted_at_ms.is_null())
         .select(schema::cosim_runs::all_columns)
         .first::<CosimRunRecord>(conn)
         .optional()?
         .ok_or(RepoError::NotFound)?;
     let datasets = schema::cosim_result_datasets::table
         .filter(schema::cosim_result_datasets::run_id.eq(id))
+        .filter(schema::cosim_result_datasets::deleted_at_ms.is_null())
         .order(schema::cosim_result_datasets::id.asc())
         .load::<CosimResultDatasetRecord>(conn)?;
     let live: std::collections::BTreeSet<i32> = schema::result_datasets::table

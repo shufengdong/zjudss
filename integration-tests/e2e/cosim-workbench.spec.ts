@@ -72,6 +72,18 @@ test('HELICS workbench selects models, edits PCC, confirms, runs and previews re
   expect(await downloaded.body()).toEqual(await readFile(downloadPath!))
   const trace = await control.trace() as { cosim: Array<{ operation: string; pccs: Array<{ zb_r: number }> }> }
   expect(trace.cosim.filter(call => call.operation === 'compose').every(call => call.pccs[0].zb_r === 0.025)).toBe(true)
+  const cancelledRun = page.getByLabel(`运行 ${running.id}`)
+  const previewResponse = page.waitForResponse(response => response.request().method() === 'POST'
+    && new URL(response.url()).pathname === `/api/cosim-runs/${running.id}/deletion-preview`)
+  await cancelledRun.getByRole('button', { name: '删除运行' }).click()
+  expect((await previewResponse).status()).toBe(200)
+  await expect(page.getByText(`删除运行 #${running.id}`)).toBeVisible()
+  await expect(page.getByText(/个结果数据集/)).toBeVisible()
+  const deleteResponse = page.waitForResponse(response => response.request().method() === 'DELETE'
+    && new URL(response.url()).pathname === `/api/cosim-runs/${running.id}`)
+  await page.getByRole('button', { name: '确认删除' }).click()
+  expect((await deleteResponse).status()).toBe(204)
+  await expect(cancelledRun).toHaveCount(0)
   await page.getByLabel('研究历史').selectOption(String(newer.id))
   await page.getByRole('button', { name: '取消研究' }).click()
   await expect(page.getByRole('dialog', { name: '联合仿真研究' })).not.toBeVisible()

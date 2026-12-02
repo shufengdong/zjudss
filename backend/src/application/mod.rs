@@ -83,7 +83,7 @@ pub use chat::ChatService;
 pub use comparisons::{ComparisonError, ComparisonService};
 pub use cosim_execution::{
     CosimDatasetPage, CosimDatasetView, CosimExecutionDependencies, CosimExecutionService,
-    CosimRunError, CosimRunView, StartCosimRunRequest,
+    CosimRunDeletionPreview, CosimRunError, CosimRunView, StartCosimRunRequest,
 };
 pub use cosim_studies::{
     ConfirmCosimStudyRequest, CosimDataBinding, CosimFederate, CosimPcc, CosimPccTemplateView,

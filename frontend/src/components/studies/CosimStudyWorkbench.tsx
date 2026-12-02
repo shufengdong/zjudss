@@ -1,7 +1,7 @@
 import {useEffect, useMemo, useState} from 'react'
-import type {CosimDatasetPage, CosimRunView, CosimStudyConfig, CosimStudyView, CosimTemplate, DataResourceView, ModelVersion} from '../../types'
+import type {CosimDatasetPage, CosimRunDeletionPreview, CosimRunView, CosimStudyConfig, CosimStudyView, CosimTemplate, DataResourceView, ModelVersion} from '../../types'
 import {COSIM_RESULTS} from '../../types'
-import {cancelCosimRun,cancelCosimStudy,confirmCosimStudy,cosimRunDownloadUrl,cosimRunRows,createCosimStudy,getCosimStudy,getLatestCosimStudy,listCosimRuns,listCosimStudies,listCosimTemplates,listDataResources,listVersions,startCosimRun,updateCosimStudy} from '../../api/client'
+import {cancelCosimRun,cancelCosimStudy,confirmCosimStudy,cosimRunDownloadUrl,cosimRunRows,createCosimStudy,deleteCosimRun,getCosimStudy,getLatestCosimStudy,listCosimRuns,listCosimStudies,listCosimTemplates,listDataResources,listVersions,previewCosimRunDeletion,startCosimRun,updateCosimStudy} from '../../api/client'
 
 const DATA_INPUTS = [
   {name:'scenario.distribution_load_multiplier',label:'配网负荷倍率'},
@@ -109,19 +109,22 @@ function RunPanel({study,notify,onOpenDataset}:{study:CosimStudyView;notify:(tex
   const[runs,setRuns]=useState<CosimRunView[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState<string|null>(null)
   const[pageOffsets,setPageOffsets]=useState<number[]>([])
   const[preview,setPreview]=useState<{runId:number;dataset:string;page:CosimDatasetPage}|null>(null)
+  const[deletion,setDeletion]=useState<{runId:number;preview:CosimRunDeletionPreview}|null>(null)
   const refresh=async()=>{try{setRuns(await listCosimRuns(study.id))}catch(cause){setError(cause instanceof Error?cause.message:'读取运行失败')}}
   useEffect(()=>{let live=true;void listCosimRuns(study.id).then(value=>{if(live)setRuns(value)}).catch(()=>undefined)
     const timer=window.setInterval(()=>{void listCosimRuns(study.id).then(value=>{if(live)setRuns(value)}).catch(()=>undefined)},1500)
     return()=>{live=false;window.clearInterval(timer)}},[study.id])
   const start=async()=>{setBusy(true);setError(null);try{const run=await startCosimRun(study.id,crypto.randomUUID?.()??`${Date.now()}-${Math.random()}`);setRuns(value=>[run,...value]);notify('联合仿真已提交')}catch(cause){setError(cause instanceof Error?cause.message:'启动失败')}finally{setBusy(false)}}
   const cancel=async(id:number)=>{setBusy(true);try{await cancelCosimRun(id);await refresh();notify('已请求取消联合仿真')}catch(cause){setError(cause instanceof Error?cause.message:'取消失败')}finally{setBusy(false)}}
+  const previewDelete=async(runId:number)=>{setBusy(true);setError(null);try{setDeletion({runId,preview:await previewCosimRunDeletion(runId)})}catch(cause){setError(cause instanceof Error?cause.message:'读取删除影响失败');setDeletion(null)}finally{setBusy(false)}}
+  const confirmDelete=async()=>{if(!deletion)return;setBusy(true);setError(null);try{await deleteCosimRun(deletion.runId,deletion.preview.impactToken);setRuns(values=>values.filter(run=>run.id!==deletion.runId));setDeletion(null);notify('联合仿真运行已删除')}catch(cause){setError(cause instanceof Error?cause.message:'删除失败')}finally{setBusy(false)}}
   const show=async(runId:number,dataset:string,offset=0,previous:number[]=[])=>{try{const page=await cosimRunRows(runId,dataset,offset,20);setPreview({runId,dataset,page});setPageOffsets(previous)}catch(cause){setError(cause instanceof Error?cause.message:'读取结果失败')}}
   return <section className="space-y-2 border-t pt-3">
     <div className="flex items-center gap-2"><h3 className="font-semibold">运行与结果</h3><button type="button" disabled={busy} onClick={()=>void start()} className="rounded bg-brand-600 px-3 py-1.5 text-white disabled:opacity-40">启动联合仿真</button></div>
     {error&&<div role="alert" className="rounded border border-red-200 bg-red-50 p-2 text-red-700">{error}</div>}
-    {runs.length===0?<p className="text-slate-500">尚未运行。</p>:<div className="space-y-2">{runs.map(run=><div key={run.id} className="rounded border p-2">
+    {runs.length===0?<p className="text-slate-500">尚未运行。</p>:<div className="space-y-2">{runs.map(run=><div key={run.id} aria-label={`运行 ${run.id}`} className="rounded border p-2">
       <div className="flex flex-wrap items-center gap-2"><b>运行 #{run.id}</b><span className="rounded bg-slate-100 px-2 py-0.5">{run.status} · {run.stage}</span>
-        {['queued','running'].includes(run.status)&&<button type="button" disabled={busy} onClick={()=>void cancel(run.id)} className="ml-auto rounded border px-2 py-0.5">取消</button>}
+        {['queued','running'].includes(run.status)?<button type="button" disabled={busy} onClick={()=>void cancel(run.id)} className="ml-auto rounded border px-2 py-0.5">取消</button>:<button type="button" disabled={busy} onClick={()=>void previewDelete(run.id)} className="ml-auto rounded border px-2 py-0.5">删除运行</button>}
       </div>
       {run.error&&<p className="mt-1 text-red-700">{run.error.code}: {run.error.message}</p>}
       {run.datasets.length>0&&<ul className="mt-2 divide-y rounded border">{run.datasets.map(dataset=><li key={dataset.name} className="flex flex-wrap items-center gap-2 p-1">
@@ -131,6 +134,16 @@ function RunPanel({study,notify,onOpenDataset}:{study:CosimStudyView;notify:(tex
         <a href={cosimRunDownloadUrl(run.id,dataset.name)} className="rounded border px-2 py-0.5" download>下载</a>
       </li>)}</ul>}
     </div>)}</div>}
+    {deletion&&<div className="rounded border border-amber-200 bg-amber-50 p-2">
+      <b>删除运行 #{deletion.runId}</b>
+      <ul className="mt-1 list-inside list-disc text-amber-900">
+        <li>{deletion.preview.impact.resultCount} 个结果数据集（{deletion.preview.impact.resultBytes} B）</li>
+        <li>{deletion.preview.impact.inputArtifactCount} 个冻结输入 artifact</li>
+        <li>{deletion.preview.impact.derivedReferenceCount} 个下游派生引用，{deletion.preview.impact.promotedReferenceCount} 个提升资源引用</li>
+      </ul>
+      <p className="mt-1 text-amber-800">删除后运行和结果从工作台隐藏；冻结输入、结果和私有工作目录按引用释放，历史血缘保留 tombstone。</p>
+      <div className="mt-2 flex gap-2"><button type="button" disabled={busy} onClick={()=>void confirmDelete()} className="rounded bg-red-600 px-2 py-0.5 text-white disabled:opacity-40">确认删除</button><button type="button" disabled={busy} onClick={()=>setDeletion(null)} className="rounded border px-2 py-0.5">保留运行</button></div>
+    </div>}
     {preview&&<div className="rounded border p-2">
       <div className="flex items-center gap-2"><b>{preview.dataset}</b><button type="button" onClick={()=>setPreview(null)} className="ml-auto rounded border px-2 py-0.5">关闭预览</button></div>
       <div className="mt-2 flex gap-2"><button type="button" disabled={pageOffsets.length===0} onClick={()=>void show(preview.runId,preview.dataset,pageOffsets[pageOffsets.length-1],pageOffsets.slice(0,-1))}>上一页</button><span>起始行 {preview.page.offset}</span><button type="button" disabled={preview.page.nextOffset===null} onClick={()=>{if(preview.page.nextOffset!==null)void show(preview.runId,preview.dataset,preview.page.nextOffset,[...pageOffsets,preview.page.offset])}}>下一页</button></div>

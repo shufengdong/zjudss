@@ -136,7 +136,9 @@ artifact 和规范 artifact；Skip 候选立即回收，成功侧立即结算 re
 `result_dataset_sources` 视图。0007 在 migration 目录使用 `run_in_transaction=false` 切换 `foreign_keys`。
 迁移 `00000000000008_comparison_dataset_pair` 同样以 rebuild 扩展 `run_comparisons`：run ID 与 dataset ID 均可空，
 CHECK 要求二者恰好成对出现一组，数据集外键引用 `result_datasets`，既有 run-based 行原样保留；down 删除 dataset-pair
-记录后恢复旧 CHECK，不能把数据集比较降级成伪造的运行比较。
+记录后恢复旧 CHECK，不能把数据集比较降级成伪造的运行比较。迁移 `00000000000009_cosim_run_deletion` 为
+`cosim_runs` 增加可空 `deleted_at_ms`/`tombstone_json`，并建立 `cosim_run_deletion_previews`（token hash、用户、
+run、影响 hash/json、过期时间）；删除保持行用于血缘，读取统一过滤已删除 run，预览 token 只能使用一次影响快照。
 
 `data_resources` 保存 opaque ID、会话唯一 normalized alias、可选 schemaRef、来源、schema/hash/行数、不可变
 normalized/source artifact 和 replacement/lineage。`live|needs_rename` 参与当前 alias 唯一索引；`replaced` 只供

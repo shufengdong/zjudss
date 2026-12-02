@@ -92,6 +92,14 @@ pub struct CosimRunView {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct CosimRunDeletionPreview {
+    pub impact_token: String,
+    pub impact: crate::db::repositories::CosimRunDeletionImpact,
+    pub expires_at: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CosimDatasetPage {
     pub columns: Vec<String>,
     pub rows: Vec<Vec<Value>>,
@@ -297,6 +305,49 @@ impl CosimExecutionService {
 
     pub async fn get(&self, user: &UserId, id: i32) -> Result<CosimRunView, CosimRunError> {
         self.view(self.runs.find(user, id).await.map_err(map_repo)?)
+    }
+
+    pub async fn preview_deletion(
+        &self,
+        user: &UserId,
+        id: i32,
+    ) -> Result<CosimRunDeletionPreview, CosimRunError> {
+        let token = super::opaque_token::generate_token();
+        let token_hash = super::opaque_token::hash_token(&token);
+        let now = now_ms();
+        let expires = now + 5 * 60 * 1000;
+        let impact = self
+            .runs
+            .preview_deletion(user, id, token_hash, expires, now)
+            .await
+            .map_err(map_deletion)?;
+        Ok(CosimRunDeletionPreview {
+            impact_token: token,
+            impact,
+            expires_at: crate::application::ms_to_iso(expires),
+        })
+    }
+
+    pub async fn delete(
+        &self,
+        user: &UserId,
+        id: i32,
+        impact_token: &str,
+    ) -> Result<(), CosimRunError> {
+        if impact_token.len() != 64 {
+            return Err(CosimRunError::new(
+                "invalid_deletion_impact_token",
+                "删除确认已失效",
+            ));
+        }
+        let token_hash = super::opaque_token::hash_token(impact_token);
+        let work_dir = self
+            .runs
+            .delete_run(user, id, token_hash, now_ms())
+            .await
+            .map_err(map_deletion)?;
+        crate::db::cleanup_cosim_work_dir(&work_dir);
+        Ok(())
     }
 
     pub async fn list_for_study(
@@ -742,6 +793,32 @@ pub(super) fn map_repo(error: RepoError) -> CosimRunError {
             CosimRunError::new("storage_quota_exceeded", "存储配额不足，结果未发布")
         }
         _ => CosimRunError::new("internal_error", "联仿运行存储失败"),
+    }
+}
+
+fn map_deletion(error: crate::db::repositories::CosimRunDeletionError) -> CosimRunError {
+    use crate::db::repositories::{CosimRunDeletionError, RepoError};
+    match error {
+        CosimRunDeletionError::Repository(RepoError::NotFound) => {
+            CosimRunError::new("not_found", "运行不存在")
+        }
+        CosimRunDeletionError::Repository(RepoError::InvalidState(message)) => {
+            CosimRunError::new("cosim_run_state", message)
+        }
+        CosimRunDeletionError::Repository(_) => {
+            CosimRunError::new("internal_error", "联仿运行存储失败")
+        }
+        CosimRunDeletionError::RunBusy => CosimRunError::new("run_busy", "运行尚未结束"),
+        CosimRunDeletionError::ResultBusy => {
+            CosimRunError::new("result_busy", "运行结果正在被使用")
+        }
+        CosimRunDeletionError::InvalidDeletionToken => {
+            CosimRunError::new("invalid_deletion_impact_token", "删除确认已失效")
+        }
+        CosimRunDeletionError::DeletionImpactChanged => {
+            CosimRunError::new("deletion_impact_changed", "删除影响已经变化")
+        }
+        CosimRunDeletionError::Deleted => CosimRunError::new("cosim_run_state", "运行已删除"),
     }
 }
 

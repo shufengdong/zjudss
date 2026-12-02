@@ -211,7 +211,16 @@ fn build_router_and_manifest() -> (Router<AppState>, Router<AppState>, Vec<Route
         get(cosim_runs::list).post(cosim_runs::start),
         ["GET", "POST"]
     );
-    add_route!("/api/cosim-runs/{id}", get(cosim_runs::get), ["GET"]);
+    add_route!(
+        "/api/cosim-runs/{id}",
+        get(cosim_runs::get).delete(cosim_runs::delete),
+        ["GET", "DELETE"]
+    );
+    add_route!(
+        "/api/cosim-runs/{id}/deletion-preview",
+        post(cosim_runs::deletion_preview),
+        ["POST"]
+    );
     add_route!(
         "/api/cosim-runs/{id}/cancel",
         post(cosim_runs::cancel),

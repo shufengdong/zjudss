@@ -907,6 +907,8 @@ pub struct CosimRunRecord {
     pub started_at_ms: Option<i64>,
     pub finished_at_ms: Option<i64>,
     pub input_snapshot_json: String,
+    pub deleted_at_ms: Option<i64>,
+    pub tombstone_json: Option<String>,
 }
 
 #[derive(Queryable, Debug, Clone)]
@@ -924,4 +926,5 @@ pub struct CosimResultDatasetRecord {
     pub created_at_ms: i64,
     pub artifact_id: Option<i32>,
     pub result_dataset_id: Option<i32>,
+    pub deleted_at_ms: Option<i64>,
 }
