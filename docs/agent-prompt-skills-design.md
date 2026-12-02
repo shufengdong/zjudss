@@ -37,7 +37,7 @@ Agent 不得声称图表支持合同中不存在的阈值线或点标记。
 
 ## Tool authority
 
-当前运行时允许工具共 34 个（含 HELICS 模板/配置/运行/结果 6 个与 AOE 策略 4 个）：
+当前运行时允许工具共 36 个（含 HELICS 模板/研究/运行/结果 8 个与 AOE 策略 4 个）：
 
 ```text
 inspect_workspace       read_model_dataframe     search_study_facades
@@ -51,9 +51,9 @@ get_storage_usage       load_agent_skill         search_engine_docs
 read_engine_doc_section
 list_data_resources     read_data_resource       update_data_resource_alias
 promote_result_dataset
-list_cosim_templates    prepare_cosim_study      update_cosim_study
-run_cosim_study         get_cosim_run
-read_cosim_dataset
+list_cosim_templates    list_cosim_studies       list_cosim_runs
+prepare_cosim_study     update_cosim_study       run_cosim_study
+get_cosim_run           read_cosim_dataset
 list_strategy_bundles   read_strategy_bundle     create_strategy_bundle
 bind_study_strategy
 ```

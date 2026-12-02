@@ -30,7 +30,7 @@
 | Task 14：确定性全链路测试与功能追溯 | complete | 34 条 Playwright 旅程；当前门禁数量以 `check-functional-coverage` 本次输出为准 |
 | Task 15：文档、真实依赖门禁与发布切换 | implemented / gate blocked | V4 文档与空库合同已实现；真实百炼语义旅程通过，当前 eig-rs 资源树全案例 projector 为 171/193，严格候选发布仍阻塞 |
 | 用户配置图表工作台 | complete | 六类受控配置、capability/预览/保存/会话发现/删除七条 API、不可变 Snappy Parquet Plot Data、来源删除后恢复、390px 与跨用户浏览器旅程；不授予 LLM 图表权限 |
-| HELICS 联合仿真 | run/results/tools implemented | `PSA_HELICS_BIN` 可选；独立 `CosimEngine` 完成 project/validate/compose/run、Parquet 清单/哈希与进程组取消；多网络配置、运行/结果 API、前端工作台与 6 个 Agent 工具已接入。V5 起成功结果同时发布为普通 `result_datasets`（带 `datasetId` 与 `result_dataset_sources`），可进入统一结果工作台；比较支持运行对与显式 dataset-pair（含 cosim 同名结果）。真实 one-MG 配置→组合→运行→结果回归通过；图表、当前结果发现与运行删除 UX 仍待补齐 |
+| HELICS 联合仿真 | run/results/tools implemented | `PSA_HELICS_BIN` 可选；独立 `CosimEngine` 完成 project/validate/compose/run、Parquet 清单/哈希与进程组取消；多网络配置、运行/结果 API、前端工作台与 8 个 Agent 工具已接入。V5 起成功结果同时发布为普通 `result_datasets`（带 `datasetId` 与 `result_dataset_sources`），可进入统一结果工作台；比较支持运行对与显式 dataset-pair（含 cosim 同名结果）。真实 one-MG 配置→组合→运行→结果回归通过；Agent 可发现最新研究与运行；运行删除 UX 仍待补齐 |
 
 旧模型导入前端协议和旧确认界面已经移除，不提供兼容层。Playwright 已统一使用 V4 upload batch、
 数据资源和受管研究全链路旅程。
@@ -107,8 +107,11 @@ Z5 仍是配置层：保存和确认验证必需时间卡、实际 Data Parquet 
   `ComparisonService::compare_datasets` 校验同会话、存活、同名结果并复用兼容性/分析链路；`compare_simulations`
   接受 run pair 或 dataset pair，混用/缺失返回 `comparison_targets_invalid`；比较消息和 DTO 同时携带 run/dataset
   ID，前端比较卡/详情按类型展示。迁移 up/down、dataset-pair 服务/API、工具目标校验与比较卡渲染回归通过；
-  前端 61 文件/323 项与生产构建通过，PR 功能门禁为 432/432 功能证据、377/377 公共合同、100%。
-- 未完成：HELICS 图表/当前结果发现以及 cosim run 删除/session 影响 UI；上述
+  前端 61 文件/323 项与生产构建通过，PR 功能门禁为 434/434 功能证据、379/379 公共合同、100%。
+- HELICS Agent 发现：新增只读 `list_cosim_studies` 与 `list_cosim_runs`，刷新后可按会话发现最新研究、
+  运行状态和已发布 `datasetId`；工具总数 36。cosim 结果图表继续复用 `DatasetWorkbench`。
+- 未完成：cosim run 删除与 session 删除影响 UX；HELICS 图表已复用 `DatasetWorkbench`，Agent 已可发现
+  最新研究与运行；上述
   `engine_resources` 失败源于当前 loader 为使阻塞中的上游 projection catalog 全部可见而保留
   `importable=true`，不能据此宣布全仓门禁通过。
 
@@ -127,7 +130,7 @@ V4 已直接替换未上线的旧版本。当前产品合同是模型版本、�
 | 脚本与运行 | complete | 受管 Agent 脚本已实现候选持久化、直接执行、自动修正和冻结结果合同；所有生产 tensoreval 调用默认运行到完成，普通运行与工作流可由用户取消并终止进程组；两者共用脱敏日志/失败分析器，失败进度卡可恢复展示诊断；成功脚本单次运行读取最新所需输入，失败脚本可比较输入后派生“重新尝试”，手写/上传脚本开放结果合同且不修正；终态 run 支持影响预览和原子删除 |
 | 结果与派生 | complete | 单结果删除、active 模型/结果/本地数据混合分析、完整 RSS 与冻结输入详情、用户配置图表、比较和 tombstone 血缘；跨 active 版本结果失败关闭，图表冻结来源快照与自己的 Plot Data |
 | 前端 | complete | 三列/窄屏、模型详细说明先于研究配置卡、配置卡按浏览器会话记忆收起状态且错误自动展开、Struct 参数显示只读模板身份与本次运行覆盖、运行摘要与失败原因/耗时/全结果选择、排队/运行中取消入口及中性“已取消”终态、普通运行与研究工作流共用失败诊断面板、成功研究的脚本/运行结果成果归组与脚本锚定、pending-only 轮询、结果数据表、用户配置图表工作台、active/draft/历史模型表只读工作台、登录用户菜单 |
-| Agent bundle | complete | V5 `v5.0.0`、6 个按需 skill（含 `aoe-strategy@1.0.0`）、34 个受控工具；DeepSeek/百炼 provider；结果分析可读取有界实际数据并直接生成 RSS，普通仿真脚本仍由隔离 ScriptAuthor/固定入口管理；发布、研究结果修改与最终确认权限保持原边界 |
+| Agent bundle | complete | V5 `v5.0.0`、6 个按需 skill（含 `aoe-strategy@1.0.0`）、36 个受控工具；DeepSeek/百炼 provider；结果分析可读取有界实际数据并直接生成 RSS，普通仿真脚本仍由隔离 ScriptAuthor/固定入口管理；发布、研究结果修改与最终确认权限保持原边界 |
 | 发布门禁 | blocked | deterministic 门禁与真实百炼语义旅程已通过；全案例 projector 仍因 22 个当前引擎/资源回归失败而保持红灯 |
 
 ## Runtime contracts

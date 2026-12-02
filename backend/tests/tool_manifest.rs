@@ -1164,8 +1164,9 @@ fn cosim_authorization_is_limited_to_an_explicit_current_command() {
 #[tokio::test]
 async fn cosim_tools_enforce_current_session_and_explicit_run_authorization() {
     use zjudss::tools::cosim::{
-        GetCosimRunTool, GetRunArgs, ReadCosimDatasetTool, ReadDatasetArgs, RunArgs,
-        RunCosimStudyTool, UpdateArgs, UpdateCosimStudyTool,
+        GetCosimRunTool, GetRunArgs, ListCosimRunsTool, ListCosimStudiesTool, ListRunsArgs,
+        ListStudiesArgs, ReadCosimDatasetTool, ReadDatasetArgs, RunArgs, RunCosimStudyTool,
+        UpdateArgs, UpdateCosimStudyTool,
     };
     let app = TestApp::builder()
         .cosim_engine(Arc::new(zjudss::testing::ScenarioCosimEngine::default()))
@@ -1200,6 +1201,16 @@ async fn cosim_tools_enforce_current_session_and_explicit_run_authorization() {
         .unwrap();
     let scoped = services_for_session(&app, user.clone(), first);
     let mut context = ToolContext::new();
+    let studies = ListCosimStudiesTool::new(scoped.clone())
+        .call(&mut context, ListStudiesArgs::default())
+        .await
+        .unwrap();
+    assert_eq!(studies["studies"].as_array().unwrap().len(), 0);
+    let error = ListCosimRunsTool::new(scoped.clone())
+        .call(&mut context, ListRunsArgs { study_id: study.id })
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, "not_found");
     let error = UpdateCosimStudyTool::new(scoped.clone())
         .call(
             &mut context,
@@ -1228,7 +1239,12 @@ async fn cosim_tools_enforce_current_session_and_explicit_run_authorization() {
         .unwrap_err();
     assert_eq!(error.code, "not_found");
     let scoped_other = services_for_session(&app, user.clone(), other);
-    let error = RunCosimStudyTool::new(scoped_other)
+    let studies = ListCosimStudiesTool::new(scoped_other.clone())
+        .call(&mut context, ListStudiesArgs::default())
+        .await
+        .unwrap();
+    assert_eq!(studies["studies"][0]["studyId"], study.id.to_string());
+    let error = RunCosimStudyTool::new(scoped_other.clone())
         .call(
             &mut context,
             RunArgs {
@@ -1249,6 +1265,13 @@ async fn cosim_tools_enforce_current_session_and_explicit_run_authorization() {
         .await
         .unwrap()
         .remove(0);
+    let runs = ListCosimRunsTool::new(scoped_other)
+        .call(&mut context, ListRunsArgs { study_id: study.id })
+        .await
+        .unwrap();
+    assert_eq!(runs["runs"][0]["runId"], run.run.id.to_string());
+    assert_eq!(runs["runs"][0]["status"], "queued");
+    assert!(runs["runs"][0]["datasets"].as_array().unwrap().is_empty());
     let error = GetCosimRunTool::new(scoped.clone())
         .call(&mut context, GetRunArgs { run_id: run.run.id })
         .await

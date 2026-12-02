@@ -232,4 +232,4 @@ accessible name，并通过 `aria-expanded` 暴露状态；窄屏模型表工作
 `compare_simulations` 的 `baselineDatasetId`/`candidateDatasetId` 比较两次 cosim 运行的同名结果，比较详情复用现有
 `ComparisonView`。cosim 专用 rows/download 仍保留为兼容入口。
 
-HELICS 工作台通过 `/api/cosim-studies/history` 的 `{studies,nextOffset}` 分页发现本会话旧研究，选择旧的已确认研究即可恢复其进度、取消与下载入口；A 运行期间创建 B 并刷新不会丢失 A。结果预览以前端已访问偏移栈实现上一页，并直接使用服务端 `nextOffset` 读取下一页。最终确认冻结由用户点击完成。
+HELICS 工作台通过 `/api/cosim-studies/history` 的 `{studies,nextOffset}` 分页发现本会话旧研究，选择旧的已确认研究即可恢复其进度、取消与下载入口；A 运行期间创建 B 并刷新不会丢失 A。结果预览以前端已访问偏移栈实现上一页，并直接使用服务端 `nextOffset` 读取下一页。Agent 通过只读 `list_cosim_studies`/`list_cosim_runs` 发现最新研究与运行及 `datasetId`，不依赖刷新前上下文。最终确认冻结由用户点击完成。

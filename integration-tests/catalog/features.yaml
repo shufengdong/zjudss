@@ -1935,7 +1935,7 @@
     - runner: rust
       file: backend/tests/cosim_runtime.rs
       name: deleted_result_dataset_disappears_from_cosim_run_view_and_legacy_reads
-  assertions: [template case and per-federate model versions are required before confirmation, same table names in different networks do not collide, PCC/result closure and stale revisions fail closed, cross-user IDs return not_found, frontend edits stable IDs and confirms the saved revision]
+  assertions: [template case and per-federate model versions are required before confirmation, same table names in different networks do not collide, PCC/result closure and stale revisions fail closed, cross-user IDs return not_found, Agent discovers only current-session studies and runs with published dataset IDs, frontend edits stable IDs and confirms the saved revision]
   fixtures: [temporary SQLite V4 database, isolated HELICS snapshot, external CosimEngine seam, real Snappy Parquet, published ieee34_one_microgrid resources]
   contracts:
     - "route:POST /api/cosim-studies"
@@ -1953,6 +1953,8 @@
     - "route:GET /api/cosim-runs/{id}/datasets/{name}/rows"
     - "route:GET /api/cosim-runs/{id}/datasets/{name}/download"
     - "tool:list_cosim_templates"
+    - "tool:list_cosim_studies"
+    - "tool:list_cosim_runs"
     - "tool:prepare_cosim_study"
     - "tool:update_cosim_study"
     - "tool:run_cosim_study"

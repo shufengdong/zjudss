@@ -357,6 +357,127 @@ impl Tool for ReadCosimDatasetTool {
     }
 }
 
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ListStudiesArgs {
+    #[serde(default)]
+    pub offset: Option<usize>,
+    #[serde(default)]
+    pub limit: Option<usize>,
+}
+pub struct ListCosimStudiesTool {
+    services: Arc<ToolServices>,
+}
+impl ListCosimStudiesTool {
+    pub fn new(services: Arc<ToolServices>) -> Self {
+        Self { services }
+    }
+}
+impl Tool for ListCosimStudiesTool {
+    const NAME: &'static str = "list_cosim_studies";
+    type Args = ListStudiesArgs;
+    type Output = Value;
+    type Error = DomainToolError;
+    fn description(&self) -> String {
+        "分页列出当前会话的 HELICS 研究配置（最新在前，已取消隐藏）；返回 studyId、状态、revision、模板和时间，用于刷新后恢复研究、运行和结果。".into()
+    }
+    fn parameters(&self) -> Value {
+        object_schema(
+            json!({
+                "offset":{"type":["integer","null"],"minimum":0},
+                "limit":{"type":["integer","null"],"minimum":1,"maximum":100}
+            }),
+            &[],
+        )
+    }
+    fn annotations(&self) -> ToolAnnotations {
+        ToolAnnotations::default().with_read_only(true)
+    }
+    async fn call(&self, _: &mut ToolContext, args: ListStudiesArgs) -> Result<Value, Self::Error> {
+        let (studies, next) = study_service(&self.services)?
+            .history(
+                &self.services.principal.id,
+                self.services.session_id,
+                args.offset.unwrap_or(0),
+                args.limit.unwrap_or(20),
+            )
+            .await
+            .map_err(|error| DomainToolError::new(error.code(), error.to_string()))?;
+        Ok(json!({
+            "studies": studies.into_iter().map(|study| json!({
+                "studyId": study.id.to_string(),
+                "status": study.status,
+                "revision": study.revision,
+                "templateCaseId": study.template_case_id,
+                "updatedAt": crate::application::ms_to_iso(study.updated_at_ms),
+                "confirmedAt": study.confirmed_at_ms.map(crate::application::ms_to_iso),
+            })).collect::<Vec<_>>(),
+            "nextOffset": next,
+        }))
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListRunsArgs {
+    pub study_id: i32,
+}
+pub struct ListCosimRunsTool {
+    services: Arc<ToolServices>,
+}
+impl ListCosimRunsTool {
+    pub fn new(services: Arc<ToolServices>) -> Self {
+        Self { services }
+    }
+}
+impl Tool for ListCosimRunsTool {
+    const NAME: &'static str = "list_cosim_runs";
+    type Args = ListRunsArgs;
+    type Output = Value;
+    type Error = DomainToolError;
+    fn description(&self) -> String {
+        "列出指定 HELICS 研究已启动的运行（最新在前）；返回 runId、状态、stage 和已发布 datasetId，不返回路径。".into()
+    }
+    fn parameters(&self) -> Value {
+        object_schema(
+            json!({"studyId":{"type":"integer","minimum":1}}),
+            &["studyId"],
+        )
+    }
+    fn annotations(&self) -> ToolAnnotations {
+        ToolAnnotations::default().with_read_only(true)
+    }
+    async fn call(&self, _: &mut ToolContext, args: ListRunsArgs) -> Result<Value, Self::Error> {
+        let study = study_service(&self.services)?
+            .get(&self.services.principal.id, args.study_id)
+            .await
+            .map_err(|error| DomainToolError::new(error.code(), error.to_string()))?;
+        require_session(&self.services, study.session_id)?;
+        let runs = execution_service(&self.services)?
+            .list_for_study(&self.services.principal.id, args.study_id)
+            .await
+            .map_err(|error| DomainToolError::new(error.code(), error.to_string()))?;
+        Ok(json!({
+            "runs": runs.into_iter().map(|run| json!({
+                "runId": run.id.to_string(),
+                "studyId": run.study_id.to_string(),
+                "status": run.status,
+                "stage": run.stage,
+                "createdAt": crate::application::ms_to_iso(run.created_at_ms),
+                "startedAt": run.started_at_ms.map(crate::application::ms_to_iso),
+                "finishedAt": run.finished_at_ms.map(crate::application::ms_to_iso),
+                "datasets": run.datasets.into_iter().map(|dataset| json!({
+                    "datasetId": dataset.dataset_id,
+                    "name": dataset.name,
+                    "rowCount": dataset.row_count,
+                    "sizeBytes": dataset.size_bytes,
+                    "schemaHash": dataset.schema_hash,
+                })).collect::<Vec<_>>(),
+            })).collect::<Vec<_>>(),
+        }))
+    }
+}
+
 /// 工具资源必须属于本次对话；其他会话与不存在资源统一隐藏。
 fn require_session(services: &ToolServices, session_id: i32) -> Result<(), DomainToolError> {
     if services.session_id != session_id {

@@ -29,6 +29,8 @@
     "update_data_resource_alias",
     "promote_result_dataset",
     "list_cosim_templates",
+    "list_cosim_studies",
+    "list_cosim_runs",
     "prepare_cosim_study",
     "update_cosim_study",
     "run_cosim_study",

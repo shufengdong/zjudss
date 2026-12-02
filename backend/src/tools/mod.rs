@@ -462,6 +462,8 @@ define_tool_catalog!(
     update_data_resource_alias::UpdateDataResourceAliasTool,
     promote_result_dataset::PromoteResultDatasetTool,
     cosim::ListCosimTemplatesTool,
+    cosim::ListCosimStudiesTool,
+    cosim::ListCosimRunsTool,
     cosim::PrepareCosimStudyTool,
     cosim::UpdateCosimStudyTool,
     cosim::RunCosimStudyTool,

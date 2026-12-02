@@ -483,7 +483,7 @@ Arrow 字段允许可空标记，但必填列实际出现空值仍被拒绝；�
 `DATA_DIR/cosim-runs` 私有树，调用 `cosim compose` 生成案例，再通过
 `CosimEngine::run` 启动联邦；成功后才写入 dataset 行。失败或取消不发布部分结果。
 
-联仿最终确认只经用户操作的 REST/UI 完成，Agent 不暴露确认工具。Agent 的更新、启动、运行读取和结果读取均限当前会话；同用户跨会话资源返回 `not_found`。启动还要求当前消息明确仿真授权，否则工具返回 `cosim_run_authorization_required`；确认状态仍由运行服务验证。
+联仿最终确认只经用户操作的 REST/UI 完成，Agent 不暴露确认工具。Agent 的更新、启动、研究和运行发现、运行读取和结果读取均限当前会话；`list_cosim_studies` 分页返回最新研究，`list_cosim_runs` 返回指定研究的运行和已发布 `datasetId`；同用户跨会话资源返回 `not_found`。启动还要求当前消息明确仿真授权，否则工具返回 `cosim_run_authorization_required`；确认状态仍由运行服务验证。
 
 启动联仿时研究快照与当前启动快照不同返回 409 `cosim_snapshot_stale`；共享调度队列满复用 `run_queue_full`，结果发布超出存储预算复用 `storage_quota_exceeded`，结果整批回滚。
 
