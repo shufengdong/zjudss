@@ -30,7 +30,7 @@
 | Task 14：确定性全链路测试与功能追溯 | complete | 34 条 Playwright 旅程；当前门禁数量以 `check-functional-coverage` 本次输出为准 |
 | Task 15：文档、真实依赖门禁与发布切换 | implemented / gate blocked | V4 文档与空库合同已实现；真实百炼语义旅程通过，当前 eig-rs 资源树全案例 projector 为 171/193，严格候选发布仍阻塞 |
 | 用户配置图表工作台 | complete | 六类受控配置、capability/预览/保存/会话发现/删除七条 API、不可变 Snappy Parquet Plot Data、来源删除后恢复、390px 与跨用户浏览器旅程；不授予 LLM 图表权限 |
-| HELICS 联合仿真 | run/results/tools implemented | `PSA_HELICS_BIN` 可选；独立 `CosimEngine` 完成 project/validate/compose/run、Parquet 清单/哈希与进程组取消；多网络配置、运行/结果 API、前端工作台与 8 个 Agent 工具已接入。V5 起成功结果同时发布为普通 `result_datasets`（带 `datasetId` 与 `result_dataset_sources`），可进入统一结果工作台；比较支持运行对与显式 dataset-pair（含 cosim 同名结果）。真实 one-MG 配置→组合→运行→结果回归通过；Agent 可发现最新研究与运行；终态运行删除支持影响预览、token 校验、artifact/工作目录清理和会话删除统计 |
+| HELICS 联合仿真 | complete | `PSA_HELICS_BIN` 可选；独立 `CosimEngine` 完成 project/validate/compose/run、Parquet 清单/哈希与进程组取消；多网络配置、运行/结果 API、前端工作台与 8 个 Agent 工具已接入。V5 起成功结果同时发布为普通 `result_datasets`（带 `datasetId` 与 `result_dataset_sources`），可进入统一结果工作台；比较支持运行对与显式 dataset-pair（含 cosim 同名结果）。真实 one-MG 配置→组合→运行→结果回归通过；Agent 可发现最新研究与运行；终态运行删除支持影响预览、token 校验、artifact/工作目录清理和会话删除统计 |
 
 旧模型导入前端协议和旧确认界面已经移除，不提供兼容层。Playwright 已统一使用 V4 upload batch、
 数据资源和受管研究全链路旅程。
@@ -55,8 +55,9 @@ Z5 仍是配置层：保存和确认验证必需时间卡、实际 Data Parquet 
 ## 2026-12-01 V5：AOE 策略包与 HELICS 结果数据集
 
 - Agent bundle 升为 `v5.0.0`，目录 `backend/resources/agent/v5/`；6 个按需 skill（新增
-  `aoe-strategy@1.0.0`）和 34 个工具（新增 `list_strategy_bundles`、`read_strategy_bundle`、
-  `create_strategy_bundle`、`bind_study_strategy`）。旧 `v4` bundle 保留为历史。
+  `aoe-strategy@1.0.0`）和 36 个工具。V5 新增 `list_strategy_bundles`、`read_strategy_bundle`、
+  `create_strategy_bundle`、`bind_study_strategy` 以及 HELICS 发现工具 `list_cosim_studies`、
+  `list_cosim_runs`；`compare_simulations` 扩展为运行对/数据集对双目标。旧 `v4` bundle 保留为历史。
 - 已对齐 2026-12-01 eig-rs 的 AOE 文档更新：points 仅 `kind`/`element` 必需，alias/phase/terminal/
   winding/command/delay 按名可选，command 接受 true/false、1/0、yes/no；24 种 kind 中仅 7 种可写；
   Simple_Repeat 周期必须为正，事件 `Timeout(ms)=0`；校验器、`aoe-strategy` skill 与测试已同步，
@@ -115,6 +116,9 @@ Z5 仍是配置层：保存和确认验证必需时间卡、实际 Data Parquet 
   tombstone `result_datasets` 与运行并清理私有工作目录。queued/running 返回 `run_busy`，被分析使用返回
   `result_busy`；会话删除统计和清理只计入未删除联仿运行，避免重复释放。前端运行卡提供影响预览与确认删除。
   迁移 up/down、10 项联仿运行、会话删除、前端删除确认和 Playwright 删除路由证据通过。
+- V5 最终复验：Playwright 34/34；PR 功能门禁 436/436 功能证据、381/381 公共合同、100%；前端 61 文件/
+  324 项 Vitest 与生产构建通过；完整后端 60 个测试目标中 59 个通过。V5 功能范围（AOE 策略、HELICS 结果
+  数据集、dataset-pair 比较、研究与运行发现、终态运行删除）已关闭。
 - 未完成：上述 `engine_resources` 失败源于当前 loader 为使阻塞中的上游 projection catalog 全部可见而保留
   `importable=true`，不能据此宣布全仓门禁通过。
 

@@ -818,7 +818,6 @@ fn map_deletion(error: crate::db::repositories::CosimRunDeletionError) -> CosimR
         CosimRunDeletionError::DeletionImpactChanged => {
             CosimRunError::new("deletion_impact_changed", "删除影响已经变化")
         }
-        CosimRunDeletionError::Deleted => CosimRunError::new("cosim_run_state", "运行已删除"),
     }
 }
 

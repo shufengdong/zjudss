@@ -238,4 +238,4 @@ Vitest 文件、265/265 用例、生产构建、31/31 Playwright，以及 350/35
 实际数据校验、revision 竞争与用户隔离；前端覆盖关闭重开、刷新恢复及冻结只读。
 这些证明配置层和 adapter 合同，不代表尚未实现的应用执行/结果发布/Agent 工具旅程。
 
-联仿确定性浏览器测试不拦截领域 HTTP，使用生产 Router→application→SQLite/CAS；仅通过 e2e feature 的 `ScenarioCosimEngine` 控制外部引擎成功、失败及等待，结果均实际写入和检查 Snappy Parquet。旅程覆盖模型选择、PCC 保存与组合传递、用户确认、运行、A/B 历史刷新找回、取消、失败重试、结果翻页及下载。`e2e-routes.ndjson` 每个请求必须标记 `source=http` 才可作为合同证据；浏览器 `route.fulfill` 的响应通过缺失服务器地址识别并排除，历史无来源证据也不接受。真实电气引擎、真实 LLM 与图表/当前结果发现范围继续独立验收；比较已由 dataset-pair 后端、消息/DTO 和前端卡渲染测试覆盖，本轮没有将收费/外发 LLM 旅程标记完成。
+联仿确定性浏览器测试不拦截领域 HTTP，使用生产 Router→application→SQLite/CAS；仅通过 e2e feature 的 `ScenarioCosimEngine` 控制外部引擎成功、失败及等待，结果均实际写入和检查 Snappy Parquet。旅程覆盖模型选择、PCC 保存与组合传递、用户确认、运行、A/B 历史刷新找回、取消、失败重试、结果翻页、下载以及终态运行的删除影响预览与确认。`e2e-routes.ndjson` 每个请求必须标记 `source=http` 才可作为合同证据；浏览器 `route.fulfill` 的响应通过缺失服务器地址识别并排除，历史无来源证据也不接受。真实电气引擎、真实 LLM 与图表视觉截图范围继续独立验收；dataset-pair 比较、Agent 研究/运行发现和联仿运行删除已由后端、消息/DTO 与前端行为测试覆盖，本轮没有将收费/外发 LLM 旅程标记完成。

@@ -66,7 +66,6 @@ pub enum CosimRunDeletionError {
     ResultBusy,
     InvalidDeletionToken,
     DeletionImpactChanged,
-    Deleted,
 }
 impl From<RepoError> for CosimRunDeletionError {
     fn from(value: RepoError) -> Self {
@@ -81,7 +80,6 @@ impl std::fmt::Display for CosimRunDeletionError {
             Self::ResultBusy => write!(f, "运行结果正在被使用"),
             Self::InvalidDeletionToken => write!(f, "删除确认已失效"),
             Self::DeletionImpactChanged => write!(f, "删除影响已经变化"),
-            Self::Deleted => write!(f, "运行已删除"),
         }
     }
 }
@@ -124,6 +122,7 @@ impl CosimRunRepo {
                     }
                     return Ok((existing, true));
                 }
+                // 已 tombstone 的 clientRunId 不参与幂等重放；重试必须使用新 ID。
                 let deleted = schema::cosim_runs::table
                     .filter(schema::cosim_runs::session_id.eq(input.session_id))
                     .filter(schema::cosim_runs::client_run_id.eq(&input.client_run_id))
@@ -621,6 +620,7 @@ impl CosimRunRepo {
                     .bind::<BigInt, _>(now_ms)
                     .bind::<Integer, _>(run_id)
                     .execute(conn)?;
+                // 审计行保留 dataset/artifact 指针供审计，但读取必须过滤已删除运行结果。
                 diesel::sql_query("UPDATE cosim_result_datasets SET deleted_at_ms=?1 WHERE run_id=?2 AND deleted_at_ms IS NULL")
                     .bind::<BigInt, _>(now_ms)
                     .bind::<Integer, _>(run_id)
