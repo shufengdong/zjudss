@@ -24,7 +24,7 @@
 - Playwright 只经真实 UI、Vite proxy 和 Axum 路由工作；ScenarioEngine 控制确定性外部行为，但不能替代 HTTP、持久化、
   浏览器交互或公共合同证据。
 
-当前确定性基线为 61 个 Vitest 文件/324 条用例、生产构建和 34 条 Playwright 旅程；Rust 全量套件的真实 eig-rs
+最近一次前端验证记录为 61 个 Vitest 文件/327 条用例、生产构建和 34 条 Playwright 旅程；Rust 全量套件的真实 eig-rs
 验收断言若失败，必须单独报告实际无效案例，不能通过共享夹具自动跳过或改写资源合同。
 
 研究/workflow/run 维护性回归以公共 service/API 和真实 SQLite transaction 为证据：`managed_workflows.rs` 与
@@ -42,6 +42,10 @@ legacy/same-alias/cycle/超深 lineage 的 retry/rerun 同义矩阵；`script_re
 
 覆盖范围包括 BOOT、AUTH、SESSION、MESSAGE、SSE、SCHED、UPLOAD、MODEL-IMPORT、WORKSPACE、MODEL-DATAFRAME-READ、VERSION、
 EXAMPLE、DATA-RESOURCE、AGENT、SCRIPT、RUN、DATASET、ANALYSIS、VIEW、COMPARE、HISTORY、STORAGE、UI、RECOVERY、ENGINE。
+
+EXAMPLE-001 的资源行为回归覆盖投影合同不匹配、原生/受管结果关系无效、重复或缺失文件、路径/软链接、
+哈希错误及缺少 DSS 来源。发现任何验证诊断时案例仍可浏览和读取诊断，但必须 `importable=false`，
+不能为保持案例数量而绕过校验；真实资源树要求全部案例可导入的严格断言保持独立且不得跳过。
 
 SESSION/MESSAGE/SSE/HISTORY 的 V4 行为测试还覆盖：删除 preview 的完整影响统计、过期或变化 token、删除中写入阻断和最小
 tombstone；三种 durable 操作卡以稳定 operation ID 原位更新、终态幂等、revision SSE 回放和公共 payload 脱敏；`aroundId`
@@ -63,8 +67,9 @@ Task 10 另以 `backend/tests/script_repair.rs` 覆盖首次生成后立即执�
 AOE-STRATEGY-001 由 `backend/tests/aoe_strategy_release.rs` + `scripts/test-aoe-strategy-release` 在
 release 测试中使用真实 `TENSOREVAL_BIN` 运行只读与开关写控制两个 QSTS 案例，核对 loadbus 电压、扫描/命令
 计数和策略侧车；`backend/tests/aoe_strategy.rs` 覆盖策略 ZIP 校验/确认/不可变资源/ZIP 下载与表格读取拒绝、
-未绑定策略的原生调用和结果门控、绑定后的 33/34 参数差异、canonical artifact 冻结/解包/哈希复核、TIME 模式与
-`execution_trace` 与非空 fault 拒绝、清除策略自动移除侧车选择、多结果独立数据集；`tool_manifest.rs` 覆盖 4 个策略工具的 skill gate、Agent 文本发布、
+未绑定策略的原生调用和结果门控、绑定后的 33/34 参数差异、canonical artifact 冻结/解包/哈希复核、显式
+TIME/STATIC/EVENT、启用策略后的 fault/trace 组合、无策略时的 fault+trace 拒绝、清除策略自动移除运行时侧车选择、
+独立的 source 收据和多结果数据集；`tool_manifest.rs` 覆盖 4 个策略工具的 skill gate、Agent 文本发布、
 有界读取与绑定/解绑；`migrations.rs` 覆盖 `result_datasets` cosim producer 的 up/down、既有 run 行保留、旧
 cosim artifact 回填、`result_dataset_id` 链接和 `result_dataset_sources` 视图。前端对应
 `StrategyInputCard`、`ResultSelectionCard`、`StudyConfigurationCard` 和 `DataResourceWorkbench` 组件测试。
@@ -253,6 +258,8 @@ Vitest 文件、265/265 用例、生产构建、31/31 Playwright，以及 350/35
 资源快照覆盖 variant PCC 过滤、完整副本、原子发布、复用篡改检测与删除来源后的重载。
 配置测试使用真实 DataResourceView 与实际投影 Parquet，覆盖内容身份、时间合同、PCC 母线、
 实际数据校验、revision 竞争与用户隔离；前端覆盖关闭重开、刷新恢复及冻结只读。
-这些证明配置层和 adapter 合同，不代表尚未实现的应用执行/结果发布/Agent 工具旅程。
+这些测试证明配置层和 adapter 合同；应用执行、原子结果发布、取消、删除及旧结果迁入由
+`cosim_runtime.rs`、`cosim_runs.rs`、`tool_manifest.rs` 和下述真实 HTTP 浏览器旅程另行覆盖。
+真实引擎的应用组合/发布和案例重放由 release-test 验证，真实 LLM 旅程及正式发布仍需独立验收。
 
 联仿确定性浏览器测试不拦截领域 HTTP，使用生产 Router→application→SQLite/CAS；仅通过 e2e feature 的 `ScenarioCosimEngine` 控制外部引擎成功、失败及等待，结果均实际写入和检查 Snappy Parquet。旅程覆盖模型选择、PCC 保存与组合传递、用户确认、运行、A/B 历史刷新找回、取消、失败重试、结果翻页、下载以及终态运行的删除影响预览与确认。`e2e-routes.ndjson` 每个请求必须标记 `source=http` 才可作为合同证据；浏览器 `route.fulfill` 的响应通过缺失服务器地址识别并排除，历史无来源证据也不接受。真实电气引擎、真实 LLM 与图表视觉截图范围继续独立验收；dataset-pair 比较、Agent 研究/运行发现和联仿运行删除已由后端、消息/DTO 与前端行为测试覆盖，本轮没有将收费/外发 LLM 旅程标记完成。

@@ -337,8 +337,8 @@ ScriptAuthor 或引擎 future，并由既有终态事务收敛。
 `{engineResourceSnapshot, tree}`。`tree` 是 `directory`/`example` 判别联合：目录包含展示 `path` 和递归
 `children`，叶节点包含稳定 ID、`categoryPath`、`bundlePath`、可空 study/solver/compatibility/sourceEntry、
 results、文件计数、验证状态与诊断。搜索匹配名称、bundle 路径、study、solver、compatibility、results 和来源
-入口，并保留匹配叶节点的全部祖先；不再分页或截断为扁平列表。无效 manifest 叶节点仍返回，但
-`importable=false`。
+入口，并保留匹配叶节点的全部祖先；不再分页或截断为扁平列表。校验失败的叶节点仍返回并显示诊断；
+manifest、文件/哈希、DSS 来源或投影合同校验有诊断时，必须 `importable=false`，导入请求由服务端拒绝。
 
 `GET /api/examples/{id}` 增加可空 `entryPath`/`manifest`、角色化 `files`、`treeHash` 和 diagnostics。manifest
 保留 schema、artifact、generator、PSA contract、study、source、规范 projection、文件声明与 inputs，不返回物理源路径或文件内容。

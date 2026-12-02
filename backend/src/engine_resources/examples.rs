@@ -509,7 +509,8 @@ pub(crate) fn load_examples(
             file_count: files.len(),
             size_bytes: total,
             tree_hash: hex::encode(tree.finalize()),
-            importable: true,
+            // 无效案例仍可发现和读取诊断，但不得作为可导入资源发布。
+            importable: diagnostics.is_empty(),
             diagnostics,
             files,
         });

@@ -730,6 +730,18 @@
       file: backend/tests/engine_resources.rs
       name: supported_manifest_unknown_fields_are_ignored_but_contract_mismatches_are_invalid
     - runner: rust
+      file: backend/tests/engine_resources.rs
+      name: rejects_malformed_native_and_managed_result_relationships
+    - runner: rust
+      file: backend/tests/engine_resources.rs
+      name: bundle_manifest_rejects_duplicate_missing_unsafe_and_hash_mismatch_files
+    - runner: rust
+      file: backend/tests/engine_resources.rs
+      name: bundle_manifest_without_a_dss_source_is_not_importable
+    - runner: rust
+      file: backend/tests/engine_resources.rs
+      name: bundle_manifest_rejects_symlinked_files_without_blocking_other_cases
+    - runner: rust
       file: backend/src/engine_resources/examples.rs
       name: schema_three_accepts_only_valid_ordered_study_sequences
     - runner: rust

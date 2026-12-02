@@ -1270,7 +1270,14 @@ fn current_eig_rs_tree_is_accepted_without_commit_hash_or_exact_example_count() 
         assert!(!snapshot.examples.is_empty());
         assert!(
             snapshot.examples.iter().all(|item| item.importable),
-            "current eig-rs cases must all have enabled projection contracts: {:?}",
+            "current eig-rs cases must all have enabled projection contracts: {}/{} non-importable; profiles: {:?}; examples: {:?}",
+            snapshot
+                .examples
+                .iter()
+                .filter(|item| !item.importable)
+                .count(),
+            snapshot.examples.len(),
+            snapshot.case_projections.diagnostics(),
             snapshot
                 .examples
                 .iter()

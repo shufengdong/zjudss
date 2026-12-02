@@ -212,6 +212,27 @@ Z5 仍是配置层：保存和确认验证必需时间卡、实际 Data Parquet 
   文档 manifest SHA-256 为 `8aeb5fd9b71a5eab4a1fa8e3155d4e48d17ce5f9ae0ec39a51b0a9ae8c438450`，本次使用的本地 release 二进制 SHA-256 为
   `bdf9c9a04da6ff3a5b2bb13d5860db93df160adedcc0eba2f5f21a964bf1740b`；不将本次验证解释为最新引擎源码重建或全仓发布门禁通过。
 
+## 2026-12-02 HELICS/AOE 验收收尾与案例导入校验恢复
+
+- 修复案例加载器把 `importable` 固定为 true 的回归。有文件、哈希、来源或投影合同诊断时标记不可导入，
+  列表、详情和 Agent 仍可发现案例及诊断；应用现有的 `is_modelizable` 检查拒绝导入。
+  原五项资源加载器测试已先复现失败、修复后通过，独立复审确认无需修改发布器或导入权限边界。
+- 保留真实资源树的严格断言，并补充案例数量与 profile 诊断。当前发现 202 个案例，192 个资源合同可导入，
+  10 个不可导入：`dss_dynamic_plan_v1` 与当前目标门面的输入/结果合同不匹配影响 7 个案例；
+  另 3 个案例使用 `dss_dynamic_plan_v14`，当前加载器尚未解析目录的 `profileAliases`。
+  这不是 192 个案例已通过真实 projector 的声明，当前 binary/snapshot 的全案例执行仍需单独验收。
+  完整清单和目录 hash 保存于 `target/release-integration/resource-contract-report.json`。
+- 当前普通案例库的动态投影兼容性门禁仍失败。原先五项回归修复后，完整后端为 663 通过、1 失败、0 ignored，
+  唯一失败为 `current_eig_rs_tree_is_accepted_without_commit_hash_or_exact_example_count`；不跳过该检查。
+  全仓格式、全 target/all feature 严格 Clippy 与 PR 功能追溯 436/436、公共合同 381/381 通过。
+- 本次重新运行真实 HELICS 四目标 24/24：one-MG 进程边界、真实资源快照、确认/组合/结果发布，以及两个发布案例
+  的 project/validate/run/replay 均通过。所用现有测试二进制 SHA-256 为
+  `ce468dd8d2b4a79c4bddb85a979614231cffdb6a4fd072634e1138aa19b745da`，本次没有重建或替换正式发行包。
+- 本次真实 AOE 门禁通过 1 项测试/7 次执行，覆盖只读/写控制、TIME/STATIC/EVENT、audit/source 及 fault+trace；
+  结果身份保存于 `target/release-integration/aoe-strategy-report.json`。本轮未改前端，未重跑浏览器或真实 LLM 旅程。
+- 清理集成测试设计中 AOE fault/trace 拒绝和 HELICS 应用执行链路尚未实现的旧说明；应用内 replay、HELICS 绑定
+  AOE、多策略包/远程来源等扩展仍不记为本轮交付，正式发布与真实 LLM 验收仍独立进行。
+
 ## Current release
 
 V4 已直接替换未上线的旧版本。当前产品合同是模型版本、独立 Data/Struct 资源、目录驱动研究配置、确认后受管
@@ -223,12 +244,12 @@ V4 已直接替换未上线的旧版本。当前产品合同是模型版本、�
 | 统一上传 | complete | DSS/ZIP/CSV/Excel/Parquet/案例的可恢复候选、解析设置/用途确认、model/resource 双发布、部分成功重试与确认幂等 |
 | 独立数据资源 | complete | 会话唯一 alias、原文件/规范 Parquet、Struct 覆盖预览、重新上传替换、删除影响、结果提升和分析输入 |
 | 草稿与版本 | complete | expected revision、整表覆盖、显式发布/激活、影响预览删除 |
-| 案例库 | blocked by current upstream tree | schema v2 单研究与 schema v3 有序多阶段均可读；当前 snapshot 发现并导入 193/193 个 bundle，真实 projector 成功 171、失败 22，因此不得标记为可发布 |
+| 案例库 | blocked by current resource compatibility | 资源合同检查为 192/202 可导入；动态 profile 不匹配及未解析的 profileAliases 影响 10 个案例，严格门禁保持失败；当前全案例 projector 旅程尚需重跑 |
 | 脚本与运行 | complete | 受管 Agent 脚本已实现候选持久化、直接执行、自动修正和冻结结果合同；所有生产 tensoreval 调用默认运行到完成，普通运行与工作流可由用户取消并终止进程组；两者共用脱敏日志/失败分析器，失败进度卡可恢复展示诊断；成功脚本单次运行读取最新所需输入，失败脚本可比较输入后派生“重新尝试”，手写/上传脚本开放结果合同且不修正；终态 run 支持影响预览和原子删除 |
 | 结果与派生 | complete | 单结果删除、active 模型/结果/本地数据混合分析、完整 RSS 与冻结输入详情、用户配置图表、比较和 tombstone 血缘；跨 active 版本结果失败关闭，图表冻结来源快照与自己的 Plot Data |
 | 前端 | complete | 三列/窄屏、模型详细说明先于研究配置卡、配置卡按浏览器会话记忆收起状态且错误自动展开、Struct 参数显示只读模板身份与本次运行覆盖、运行摘要与失败原因/耗时/全结果选择、排队/运行中取消入口及中性“已取消”终态、普通运行与研究工作流共用失败诊断面板、成功研究的脚本/运行结果成果归组与脚本锚定、pending-only 轮询、结果数据表、用户配置图表工作台、active/draft/历史模型表只读工作台、登录用户菜单 |
 | Agent bundle | complete | V5 `v5.1.0`、6 个按需 skill（含 `aoe-strategy@1.1.0`）、36 个受控工具；DeepSeek/百炼 provider；结果分析可读取有界实际数据并直接生成 RSS，普通仿真脚本仍由隔离 ScriptAuthor/固定入口管理；发布、研究结果修改与最终确认权限保持原边界 |
-| 发布门禁 | blocked | deterministic 门禁与真实百炼语义旅程已通过；全案例 projector 仍因 22 个当前引擎/资源回归失败而保持红灯 |
+| 发布门禁 | blocked | 本次真实 HELICS 24/24 与 AOE 7 次执行通过，普通案例库仍有资源兼容性失败；当前候选的全案例 projector、真实 LLM 和正式包发布须分别验收 |
 
 ## Runtime contracts
 
