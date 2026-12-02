@@ -28,7 +28,7 @@
 | Task 12：统一上传与数据文件工作台 | complete | 旧模型导入前端已移除、durable batch 摘要恢复、用途/隐藏 sheet/双子事务确认；案例完整卡归入模型工作区，普通上传完整卡归入数据文件页；资源分页预览/下载/删除/replacement、模型版本描述 |
 | Task 13：研究确认与受管执行前端 | complete | 对话内上传摘要与可按配置记忆收起状态的研究配置卡、只呈现待处理输入、参数模板只读与运行覆盖提示、server-owned selector 隐藏、错误自动展开、目录类型参数、revision stale 刷新、attempt/取消/失败重试、精确脚本定位、run 删除影响确认 |
 | Task 14：确定性全链路测试与功能追溯 | complete | 34 条 Playwright 旅程；当前门禁数量以 `check-functional-coverage` 本次输出为准 |
-| Task 15：文档、真实依赖门禁与发布切换 | implemented / gate blocked | V4 文档与空库合同已实现；真实百炼语义旅程通过，当前 eig-rs 资源树全案例 projector 为 171/193，严格候选发布仍阻塞 |
+| Task 15：文档、真实依赖门禁与发布切换 | implemented / release pending | 当前 202/202 案例 projector、七个 profile 代表运行与完整后端通过；当前候选的真实 LLM、正式包与部署仍独立验收 |
 | 用户配置图表工作台 | complete | 六类受控配置、capability/预览/保存/会话发现/删除七条 API、不可变 Snappy Parquet Plot Data、来源删除后恢复、390px 与跨用户浏览器旅程；不授予 LLM 图表权限 |
 | HELICS 联合仿真 | complete | `PSA_HELICS_BIN` 可选；独立 `CosimEngine` 完成 project/validate/compose/run、Parquet 清单/哈希与进程组取消；多网络配置、运行/结果 API、前端工作台与 8 个 Agent 工具已接入。V5 起成功结果同时发布为普通 `result_datasets`（带 `datasetId` 与 `result_dataset_sources`），可进入统一结果工作台；比较支持运行对与显式 dataset-pair（含 cosim 同名结果）。真实 one-MG 配置→组合→运行→结果回归通过；Agent 可发现最新研究与运行；终态运行删除支持影响预览、token 校验、artifact/工作目录清理和会话删除统计 |
 
@@ -233,6 +233,28 @@ Z5 仍是配置层：保存和确认验证必需时间卡、实际 Data Parquet 
 - 清理集成测试设计中 AOE fault/trace 拒绝和 HELICS 应用执行链路尚未实现的旧说明；应用内 replay、HELICS 绑定
   AOE、多策略包/远程来源等扩展仍不记为本轮交付，正式发布与真实 LLM 验收仍独立进行。
 
+## 2026-12-02 动态投影合同兼容与严格门禁恢复
+
+- 按当前上游目录可执行校验器补齐旧动态 profile 的明确 30 输入/16 结果前缀，以及 `profileAliases` 的
+  `current_facade` 展开；普通 profile 继续完整匹配当前门面。尾部扩展必须逐字段等于门面输入尾部，
+  唯一末尾 diagnostic 后移，别名采用完整当前结果和映射。base 与别名分别冻结自己的合同。
+- 别名依赖通过有界队列解析，未知字段、错误扩展、禁用/无效 base 和循环均失败关闭；结构或 ID 冲突拒绝目录。
+  profile ID 是目录查找身份，允许连字符，函数和输出变量仍按 RSS 符号验证。
+- 独立复审发现原有输出位置/身份校验缺口，已补红绿回归并修复：`facade_input` 的 id、顺序和有序输入一致，
+  防止把实际投影表绑定到错误名称。最终复审无剩余严重或重要问题。
+- 静态资源合同检查恢复为 202/202 可导入、0 诊断案例；真实 ProcessEngine 门禁也为 202/202 投影成功、
+  0 失败，七个被引用 profile 的代表研究全部运行成功。旧动态 31 输出与 V14 36 输出均按数量、顺序、类型和单位验证。
+  当前 snapshot 为 `ers_a5265f4fa3407ddcc368c891d7e6777e`，所用配置二进制 SHA-256 为
+  `1eac194a0f695be0563b8e86e0e4643e9bad97bfb16143994ab4ce9402a33c9c`；本轮没有重建或替换正式引擎包。
+- 报告为 `target/release-integration/projection-compat-engine-report.json`，当前资源合同摘要为
+  `target/release-integration/resource-contract-report.json`；上一轮失败摘要保留为
+  `resource-contract-report-before-projection-compat.json`。192/202 与 10 个不可导入的旧阻塞已经关闭。
+- 最终完整后端 `672` 通过、0 失败、0 ignored；兼容测试 8/8、资源 40/40、案例导入 10/10、上传 19/19。
+  全仓格式、全 target/all feature 严格 Clippy、PR 功能追溯 436/436、公共合同 381/381 通过。
+  本轮未改前端、未重跑浏览器、真实 LLM 或 HELICS/AOE 独立门禁；上轮 HELICS 24/24 和 AOE 七次通过仍是此前记录。
+- 本次关闭资源加载与实际 projector 门禁，不把每 profile 代表运行等同于 202 个案例的真实 LLM 全链路。
+  当前候选的真实 LLM、正式包发布及尚未接入的产品扩展仍分别验收。
+
 ## Current release
 
 V4 已直接替换未上线的旧版本。当前产品合同是模型版本、独立 Data/Struct 资源、目录驱动研究配置、确认后受管
@@ -244,12 +266,12 @@ V4 已直接替换未上线的旧版本。当前产品合同是模型版本、�
 | 统一上传 | complete | DSS/ZIP/CSV/Excel/Parquet/案例的可恢复候选、解析设置/用途确认、model/resource 双发布、部分成功重试与确认幂等 |
 | 独立数据资源 | complete | 会话唯一 alias、原文件/规范 Parquet、Struct 覆盖预览、重新上传替换、删除影响、结果提升和分析输入 |
 | 草稿与版本 | complete | expected revision、整表覆盖、显式发布/激活、影响预览删除 |
-| 案例库 | blocked by current resource compatibility | 资源合同检查为 192/202 可导入；动态 profile 不匹配及未解析的 profileAliases 影响 10 个案例，严格门禁保持失败；当前全案例 projector 旅程尚需重跑 |
+| 案例库 | complete | 当前 202/202 资源合同与真实 projector 通过，七个被引用 profile 代表运行通过；完整案例自然语言长测独立验收 |
 | 脚本与运行 | complete | 受管 Agent 脚本已实现候选持久化、直接执行、自动修正和冻结结果合同；所有生产 tensoreval 调用默认运行到完成，普通运行与工作流可由用户取消并终止进程组；两者共用脱敏日志/失败分析器，失败进度卡可恢复展示诊断；成功脚本单次运行读取最新所需输入，失败脚本可比较输入后派生“重新尝试”，手写/上传脚本开放结果合同且不修正；终态 run 支持影响预览和原子删除 |
 | 结果与派生 | complete | 单结果删除、active 模型/结果/本地数据混合分析、完整 RSS 与冻结输入详情、用户配置图表、比较和 tombstone 血缘；跨 active 版本结果失败关闭，图表冻结来源快照与自己的 Plot Data |
 | 前端 | complete | 三列/窄屏、模型详细说明先于研究配置卡、配置卡按浏览器会话记忆收起状态且错误自动展开、Struct 参数显示只读模板身份与本次运行覆盖、运行摘要与失败原因/耗时/全结果选择、排队/运行中取消入口及中性“已取消”终态、普通运行与研究工作流共用失败诊断面板、成功研究的脚本/运行结果成果归组与脚本锚定、pending-only 轮询、结果数据表、用户配置图表工作台、active/draft/历史模型表只读工作台、登录用户菜单 |
 | Agent bundle | complete | V5 `v5.1.0`、6 个按需 skill（含 `aoe-strategy@1.1.0`）、36 个受控工具；DeepSeek/百炼 provider；结果分析可读取有界实际数据并直接生成 RSS，普通仿真脚本仍由隔离 ScriptAuthor/固定入口管理；发布、研究结果修改与最终确认权限保持原边界 |
-| 发布门禁 | blocked | 本次真实 HELICS 24/24 与 AOE 7 次执行通过，普通案例库仍有资源兼容性失败；当前候选的全案例 projector、真实 LLM 和正式包发布须分别验收 |
+| 发布门禁 | release pending | 确定性后端与当前真实资源/projector 门禁通过；当前候选真实 LLM、正式包和部署仍须独立验收 |
 
 ## Runtime contracts
 

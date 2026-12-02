@@ -349,6 +349,13 @@ manifest、文件/哈希、DSS 来源或投影合同校验有诊断时，必须 
 Agent 的 `search_examples` 使用相同搜索谓词并返回最多 50 个规范摘要；`inspect_example` 只按稳定 ID 返回规范
 manifest、角色化文件哈希和验证诊断。两个工具只读，Agent 无权直接应用案例。
 
+案例目录的 `profileAliases` 按 `contract=current_facade` 展开为当前门面合同：base 必须已通过校验，
+新增 projector 输出逐项等于门面输入尾部，并把唯一末尾 diagnostic 移到最后位置。别名及其依赖由服务端
+解析；原始 manifest 的 profile ID 保留，客户端不提交展开规则。无效定义或循环依赖只禁用对应 profile，
+别名 ID 覆盖已有 profile 或别名表结构无效会拒绝目录。
+`dss_dynamic_plan_v1` 保留明确的 30 输入/16 结果精确前缀；其来源函数、projector 和目标函数必须匹配该旧入口。
+普通 profile 和展开后的别名仍须匹配当前完整门面；所有 `facade_input` 输出的身份和顺序必须与输入一致。
+
 ## Scripts and runs
 
 上传脚本 multipart 只接受字段 `file` 的单个 UTF-8 `.rss`；`POST /api/sessions/{id}/scripts/text` 接受 JSON

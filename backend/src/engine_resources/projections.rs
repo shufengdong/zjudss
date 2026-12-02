@@ -7,6 +7,8 @@ use serde_json::Value;
 
 use crate::catalog::{DataFrameContractKind, SchemaRegistry};
 
+mod aliases;
+
 use super::{
     DisabledFacadeDiagnostic, FacadeInputContract, FacadeInputKind, FacadeRegistry,
     FacadeResultContract, ResultSelectionRule,
@@ -92,6 +94,14 @@ impl CaseProjectionRegistry {
             .ok_or_else(|| {
                 super::EngineResourceError::new("catalog_invalid", "case_projections 缺少 profiles")
             })?;
+        let alias_entries = match root.get("profileAliases") {
+            Some(value) => value.as_object().ok_or_else(|| {
+                super::EngineResourceError::new("catalog_invalid", "profileAliases 必须是对象")
+            })?,
+            None => &serde_json::Map::new(),
+        };
+        let mut declared_ids = BTreeSet::new();
+        let mut raw_enabled = BTreeMap::new();
         let mut enabled = BTreeMap::new();
         let mut disabled = BTreeMap::new();
         for (index, entry) in entries.iter().enumerate() {
@@ -101,6 +111,12 @@ impl CaseProjectionRegistry {
                 .filter(|value| !value.is_empty())
                 .unwrap_or("unknown")
                 .to_string();
+            if !declared_ids.insert(id.clone()) || alias_entries.contains_key(&id) {
+                return Err(super::EngineResourceError::new(
+                    "catalog_invalid",
+                    format!("case projection id 重复: {id}"),
+                ));
+            }
             let compatibility = entry.get("compatibility").and_then(Value::as_object);
             let status = compatibility
                 .and_then(|value| value.get("status"))
@@ -122,12 +138,8 @@ impl CaseProjectionRegistry {
             }
             match parse_profile(entry, facades, schemas) {
                 Ok(profile) => {
-                    if enabled.insert(profile.id.clone(), profile).is_some() {
-                        return Err(super::EngineResourceError::new(
-                            "catalog_invalid",
-                            format!("case projection id 重复: {id}"),
-                        ));
-                    }
+                    raw_enabled.insert(id, entry.clone());
+                    enabled.insert(profile.id.clone(), profile);
                 }
                 Err(message) => {
                     disabled.insert(
@@ -141,8 +153,16 @@ impl CaseProjectionRegistry {
                 }
             }
         }
+        aliases::load_aliases(
+            alias_entries,
+            &mut raw_enabled,
+            &mut enabled,
+            &mut disabled,
+            facades,
+            schemas,
+        )?;
         Ok(Self {
-            catalog_entry_count: entries.len(),
+            catalog_entry_count: entries.len() + alias_entries.len(),
             enabled,
             disabled,
         })
@@ -218,26 +238,23 @@ fn parse_profile(
         .enabled()
         .find(|facade| facade.function == target_function)
         .ok_or_else(|| format!("目标门面不可用: {target_function}"))?;
-    let raw_inputs: Vec<RawProjectionInput> =
-        serde_json::from_value(object.get("inputs").cloned().ok_or("缺少 inputs")?)
-            .map_err(|error| format!("inputs 无效: {error}"))?;
-    let inputs = raw_inputs
-        .into_iter()
-        .map(|input| {
-            Ok(FacadeInputContract {
-                id: input.id,
-                alias: input.alias,
-                kind: parse_input_kind(&input.input_kind)?,
-                schema_ref: input.schema_ref,
-                required: input.required,
-                position: input.position,
-            })
-        })
-        .collect::<Result<Vec<_>, String>>()?;
+    let inputs = parse_inputs(object.get("inputs").ok_or("缺少 inputs")?)?;
     let results: Vec<FacadeResultContract> =
         serde_json::from_value(object.get("results").cloned().ok_or("缺少 results")?)
             .map_err(|error| format!("results 无效: {error}"))?;
-    if inputs != facade.inputs || results != facade.results {
+    let matches_contract = if id == "dss_dynamic_plan_v1" {
+        // 上游目录保留 V13 的 30 输入/16 结果入口；其余 profile 仍须完整相等。
+        source_function == "ds_dss_dynamic_plan"
+            && projector == "project_dss_dynamic_plan"
+            && target_function == "ds_network_dynamics"
+            && inputs.len() == 30
+            && results.len() == 16
+            && facade.inputs.get(..30) == Some(inputs.as_slice())
+            && facade.results.get(..16) == Some(results.as_slice())
+    } else {
+        inputs == facade.inputs && results == facade.results
+    };
+    if !matches_contract {
         return Err("输入或结果合同与目标门面不一致".to_string());
     }
     let mut outputs: Vec<ProjectorOutputContract> = serde_json::from_value(
@@ -284,7 +301,9 @@ fn parse_profile(
                     .iter()
                     .find(|input| input.id == target)
                     .ok_or_else(|| format!("{} 引用未知 targetInput", output.id))?;
-                if !mapped.insert(target.to_string())
+                if output.id != input.id
+                    || inputs.get(mapped.len()) != Some(input)
+                    || !mapped.insert(target.to_string())
                     || output.alias != input.alias
                     || output.input_kind != input.kind
                     || output.schema_ref != input.schema_ref
@@ -393,6 +412,24 @@ fn parse_profile(
         bundle_result_map,
         result_selector,
     })
+}
+
+fn parse_inputs(value: &Value) -> Result<Vec<FacadeInputContract>, String> {
+    let inputs: Vec<RawProjectionInput> =
+        serde_json::from_value(value.clone()).map_err(|error| format!("inputs 无效: {error}"))?;
+    inputs
+        .into_iter()
+        .map(|input| {
+            Ok(FacadeInputContract {
+                id: input.id,
+                alias: input.alias,
+                kind: parse_input_kind(&input.input_kind)?,
+                schema_ref: input.schema_ref,
+                required: input.required,
+                position: input.position,
+            })
+        })
+        .collect()
 }
 
 fn safe_symbol(value: &str) -> bool {

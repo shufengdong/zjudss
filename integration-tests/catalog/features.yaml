@@ -742,6 +742,30 @@
       file: backend/tests/engine_resources.rs
       name: bundle_manifest_rejects_symlinked_files_without_blocking_other_cases
     - runner: rust
+      file: backend/tests/case_projection_compatibility.rs
+      name: legacy_dynamic_prefix_and_current_facade_alias_keep_distinct_contracts
+    - runner: rust
+      file: backend/tests/case_projection_compatibility.rs
+      name: dynamic_compatibility_never_accepts_arbitrary_or_tampered_prefixes
+    - runner: rust
+      file: backend/tests/case_projection_compatibility.rs
+      name: invalid_alias_definitions_are_isolated_and_cannot_override_base_validation
+    - runner: rust
+      file: backend/tests/case_projection_compatibility.rs
+      name: alias_dependencies_are_order_independent_and_cycles_fail_closed
+    - runner: rust
+      file: backend/tests/case_projection_compatibility.rs
+      name: alias_ids_cannot_shadow_profiles_and_invalid_alias_maps_are_rejected
+    - runner: rust
+      file: backend/tests/case_projection_compatibility.rs
+      name: published_projection_aliases_reload_after_removing_source_resources
+    - runner: rust
+      file: backend/tests/case_projection_compatibility.rs
+      name: catalog_alias_ids_are_not_restricted_to_rss_variable_symbols
+    - runner: rust
+      file: backend/tests/case_projection_compatibility.rs
+      name: projector_output_identity_and_order_must_match_facade_inputs
+    - runner: rust
       file: backend/src/engine_resources/examples.rs
       name: schema_three_accepts_only_valid_ordered_study_sequences
     - runner: rust

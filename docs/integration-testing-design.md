@@ -47,6 +47,11 @@ EXAMPLE-001 的资源行为回归覆盖投影合同不匹配、原生/受管结�
 哈希错误及缺少 DSS 来源。发现任何验证诊断时案例仍可浏览和读取诊断，但必须 `importable=false`，
 不能为保持案例数量而绕过校验；真实资源树要求全部案例可导入的严格断言保持独立且不得跳过。
 
+`case_projection_compatibility.rs` 覆盖旧动态 30 输入/16 结果前缀、当前门面别名的五项尾部扩展、诊断输出后移、
+结果映射、输出身份与顺序、非法字段/扩展/base 的隔离、依赖顺序、循环、ID 冲突和冻结后移除来源的重载。
+目录 ID 只用于查找，允许连字符；函数与输出变量仍须为合法 RSS 符号。真实 `release_engine_cases` 对全部可导入
+案例逐个检查 projector 输出数量/顺序/类型/单位，并运行每个被引用 profile 的代表案例；静态加载通过不能替代此门禁。
+
 SESSION/MESSAGE/SSE/HISTORY 的 V4 行为测试还覆盖：删除 preview 的完整影响统计、过期或变化 token、删除中写入阻断和最小
 tombstone；三种 durable 操作卡以稳定 operation ID 原位更新、终态幂等、revision SSE 回放和公共 payload 脱敏；`aroundId`
 严格归属与精确包含；前端 anchored window 与 latest cache 分离、实时新消息提示及返回最新窗口。

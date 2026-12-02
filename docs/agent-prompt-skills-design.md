@@ -149,6 +149,12 @@ V4 动态目录基础已经实现：`functions.json=2`、`study_facades.json=2`�
 
 `StudyPlanningService::search/get` 与 `StudyConfigurationService` 直接查询当前 snapshot 的门面注册表。显式函数选择只返回该函数，不根据网络拓扑改写；候选较多时向用户展示目录中的 `differences`。配置服务按目录合同生成 revisioned 卡片；用户确认后由 `ManagedWorkflowService` 原子冻结合同、输入和 provisional run。
 
+案例投影目录同时解析 `profileAliases` 的 `current_facade` 声明。已验证 base 的输入必须为当前门面的精确前缀，
+扩展必须逐项覆盖剩余输入，唯一尾部 diagnostic 后移；结果及来源映射采用当前门面。别名链按依赖解析，
+坏 base、未知字段、错误扩展和循环均失败关闭，不能覆盖已有 profile ID。仅旧 `dss_dynamic_plan_v1` 的指定
+来源函数/projector/目标入口保留 30 输入、16 结果前缀；其他合同继续完整匹配。输出 `id` 与有序输入映射同时校验，
+避免按位置解构时把不同表绑定到错误名称。原始目录与展开结果由同一次不可变快照重建，不扩展 Agent 权限。
+
 脚本生成使用独立 `ScriptAuthor`，不注册聊天工具，也不复用对话 Agent 的授权面。generation/repair 请求只包含冻结合同、
 冻结输入、同一组“RSS 必需语法优先、函数章节随后”的有界引擎文档和明确指令；外部模型传输失败按 `AGENT_MODEL_RETRY_MAX`
 独立重试，不创建 attempt。每份成功返回的完整脚本先作为不可变 candidate artifact 持久化并记录父 attempt。结构合同在 adapter
