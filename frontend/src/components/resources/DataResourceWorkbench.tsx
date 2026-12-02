@@ -23,6 +23,15 @@ export default function DataResourceWorkbench({resourceId,onClose}:{resourceId:s
     }).catch(cause=>{if(isCurrent(request))setError(cause instanceof Error?cause.message:'读取失败')}).finally(()=>{if(isCurrent(request))setLoading(false)})
   },[begin,isCurrent,resourceId])
   const loadMore=useCallback(async()=>{if(!page?.nextCursor||loading)return;const request=begin();setLoading(true);setError(null);try{const rows=await getDataResourceRows(resourceId,{cursor:page.nextCursor,limit:100},request.signal);if(rows.resourceId!==resourceId)throw new Error('数据文件分页已失效');if(isCurrent(request))setPage(previous=>previous?{...rows,rows:[...previous.rows,...rows.rows]}:rows)}catch(cause){if(isCurrent(request))setError(cause instanceof Error?cause.message:'读取失败')}finally{if(isCurrent(request))setLoading(false)}},[begin,isCurrent,loading,page?.nextCursor,resourceId])
+  const saveStrategy=async()=>{
+    if(!resource)return
+    setError(null)
+    try{
+      const{blob,filename}=await downloadDataResource(resource.id,'normalized',`${resource.displayName}.zip`)
+      const url=URL.createObjectURL(blob)
+      try{const anchor=document.createElement('a');anchor.href=url;anchor.download=filename;anchor.click()}finally{URL.revokeObjectURL(url)}
+    }catch(cause){setError(cause instanceof Error?cause.message:'下载失败')}
+  }
   const columns=useMemo(()=>columnsFrom(resource),[resource])
   const bundle=resource?.resourceKind==='aoe_strategy_bundle'
   const{schema,models}=bundleSummary(resource)
@@ -31,7 +40,7 @@ export default function DataResourceWorkbench({resourceId,onClose}:{resourceId:s
     {error&&<p role="alert" className="border-b border-red-100 bg-red-50 p-3 text-sm text-red-600">{error}</p>}
     {bundle?<div className="min-h-0 flex-1 space-y-3 overflow-auto p-4 text-xs">
       <div className="flex flex-wrap items-center gap-2"><b>AOE 策略包</b><span className="rounded bg-slate-100 px-2 py-0.5">{String(schema.manifestSchema??'unknown')} · policy {String(schema.policyVersion??'?')}</span>
-        <button type="button" className="ml-auto rounded border px-2 py-1" onClick={()=>void downloadDataResource(resource!.id,'normalized',`${resource!.displayName}.zip`)}>下载策略包</button></div>
+        <button type="button" className="ml-auto rounded border px-2 py-1" onClick={()=>void saveStrategy()}>下载策略包</button></div>
       <p className="break-all text-slate-500">内容 hash：{String(schema.contentHash??'')}</p>
       <table className="min-w-full border-collapse text-left"><thead><tr><th className="border-b p-1">模型文件</th><th className="border-b p-1">SHA-256</th><th className="border-b p-1">字节</th></tr></thead>
         <tbody>{models.map((model,index)=><tr key={String(model.path??index)}><td className="border-b p-1 font-mono">{String(model.path??'')}</td><td className="border-b p-1 font-mono">{String(model.sha256??'').slice(0,16)}…</td><td className="border-b p-1">{String(model.sizeBytes??'')}</td></tr>)}</tbody></table>

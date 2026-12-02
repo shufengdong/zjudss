@@ -69,7 +69,7 @@ impl StudyConfigurationService {
             aggregate.results.retain(|selection| {
                 !matches!(
                     selection.result_name.as_str(),
-                    "strategy_summary" | "strategy_step"
+                    "strategy_summary" | "strategy_step" | "strategy_audit"
                 )
             });
         }

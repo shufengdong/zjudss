@@ -2,6 +2,8 @@
 //!
 //! 比较拥有独立记录和幂等发布，不与分析共享状态机。
 
+use std::{collections::HashMap, path::PathBuf};
+
 use serde_json::{Value, json};
 
 use crate::application::{
@@ -9,9 +11,12 @@ use crate::application::{
 };
 use crate::auth::CurrentUser;
 use crate::db::models::{NewRunComparison, RunComparison};
-use crate::db::repositories::{ComparisonRepo, MessageRepo, ResultRepo, RunDataset, RunRepo};
+use crate::db::repositories::{
+    ComparisonRepo, CosimRunRepo, MessageRepo, ResultRepo, RunDataset, RunRepo,
+};
 
 mod compatibility;
+mod identity;
 mod script;
 
 use compatibility::Compatibility;
@@ -87,6 +92,18 @@ impl ComparisonTargets {
     }
 }
 
+pub struct ComparisonDependencies {
+    pub repo: ComparisonRepo,
+    pub runs: RunRepo,
+    pub datasets: ResultRepo,
+    pub analysis: AnalysisService,
+    pub messages: MessageRepo,
+    pub events: EventBus,
+    pub artifacts: crate::application::ArtifactService,
+    pub cosim_runs: CosimRunRepo,
+    pub data_dir: PathBuf,
+}
+
 #[derive(Clone)]
 /// 校验两个运行或结果数据集的结果兼容性并发布独立比较快照的应用门面。
 pub struct ComparisonService {
@@ -96,24 +113,23 @@ pub struct ComparisonService {
     analysis: AnalysisService,
     messages: MessageRepo,
     events: EventBus,
+    artifacts: crate::application::ArtifactService,
+    cosim_runs: CosimRunRepo,
+    data_dir: PathBuf,
 }
 
 impl ComparisonService {
-    pub fn new(
-        repo: ComparisonRepo,
-        runs: RunRepo,
-        datasets: ResultRepo,
-        analysis: AnalysisService,
-        messages: MessageRepo,
-        events: EventBus,
-    ) -> Self {
+    pub fn new(dependencies: ComparisonDependencies) -> Self {
         Self {
-            repo,
-            runs,
-            datasets,
-            analysis,
-            messages,
-            events,
+            repo: dependencies.repo,
+            runs: dependencies.runs,
+            datasets: dependencies.datasets,
+            analysis: dependencies.analysis,
+            messages: dependencies.messages,
+            events: dependencies.events,
+            artifacts: dependencies.artifacts,
+            cosim_runs: dependencies.cosim_runs,
+            data_dir: dependencies.data_dir,
         }
     }
 
@@ -236,7 +252,40 @@ impl ComparisonService {
         request_message_id: Option<i32>,
         skill_refs: Vec<Value>,
     ) -> Result<RunComparison, ComparisonError> {
-        let pair = Compatibility::select(left, right)?;
+        let mut identities = HashMap::new();
+        for dataset in left.iter().chain(&right) {
+            if let Some(run_id) = dataset.cosim_run_id {
+                let run = self
+                    .cosim_runs
+                    .find(&principal.id, run_id)
+                    .await
+                    .map_err(|_| ComparisonError::new("not_found", "资源不存在"))?;
+                if run.run.session_id != session_id || run.run.status != "succeeded" {
+                    return Err(ComparisonError::new("not_found", "资源不存在"));
+                }
+                let frozen_identity = identity::frozen_identity(
+                    &self.data_dir,
+                    &run.run.helics_snapshot_id,
+                    dataset,
+                )?;
+                identities.insert(dataset.id, frozen_identity);
+            }
+        }
+        let pair = Compatibility::select(left, right, &identities)?;
+        identity::validate_unique(
+            &self.artifacts,
+            principal,
+            &pair.baseline,
+            &pair.facts.stable_keys,
+        )
+        .await?;
+        identity::validate_unique(
+            &self.artifacts,
+            principal,
+            &pair.candidate,
+            &pair.facts.stable_keys,
+        )
+        .await?;
         let compatibility =
             serde_json::to_value(&pair.facts).expect("compatibility facts are serializable");
         let analysis = self

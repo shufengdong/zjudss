@@ -146,14 +146,15 @@ impl EngineResourceSnapshot {
         if include_strategy {
             catalog_json["frames"]["strategy"] = serde_json::json!({
                 "contract": {
-                    "kind":"data", "rowCount":"zero_or_one", "shape":"uniform",
-                    "columnPolicy":{"mode":"closed","unknownColumns":"forbidden"},
+                    "kind":"data","rowCount":"zero_or_more","shape":"uniform","columnPolicy":{"mode":"closed","unknownColumns":"forbidden"},
                     "columns":[
-                        {"name":"strategy_dir","dtype":"str","required":true,"nullable":false,"unit":"not_applicable"},
-                        {"name":"enabled","dtype":"bool","required":false,"nullable":false,"unit":"not_applicable"}
+                        {"name":"strategy_dir","dtype":"str","required":false,"nullable":true,"unit":"not_applicable"},
+                        {"name":"strategy_url","dtype":"str","required":false,"nullable":true,"unit":"not_applicable"},
+                        {"name":"strategy_root","dtype":"str","required":false,"nullable":true,"unit":"not_applicable"},
+                        {"name":"enabled","dtype":"bool","required":false,"nullable":false,"unit":"not_applicable"},
+                        {"name":"strategy_id","dtype":"str","required":false,"nullable":true,"unit":"not_applicable"}
                     ],
-                    "stableKeys":[], "sortKeys":[], "columnAliases":{},
-                    "allowedConversions":[], "rules":[], "source":["zjudss://test"]
+                    "stableKeys":[],"sortKeys":[],"columnAliases":{},"allowedConversions":[],"rules":[],"source":["zjudss://test"]
                 }
             });
             catalog_json["frames"]["para"]["contract"]["columns"]
@@ -177,7 +178,7 @@ impl EngineResourceSnapshot {
                             "default":{"state":"value","value":"STATIC"},
                             "unit":{"state":"not_applicable"},
                             "range":{"state":"not_applicable"},
-                            "enum":{"state":"values","values":["STATIC","TIME"],"caseInsensitive":true},
+                            "enum":{"state":"values","values":["STATIC","TIME","EVENT","OFF"],"caseInsensitive":true},
                             "visibleWhen":{"state":"always"},"enabledWhen":{"state":"always"}
                          }}
                     ],
@@ -211,18 +212,61 @@ impl EngineResourceSnapshot {
             });
             catalog_json["result_frames"]["strategy_step"] = serde_json::json!({
                 "contract": {
-                    "kind":"result", "rowCount":"zero_or_more", "shape":"uniform",
-                    "columnPolicy":{"mode":"closed","unknownColumns":"forbidden"},
+                    "kind":"result","rowCount":"zero_or_more","columnPolicy":{"mode":"closed","unknownColumns":"forbidden"},"shape":"uniform",
                     "columns":[
                         {"name":"step_index","dtype":"u64","required":true,"nullable":false,"unit":"not_applicable"},
                         {"name":"planned_time_s","dtype":"f64","required":true,"nullable":false,"unit":"s"},
                         {"name":"control_time_s","dtype":"f64","required":true,"nullable":false,"unit":"s"},
                         {"name":"candidate_version","dtype":"u64","required":true,"nullable":false,"unit":"not_applicable"},
                         {"name":"model_id","dtype":"u64","required":true,"nullable":true,"unit":"not_applicable"},
-                        {"name":"row_kind","dtype":"str","required":true,"nullable":false,"unit":"not_applicable"}
+                        {"name":"row_kind","dtype":"str","required":true,"nullable":false,"unit":"not_applicable"},
+                        {"name":"scan_status","dtype":"str","required":false,"nullable":true,"unit":"not_applicable"},
+                        {"name":"skip_reason","dtype":"str","required":false,"nullable":true,"unit":"not_applicable"},
+                        {"name":"command_count","dtype":"u64","required":false,"nullable":true,"unit":"not_applicable"},
+                        {"name":"event_id","dtype":"u64","required":false,"nullable":true,"unit":"not_applicable"},
+                        {"name":"happened","dtype":"bool","required":false,"nullable":true,"unit":"not_applicable"},
+                        {"name":"action_index","dtype":"u64","required":false,"nullable":true,"unit":"not_applicable"},
+                        {"name":"source_event_id","dtype":"u64","required":false,"nullable":true,"unit":"not_applicable"},
+                        {"name":"target_event_id","dtype":"u64","required":false,"nullable":true,"unit":"not_applicable"},
+                        {"name":"action_status","dtype":"str","required":false,"nullable":true,"unit":"not_applicable"},
+                        {"name":"strategy_id","dtype":"str","required":true,"nullable":false,"unit":"not_applicable"}
                     ],
-                    "stableKeys":[], "sortKeys":[], "columnAliases":{},
-                    "allowedConversions":[], "rules":[], "source":["zjudss://test"]
+                    "stableKeys":["step_index","strategy_id","model_id","row_kind"],"sortKeys":["step_index","model_id","row_kind"],"columnAliases":{},"allowedConversions":[],"rules":[],"source":["zjudss://test"]
+                }
+            });
+            catalog_json["result_frames"]["strategy_audit"] = serde_json::json!({
+                "contract": {
+                    "kind":"result","rowCount":"zero_or_more","columnPolicy":{"mode":"closed","unknownColumns":"forbidden"},"shape":"uniform",
+                    "columns":[
+                        {"name":"step_index","dtype":"u64","required":true,"nullable":false,"unit":"not_applicable"},
+                        {"name":"alias","dtype":"str","required":true,"nullable":false,"unit":"not_applicable"},
+                        {"name":"command_id","dtype":"u64","required":true,"nullable":false,"unit":"not_applicable"},
+                        {"name":"aoe_id","dtype":"u64","required":true,"nullable":false,"unit":"not_applicable"},
+                        {"name":"action_index","dtype":"u64","required":true,"nullable":false,"unit":"not_applicable"},
+                        {"name":"candidate_version","dtype":"u64","required":true,"nullable":false,"unit":"not_applicable"},
+                        {"name":"due_time_s","dtype":"f64","required":true,"nullable":true,"unit":"s"},
+                        {"name":"applied_time_s","dtype":"f64","required":true,"nullable":true,"unit":"s"},
+                        {"name":"state","dtype":"str","required":true,"nullable":false,"unit":"not_applicable"},
+                        {"name":"reason","dtype":"str","required":true,"nullable":true,"unit":"not_applicable"},
+                        {"name":"strategy_id","dtype":"str","required":true,"nullable":false,"unit":"not_applicable"}
+                    ],
+                    "stableKeys":["step_index","strategy_id","aoe_id","action_index","command_id"],"sortKeys":["step_index","aoe_id","action_index","command_id"],"columnAliases":{},"allowedConversions":[],"rules":[],"source":["zjudss://test"]
+                }
+            });
+            catalog_json["result_frames"]["strategy_source"] = serde_json::json!({
+                "contract": {
+                    "kind":"result","rowCount":"zero_or_more","columnPolicy":{"mode":"closed","unknownColumns":"forbidden"},"shape":"uniform",
+                    "columns":[
+                        {"name":"strategy_index","dtype":"u64","required":true,"nullable":false,"unit":"not_applicable"},
+                        {"name":"strategy_id","dtype":"str","required":true,"nullable":false,"unit":"not_applicable"},
+                        {"name":"source_kind","dtype":"str","required":true,"nullable":false,"unit":"not_applicable"},
+                        {"name":"source_locator","dtype":"str","required":true,"nullable":false,"unit":"not_applicable"},
+                        {"name":"source_location_sha256","dtype":"str","required":true,"nullable":false,"unit":"not_applicable"},
+                        {"name":"manifest_sha256","dtype":"str","required":true,"nullable":false,"unit":"not_applicable"},
+                        {"name":"bundle_schema","dtype":"str","required":true,"nullable":false,"unit":"not_applicable"},
+                        {"name":"policy_version","dtype":"u32","required":true,"nullable":false,"unit":"not_applicable"}
+                    ],
+                    "stableKeys":["strategy_index"],"sortKeys":["strategy_index"],"columnAliases":{},"allowedConversions":[],"rules":[],"source":["zjudss://test"]
                 }
             });
             catalog_json["result_frames"]["execution_trace"] = serde_json::json!({
@@ -238,7 +282,7 @@ impl EngineResourceSnapshot {
             });
         }
         let mut study_facades_json = serde_json::json!({
-            "schema_version":1,
+            "schema_version":2,
             "facades":[{
                 "id":"test", "function":"test", "family":"test", "title":"测试",
                 "description":"测试门面", "differences":["测试用途"],
@@ -313,13 +357,30 @@ impl EngineResourceSnapshot {
                 .as_array_mut()
                 .expect("minimal facade results")
                 .push(serde_json::json!({
+                    "id":"strategy_audit","name":"strategy_audit",
+                    "schemaRef":"result_frames.strategy_audit",
+                    "description":"AOE 命令生命周期审计","recommended":false
+                }));
+            facade["results"]
+                .as_array_mut()
+                .expect("minimal facade results")
+                .push(serde_json::json!({
+                    "id":"strategy_source","name":"strategy_source",
+                    "schemaRef":"result_frames.strategy_source",
+                    "description":"AOE 策略来源收据","recommended":false
+                }));
+            facade["results"]
+                .as_array_mut()
+                .expect("minimal facade results")
+                .push(serde_json::json!({
                     "id":"execution_trace","name":"execution_trace",
                     "schemaRef":"result_frames.execution_trace",
                     "description":"执行轨迹","recommended":false
                 }));
             facade["resultConstraints"] = serde_json::json!([
                 {"type":"default_results","results":["result"]},
-                {"type":"ordered_unique_selection","selector":"para.result","minimum":1,"bindingCount":"selected_result_count"}
+                {"type":"ordered_unique_selection","selector":"para.result","minimum":1,"bindingCount":"selected_result_count"},
+                {"type":"conditional_unavailable","result":"execution_trace","when":{"input":"fault","nonEmpty":true},"unless":{"input":"strategy","anyEnabledRow":{"field":"enabled","default":true}}}
             ]);
         }
         let mut schemas = SchemaRegistry::from_catalog(&catalog_json)
@@ -334,7 +395,7 @@ impl EngineResourceSnapshot {
             contract_version: contract_version.into(),
             catalog_schema_versions: CatalogSchemaVersions {
                 functions: 2,
-                study_facades: 1,
+                study_facades: 2,
                 case_projections: 2,
                 dataframes: 4,
                 dtype_grammar: 1,

@@ -43,7 +43,7 @@ pub(super) fn load_snapshot(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound
     );
     let study_facades = if study_facades_missing {
-        br#"{"schema_version":1,"facades":[]}"#.to_vec()
+        br#"{"schema_version":2,"facades":[]}"#.to_vec()
     } else {
         read_safe_bounded(
             &dss_root,

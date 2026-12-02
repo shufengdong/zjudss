@@ -8,11 +8,18 @@
 V4 不迁移或兼容任何旧数据库。切换前停止服务，备份后同时移走旧 SQLite 文件和整个 `DATA_DIR`，再从空目录
 执行唯一 initial migration；只删除其中一项会留下无法解释的 artifact 或元数据，禁止启动。确认新版本稳定前保留备份，
 但不能把旧库或旧 artifact 混入 V4 目录。`backend/resources/init_users.csv` 必须为 `ID,NAME`；初始密码等于 ID。
-种子 SHA-256 变化会让已有库启动失败，此时也必须再次同时重置数据库和 `DATA_DIR`。V5 新增 `00000000000005_aoe_strategy_bundle`、`00000000000006_source_kind_check` 和
-`00000000000007_result_datasets_cosim` 三个增量迁移；若开发库由更早 schema 构建，仍必须执行这套空库重置，不能只替换
+种子 SHA-256 变化会让已有库启动失败，此时也必须再次同时重置数据库和 `DATA_DIR`。V5 新增 `00000000000005_aoe_strategy_bundle`、`00000000000006_source_kind_check`、
+`00000000000007_result_datasets_cosim`、`00000000000008_comparison_dataset_pair`、`00000000000009_cosim_run_deletion`
+和 `00000000000010_cosim_audit_cleanup`；最后一项只清理已删除联仿结果的残留审计 artifact 引用，使 GC 和重启可继续，
+不重复释放配额，不改动存活结果。若开发库由不兼容 schema 构建，仍必须执行这套空库重置，不能只替换
 二进制或只清空其中一侧。
 
 ## Required configuration
+
+当前 Agent bundle 为 `v5.1.0`（`aoe-strategy@1.1.0`）；显式设置 `AGENT_BUNDLE_VERSION` 时须匹配。
+本轮 AOE 文档/catalog 与包合同更新后必须重启以发布新的不可变 engine snapshot。旧 `.v1`/`.v2` 策略包需按
+统一 `psa.aoe.strategy.bundle`、`schema_version=1` 重新发布新资源，不能原地改包或复用旧 hash。
+应用仍不接受远程策略 URL/服务器根；不得因为引擎存在可选 remote feature 就扩大当前产品权限。
 
 生产必须配置 `DATABASE_URL`、持久化 `DATA_DIR`、`TENSOREVAL_BIN`、`SPARROWZZ_DIR`，以及所选 LLM provider 的配置。
 需要 HELICS 联合仿真时还必须显式配置 `PSA_HELICS_BIN`；未配置时 HELICS 功能不可用，tensoreval 行为不变。
@@ -31,6 +38,10 @@ HELICS 预检先读取 `capabilities --json` 和 `cosim contract --json`，再�
 案例的 project、全部命名 Parquet validate 与真实 run，校验五类结果。能力与功能预检阶段各限
 180 秒；业务仿真没有新增固定执行上限。结果合同来自同一二进制，包含列序、类型、单位、实际空值、
 复合主键和最少行数；当前不支持支路电流及设备状态，不能将空表作为实现。
+
+当前原生构建生成的文档已声明 QSTS、project/run/replay 可用；文档更新后需重启以发布新的不可变快照，
+已有运行保留冻结身份。文档中的“至少选择一类结果”不放宽当前二进制的四类必需结果约束：
+`bus_voltage`、`pcc_exchange`、`coupling_status`、`summary` 必须选择，`event` 可取消。
 
 拥有当前源码的 HELICS release 二进制后，执行真实发行旅程：
 
@@ -59,7 +70,7 @@ HELICS 报告目录独立限制为 10,000 条目、单文件 2 GiB、合计 8 Gi
 | `DATABASE_URL` | `sqlite://backend.db` |
 | `DATA_DIR` | `data` |
 | `LLM_PROVIDER` / `LLM_MODEL` | `deepseek` / `deepseek-v4-pro` |
-| `AGENT_BUNDLE_VERSION` | `v5.0.0` |
+| `AGENT_BUNDLE_VERSION` | `v5.1.0` |
 | `SESSION_TTL_DAYS` / `SESSION_COOKIE_SECURE` | `30` / `false` |
 | `AGENT_MAX_CONCURRENT_RUNS` / `AGENT_MAX_USER_RUNS` / `AGENT_QUEUE_CAPACITY` | `8` / `2` / `32` |
 | `AGENT_MODEL_RETRY_MAX` | `2` |

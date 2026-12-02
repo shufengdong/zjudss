@@ -365,7 +365,7 @@ async fn data_resource_tools_list_read_rename_and_promote_owned_session_resource
 
 #[test]
 fn manifest_allowed_tools_equal_runtime_registry() {
-    let knowledge = AgentKnowledge::load_embedded("v5.0.0").unwrap();
+    let knowledge = AgentKnowledge::load_embedded("v5.1.0").unwrap();
     let mut manifest = knowledge.manifest.allowed_tools.clone();
     let mut runtime = tools::tool_implementation_names()
         .iter()
@@ -397,7 +397,7 @@ fn manifest_allowed_tools_equal_runtime_registry() {
 
 #[test]
 fn tool_catalog_rejects_a_manifest_tool_without_an_implementation() {
-    let mut knowledge = AgentKnowledge::load_embedded("v5.0.0").unwrap();
+    let mut knowledge = AgentKnowledge::load_embedded("v5.1.0").unwrap();
     knowledge
         .manifest
         .allowed_tools
@@ -1417,6 +1417,7 @@ async fn strategy_tools_require_skill_publish_read_and_bind_owned_bundles() {
         .unwrap_err();
     assert_eq!(forbidden.code, "strategy_file_invalid");
 
+    let mut updates = app.state.events.subscribe(session.id);
     let bound = tools::strategy::BindStudyStrategyTool::new(services.clone())
         .call(
             &mut context,
@@ -1437,6 +1438,26 @@ async fn strategy_tools_require_skill_publish_read_and_bind_owned_bundles() {
     assert_eq!(strategy_input["binding"]["resourceId"], resource_id);
     assert_eq!(bound["revision"], configuration.revision + 1);
 
+    let messages = app
+        .state
+        .message_repo
+        .list_by_session(&user.id, session.id)
+        .await
+        .unwrap();
+    let cards = messages
+        .iter()
+        .filter(|message| message.kind == "study-config")
+        .collect::<Vec<_>>();
+    assert_eq!(cards.len(), 1, "绑定必须发布可恢复的研究配置卡");
+    let card_message_id = cards[0].id;
+    let payload: serde_json::Value =
+        serde_json::from_str(cards[0].payload_json.as_deref().unwrap()).unwrap();
+    assert_eq!(payload["revision"], configuration.revision + 1);
+    assert_eq!(payload["actionCard"], bound);
+    assert!(
+        matches!(updates.try_recv().unwrap(), zjudss::application::AppEvent::StudyConfig { card, .. } if card.revision == configuration.revision + 1)
+    );
+
     let unbound = tools::strategy::BindStudyStrategyTool::new(services)
         .call(
             &mut context,
@@ -1455,4 +1476,220 @@ async fn strategy_tools_require_skill_publish_read_and_bind_owned_bundles() {
         .find(|input| input["inputId"] == "strategy")
         .unwrap();
     assert!(strategy_input["binding"]["resourceId"].is_null());
+    let messages = app
+        .state
+        .message_repo
+        .list_by_session(&user.id, session.id)
+        .await
+        .unwrap();
+    let cards = messages
+        .iter()
+        .filter(|message| message.kind == "study-config")
+        .collect::<Vec<_>>();
+    assert_eq!(cards.len(), 1, "解绑更新原卡片，不追加重复卡片");
+    assert_eq!(cards[0].id, card_message_id);
+    let payload: serde_json::Value =
+        serde_json::from_str(cards[0].payload_json.as_deref().unwrap()).unwrap();
+    assert_eq!(payload["revision"], configuration.revision + 2);
+    assert_eq!(payload["actionCard"], unbound);
+    assert!(
+        matches!(updates.try_recv().unwrap(), zjudss::application::AppEvent::StudyConfig { card, .. } if card.revision == configuration.revision + 2)
+    );
+}
+
+#[tokio::test]
+async fn strategy_tools_reject_other_sessions_without_reading_or_mutating_them() {
+    let app = TestApp::builder()
+        .catalog_mode(zjudss::testing::E2eCatalogMode::Strategy)
+        .spawn()
+        .await;
+    let user = principal("alice@example.com");
+    let owner = app
+        .state
+        .session_repo
+        .create(&user.id, "strategy owner", 1)
+        .await
+        .unwrap();
+    let other = app
+        .state
+        .session_repo
+        .create(&user.id, "other session", 2)
+        .await
+        .unwrap();
+    let configuration = app
+        .state
+        .study_configuration_service
+        .prepare(
+            &user,
+            owner.id,
+            zjudss::application::PrepareStudyRequest {
+                facade_id: "test".into(),
+                intent: serde_json::json!({}),
+                derived_from_workflow_id: None,
+            },
+        )
+        .await
+        .unwrap();
+    let owner_services = services_for_session(&app, user.clone(), owner.id);
+    let mut context = ToolContext::new();
+    tools::load_agent_skill::LoadAgentSkillTool::new(owner_services.clone())
+        .call(
+            &mut context,
+            tools::load_agent_skill::Args {
+                skill_id: "aoe-strategy".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let created = tools::strategy::CreateStrategyBundleTool::new(owner_services)
+        .call(
+            &mut context,
+            tools::strategy::CreateArgs {
+                display_name: "会话策略".into(),
+                alias: "session_strategy".into(),
+                models: vec![tools::strategy::ModelArg {
+                    name: "01.csv".into(),
+                    csv: STRATEGY_MODEL.into(),
+                }],
+                points_csv: STRATEGY_POINTS.into(),
+                case_json: None,
+                explanation: "仅限原会话使用".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let resource_id = created["id"].as_str().unwrap().to_string();
+    let other_configuration = app
+        .state
+        .study_configuration_service
+        .prepare(
+            &user,
+            other.id,
+            zjudss::application::PrepareStudyRequest {
+                facade_id: "test".into(),
+                intent: serde_json::json!({}),
+                derived_from_workflow_id: None,
+            },
+        )
+        .await
+        .unwrap();
+    let other_services = services_for_session(&app, user.clone(), other.id);
+    tools::load_agent_skill::LoadAgentSkillTool::new(other_services.clone())
+        .call(
+            &mut context,
+            tools::load_agent_skill::Args {
+                skill_id: "aoe-strategy".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let foreign_resource = tools::strategy::BindStudyStrategyTool::new(other_services)
+        .call(
+            &mut context,
+            tools::strategy::BindArgs {
+                configuration_id: other_configuration.id,
+                expected_revision: other_configuration.revision,
+                strategy_resource_id: Some(resource_id.clone()),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(
+        foreign_resource.code, "not_found",
+        "当前配置也不得绑定其他会话的策略资源"
+    );
+    assert_eq!(
+        app.state
+            .study_configuration_service
+            .get(&user, other_configuration.id)
+            .await
+            .unwrap()
+            .revision,
+        other_configuration.revision
+    );
+    for (caller, session_id) in [
+        (user.clone(), other.id),
+        (principal("bob@example.com"), other.id),
+    ] {
+        let scoped = services_for_session(&app, caller, session_id);
+        tools::load_agent_skill::LoadAgentSkillTool::new(scoped.clone())
+            .call(
+                &mut context,
+                tools::load_agent_skill::Args {
+                    skill_id: "aoe-strategy".into(),
+                },
+            )
+            .await
+            .unwrap();
+        let read = tools::strategy::ReadStrategyBundleTool::new(scoped.clone())
+            .call(
+                &mut context,
+                tools::strategy::ReadArgs {
+                    resource_id: resource_id.clone(),
+                    file: "points".into(),
+                },
+            )
+            .await;
+        assert!(read.is_err(), "当前会话不得读取其他会话的策略正文");
+        assert_eq!(read.unwrap_err().code, "not_found");
+        let bind = tools::strategy::BindStudyStrategyTool::new(scoped.clone())
+            .call(
+                &mut context,
+                tools::strategy::BindArgs {
+                    configuration_id: configuration.id,
+                    expected_revision: configuration.revision,
+                    strategy_resource_id: Some(resource_id.clone()),
+                },
+            )
+            .await;
+        assert!(bind.is_err(), "当前会话不得修改其他会话的配置");
+        assert_eq!(bind.unwrap_err().code, "not_found");
+        let unbind = tools::strategy::BindStudyStrategyTool::new(scoped)
+            .call(
+                &mut context,
+                tools::strategy::BindArgs {
+                    configuration_id: configuration.id,
+                    expected_revision: configuration.revision,
+                    strategy_resource_id: None,
+                },
+            )
+            .await;
+        assert!(unbind.is_err());
+        assert_eq!(unbind.unwrap_err().code, "not_found");
+    }
+    let unchanged = app
+        .state
+        .study_configuration_service
+        .get(&user, configuration.id)
+        .await
+        .unwrap();
+    assert_eq!(unchanged.revision, configuration.revision);
+    assert!(
+        unchanged
+            .inputs
+            .iter()
+            .find(|input| input.input_id == "strategy")
+            .unwrap()
+            .binding
+            .resource_id
+            .is_none()
+    );
+    assert!(
+        app.state
+            .message_repo
+            .list_by_session(&user.id, other.id)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        app.state
+            .message_repo
+            .list_by_session(&user.id, owner.id)
+            .await
+            .unwrap()
+            .len(),
+        1,
+        "仅保留策略创建消息，没有越界操作卡"
+    );
 }

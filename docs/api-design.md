@@ -175,27 +175,40 @@ schemaRef、规范字段和 expected content hash，确认前不创建资源，�
 ## AOE strategy bundles
 
 AOE 策略包是会话级不可变 `data_resources`，`resourceKind=aoe_strategy_bundle`、
-`declaredSchemaRef=frames.strategy`。上传入口接受根目录（或单层包裹目录）含 `manifest.json`、`points.csv`、
-`case.json` 和 `models/*.csv` 的 ZIP；manifest v1/v2、policy version 1、文件集合/路径/哈希、points
+`declaredSchemaRef=frames.strategy`。上传入口接受根目录（或单层包裹目录）含 `manifest.json` 及其声明文件的 ZIP；
+manifest 使用 `schema=psa.aoe.strategy.bundle`、`schema_version=1`、
+`policy_version=1`，`points` 与非空有序 `models` 必需，`case` 可选。模型可为任意安全相对 `.csv` 路径。
+旧 `.v1`/`.v2` schema、旧 `files` 映射和未知字段拒绝；文件集合/路径/哈希、points
 （`kind`/`element` 必需，`alias` 可选并自动生成，其余列按名匹配；command 接受 true/false、1/0、yes/no；
-delay_s 有限非负且仅 command 行可非零）与模型七列（事件 `Timeout(ms)` 必须为 0）由服务端在发布前校验，
+delay_s 有限非负，非 command 行必须留空，不能填写 0）与模型七列（事件 `Timeout(ms)` 必须为 0）由服务端在发布前校验，
 并生成确定性 canonical ZIP artifact。候选用途固定为 `data_resource`，确认复用普通上传
 的资源子事务；策略包发布后不可原地修改，替换只能生成新资源。`GET /api/data-resources/{id}/rows`、
 图表和分析输入对策略包返回 `data_resource_not_tabular` / `analysis_input_not_tabular`；下载返回 canonical ZIP
 （`application/zip`）。
 
 Agent 工具 `list_strategy_bundles`、`read_strategy_bundle`、`create_strategy_bundle` 和 `bind_study_strategy`
-只在加载 `aoe-strategy` skill 后可用。读取工具只接受 `manifest`、`points` 或 `models/*.csv` 逻辑名，单文件最多
+只在加载 `aoe-strategy` skill 后可用。读取和绑定工具均校验当前用户、当前会话；同用户其他会话的配置或资源 ID
+也返回 `not_found`，且不修改配置。绑定和解绑成功后持久化并通过 SSE 更新同一张研究配置卡，携带最新配置 revision。
+读取工具只接受 `manifest`、`points` 或 manifest 明确声明的模型路径，单文件最多
 64 KiB，不返回服务器路径，也不读取 `case.json`；创建工具接收受控 models/points CSV 文本并发布新资源，不接受路径、
 URL 或二进制。QSTS 的 `strategy` 输入是产品可选的第 34 个 Data 输入：未绑定时确认快照省略该 alias 并生成原生
-调用，绑定时冻结策略资源 ID、schema hash 和 canonical artifact hash。启用策略要求 `solution.control_mode=TIME`、
-`fault` 输入为空且结果不包含 `execution_trace`；未启用时选择 `strategy_summary`/`strategy_step` 返回
-`strategy_not_enabled`。运行期引擎 `aoe_strategy_feature_disabled`、`aoe_strategy_unsupported_mode`、
+调用，绑定时冻结策略资源 ID、schema hash 和 canonical artifact hash。启用策略要求 `solution.control_mode` 显式为
+`TIME`、`STATIC` 或 `EVENT`；缺省、`OFF` 和非法值拒绝。启用时可同时绑定非空 `fault` 并选择 `execution_trace`，
+无策略路径仍按 catalog 拒绝故障与轨迹组合。服务只接受 `study_facades` 版本 2，解析
+`conditional_unavailable.unless` 的策略启用条件，不能忽略该例外；条件根及 when/unless 的未知字段均拒绝。
+未启用时选择 `strategy_summary`/`strategy_step`/`strategy_audit` 返回 `strategy_not_enabled`；
+`strategy_source` 可独立选择，无启用策略时为固定列类型零行表。解绑策略只清除三项运行时侧车，不清除来源收据。
+运行期引擎 `aoe_strategy_feature_disabled`、`aoe_strategy_unsupported_mode`、
 `aoe_strategy_unsupported_combination`、`aoe_strategy_invalid_input`、`aoe_strategy_unknown_target`、
 `aoe_strategy_ownership_conflict`、`aoe_strategy_evaluation_failed` 等族名会进入终态错误和诊断，
 并标记为不可修复，不触发脚本自动修正。稳定错误包括 `strategy_bundle_invalid`、`strategy_bundle_hash_mismatch`、
-`strategy_requires_time_mode`、`strategy_unsupported_combination`、`strategy_resource_invalid` 和
+`aoe_strategy_unsupported_mode`、`strategy_resource_invalid` 和
 `strategy_limit_exceeded`。
+
+策略脚本再次运行时保留冻结输入的 `strategy` 类型，按 canonical artifact hash 校验并解包到私有策略目录，再生成
+单行 `strategy_dir`/`enabled` Parquet；不会把 ZIP 当作模型 Parquet。普通上传脚本的自动输入仅包含 DataFrame 资源。
+当前应用仍绑定单个稳定策略资源 ID，不接收引擎的 `strategy_url`、`strategy_root` 或任意服务器路径。引擎多来源、
+远程、projected stream 和检查点能力不自动扩展应用权限。旧包须按当前合同创建新资源，不修改既有 artifact。
 
 ## User-configured charts
 
@@ -247,7 +260,7 @@ Struct 差异按 JSON 数值语义比较，`50` 与 `50.0` 不产生虚假的用
 Data 输入的 mapping 只接受源列到目标列的受控映射。服务端按目标 schema 转换为 Snappy Parquet，经统一上传发布
 事务创建 `sourceKind=mapping` 的新普通资源，并冻结源资源 ID、目标 schema 和映射血缘；不会修改源资源。结果集合
 必须有序、唯一、属于门面且满足 fixed/minimum/conditional 约束。AOE `strategy` 输入不要求普通资源即可确认；绑定策略包后
-确认会要求 TIME 模式、空 fault 和无 `execution_trace`，并把策略包作为 `input_kind=strategy` 冻结。执行输入树把
+确认校验显式 TIME/STATIC/EVENT 模式、运行时侧车启用条件和 catalog 的故障/轨迹例外，再把策略包作为 `input_kind=strategy` 冻结。执行输入树把
 canonical ZIP 解包到私有 `strategies/<alias>/`，生成单行 `inputs/strategy.parquet`
 （`strategy_dir="strategies/<alias>"`, `enabled=true`）；retry/rerun 复用冻结 artifact。单简单结果名以裸 RSS 标识符
 绑定，多结果或复杂名称使用 `[name1, name2]`；脚本合同校验目标顺序，执行结果按冻结结果名匹配后按合同顺序发布，
@@ -384,6 +397,11 @@ tensoreval 以非零状态退出时保留实际退出码。原始有界 stderr �
 运行比较只选择同名、稳定键兼容且至少含一个同 dtype/同 unit 标量数值列的数据集。服务端生成受控 RSS：先用
 `select` 重命名左右数值列，再按稳定键 `join`，最后用 `with_columns` 生成 `delta_*`；不依赖 eig-rs 目录中不存在的
 私有比较函数。列表值保留为原始结果供表格/分析查看，不被伪装成标量差值。
+HELICS 数据集对使用各自运行所属不可变快照的结果 `primary_key`，保留 `tick`、`phase` 等身份字段；缺失、
+不兼容或不唯一的主键返回 `comparison_incompatible`，不发布分析或比较记录，避免跨相和多对多对齐。
+比较前按主键投影扫描验证唯一性；每侧最多 1,000,000 行、64 MiB 编码键，冻结合同文件最多 1 MiB，超限同样失败关闭。
+真实 Parquet 未携带单位或物理 nullable 比领域合同更宽时，比较从各自冻结合同恢复单位与 nullability，
+只写入比较快照，不改写来源数据集。显式单位冲突及两侧冻结单位不兼容仍拒绝。
 
 ## Messages and errors
 
@@ -488,6 +506,8 @@ Arrow 字段允许可空标记，但必填列实际出现空值仍被拒绝；�
 分析使用时返回 `result_busy`。删除事务释放结果、旧 cosim 审计结果和冻结输入 artifact，tombstone 普通
 `result_datasets` 与 `cosim_runs` 并保留血缘；提交后清理私有工作目录。会话删除把未终态联仿运行置为 cancelled，
 统计并入普通 run/result 数量，并释放相同 artifact 引用与工作目录；已删除联仿运行不重复计数或释放。
+删除单个联仿数据集或整个联仿运行时，同一事务清空对应 `cosim_result_datasets.artifact_id` 并写审计 tombstone；
+保留 SHA-256 与稳定 dataset ID 供血缘审计，释放后的 artifact 可由 GC 回收，不阻塞下次启动。
 
 联仿最终确认只经用户操作的 REST/UI 完成，Agent 不暴露确认工具。Agent 的更新、启动、研究和运行发现、运行读取和结果读取均限当前会话；`list_cosim_studies` 分页返回最新研究，`list_cosim_runs` 返回指定研究的运行和已发布 `datasetId`；同用户跨会话资源返回 `not_found`。启动还要求当前消息明确仿真授权，否则工具返回 `cosim_run_authorization_required`；确认状态仍由运行服务验证。
 

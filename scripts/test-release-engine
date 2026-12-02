@@ -2,6 +2,7 @@
 set -eu
 
 # real_engine_projects_all_examples_and_runs_representative_studies
+# real_engine_three_phase_identity_and_single_phase_delta
 
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 if [ "${ZJUDSS_SKIP_DOTENV:-0}" != "1" ] && [ -f "$repo_root/backend/.env" ]; then
@@ -57,6 +58,7 @@ cargo test \
   --test process_engine_v4 \
   --test release_engine_cases \
   --test aoe_strategy_release \
+  --test comparison_dataset_keys \
   -- --nocapture
 
 if [ ! -s "$RELEASE_ENGINE_REPORT" ]; then

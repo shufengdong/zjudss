@@ -129,7 +129,9 @@ artifact 和规范 artifact；Skip 候选立即回收，成功侧立即结算 re
 迁移 `00000000000005_aoe_strategy_bundle` 为 `data_resources` 增加 `resource_kind`
 （`dataframe|aoe_strategy_bundle`，默认 `dataframe`）与 kind 索引，并重建不可变 payload 触发器；AOE 策略包仍是会话级不可变
 资源，复用 alias、artifact、quota、lineage、replacement 和 deletion 合同，但 `schema_json` 保存 manifest/policy/文件摘要，
-`row_count=0`，普通 Parquet reader、图表和分析输入必须按 kind 拒绝。迁移 `00000000000006_source_kind_check` 重建
+`row_count=0`，普通 Parquet reader、图表和分析输入必须按 kind 拒绝。当前 schema 摘要保存统一 `manifestSchema`、
+`schemaVersion=1`、policy、manifest hash、有序模型和 points、可空 case；更新包只能发布新资源，不能改写旧 artifact。
+迁移 `00000000000006_source_kind_check` 重建
 `result_analysis_inputs` 与 `dataset_lineage_snapshots`，使 `active_model` 来源通过既有 CHECK；迁移
 `00000000000007_result_datasets_cosim` 用 SQLite rebuild 为 `result_datasets` 增加可空 `cosim_run_id`，保持 run/analysis
 行、索引、外键与 `tombstone_run_results` 触发器，并新增 `(cosim_run_id,result_name)` 唯一约束和
@@ -267,6 +269,11 @@ Parquet 为准，不信任仅有非空 ID 或自述 schema 的配置。
 running→succeeded 在独占发布锁下通过同一个 immediate transaction 提交。取消、失败和成功仅允许从非终态迁移，
 因此先提交的终态不可被覆盖。配额不足或终态变化会整体回滚引用/数据集并删除本轮新 blob，不发布部分结果。
 成功结果通过所属用户的 CAS 引用读取，公开 DTO 不包含 DATA_DIR 路径。终态后回收本次私有输入、结果和报告目录。
+
+单结果删除和联仿运行删除在各自 immediate transaction 内同步清空关联审计行的 `artifact_id` 并写入
+`deleted_at_ms`；保留 `sha256` 与 `result_dataset_id`，审计行不持有额外 CAS 引用。引用释放后不遗留阻塞
+artifact GC 的外键。迁移 `00000000000010_cosim_audit_cleanup` 修复已删除审计结果、已删除运行及已删除普通
+结果对应的历史审计引用，不重复释放引用、不改变存活结果；down 不恢复已经释放的引用。
 
 迁移 `00000000000004_cosim_artifacts` 只增加冻结 JSON 与可空结果 artifact 外键，不静默删除旧行或旧成功结果。
 升级前成功结果首次读取时，校验其私有目录边界、普通文件、Parquet schema/行数/字节和记录 SHA-256，

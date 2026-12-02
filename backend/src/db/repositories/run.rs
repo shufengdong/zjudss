@@ -125,9 +125,18 @@ struct FrozenRunResource {
 }
 
 #[derive(Debug, Clone)]
+pub struct RunResourceInput {
+    pub input_kind: Option<String>,
+    pub alias: String,
+    pub artifact_id: i32,
+    pub content_hash: String,
+}
+
+#[derive(Debug, Clone)]
 pub struct RunContext {
     pub run: SimulationRun,
     pub frames: Vec<RunModelFrame>,
+    pub resources: Vec<RunResourceInput>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -373,7 +382,7 @@ impl RunRepo {
                     diesel::sql_query("SELECT i.input_name,i.input_kind,i.resource_id,i.input_alias alias,d.normalized_artifact_id artifact_id,i.schema_ref expected_schema_ref,i.schema_hash expected_schema_hash,d.declared_schema_ref current_schema_ref,d.schema_hash,a.sha256 content_hash,d.source_kind,d.lineage_json FROM workflow_input_snapshots i LEFT JOIN data_resources d ON lower(d.alias)=lower(COALESCE(json_extract(i.snapshot_json,'$.resourceAlias'),i.input_alias)) AND d.session_id=?1 AND d.status='live' LEFT JOIN artifacts a ON a.id=d.normalized_artifact_id WHERE i.workflow_id=?2 AND i.input_kind<>'model' ORDER BY i.input_name")
                         .bind::<Integer, _>(script.session_id).bind::<Integer, _>(workflow_id).load::<ResourceRow>(conn)?
                 } else {
-                    diesel::sql_query("SELECT NULL input_name,NULL input_kind,d.id resource_id,d.alias,d.normalized_artifact_id artifact_id,NULL expected_schema_ref,NULL expected_schema_hash,d.declared_schema_ref current_schema_ref,d.schema_hash,a.sha256 content_hash,d.source_kind,d.lineage_json FROM data_resources d JOIN artifacts a ON a.id=d.normalized_artifact_id WHERE d.session_id=?1 AND d.status='live' ORDER BY d.alias")
+                    diesel::sql_query("SELECT NULL input_name,NULL input_kind,d.id resource_id,d.alias,d.normalized_artifact_id artifact_id,NULL expected_schema_ref,NULL expected_schema_hash,d.declared_schema_ref current_schema_ref,d.schema_hash,a.sha256 content_hash,d.source_kind,d.lineage_json FROM data_resources d JOIN artifacts a ON a.id=d.normalized_artifact_id WHERE d.session_id=?1 AND d.status='live' AND d.resource_kind='dataframe' ORDER BY d.alias")
                         .bind::<Integer, _>(script.session_id).load::<ResourceRow>(conn)?
                 };
                 if managed {
@@ -610,19 +619,24 @@ impl RunRepo {
         let run = self.find(user, id).await?;
         let snapshot: FrozenRunInputs = serde_json::from_str(&run.input_snapshot_json)
             .map_err(|error| RepoError::Storage(format!("invalid run input snapshot: {error}")))?;
-        let mut frames = snapshot.model.map(|model| model.frames).unwrap_or_default();
-        frames.extend(
-            snapshot
-                .resources
-                .into_iter()
-                .map(|resource| RunModelFrame {
-                    table_name: resource.alias,
-                    artifact_id: resource.artifact_id,
-                    content_hash: resource.content_hash,
-                }),
-        );
-        Ok(RunContext { run, frames })
+        let frames = snapshot.model.map(|model| model.frames).unwrap_or_default();
+        let resources = snapshot
+            .resources
+            .into_iter()
+            .map(|resource| RunResourceInput {
+                input_kind: resource.input_kind,
+                alias: resource.alias,
+                artifact_id: resource.artifact_id,
+                content_hash: resource.content_hash,
+            })
+            .collect();
+        Ok(RunContext {
+            run,
+            frames,
+            resources,
+        })
     }
+
     pub async fn set_running(
         &self,
         user: &UserId,

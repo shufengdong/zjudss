@@ -3,10 +3,13 @@
 
 use std::path::{Path, PathBuf};
 
-use arrow_array::{Array, Float64Array, StringViewArray, UInt64Array};
+use arrow_array::builder::{ListBuilder, StringBuilder};
+use arrow_array::{Array, Float64Array, RecordBatch, StringViewArray, UInt32Array, UInt64Array};
+use parquet::arrow::ArrowWriter;
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
+use std::sync::Arc;
 use zjudss::adapters::{
     ENGINE_CONTRACT_VERSION, EngineConfig, NamedInput, ProcessEngine, RunMode, RunSpec, SimEngine,
 };
@@ -20,6 +23,7 @@ struct AoeReleaseReport {
     binary_sha256: String,
     engine_contract: String,
     aoe_docs_sha256: String,
+    dataframe_catalog_sha256: String,
     cases: Vec<AoeCaseReport>,
 }
 
@@ -28,6 +32,9 @@ struct AoeReleaseReport {
 struct AoeCaseReport {
     case_id: String,
     strategy_bundle_sha256: String,
+    script_sha256: String,
+    control_mode: String,
+    fault_and_trace: bool,
     success: bool,
     datasets: Vec<DatasetReport>,
 }
@@ -263,7 +270,9 @@ fn step_kinds(
                 }
                 other => panic!("unknown strategy_step row_kind {other}"),
             }
-            commands += command.value(row);
+            if command.is_valid(row) {
+                commands += command.value(row);
+            }
         }
     }
     ((models, events, actions), actions_ok, commands)
@@ -292,6 +301,295 @@ fn summary_counts(output: &zjudss::adapters::EngineDatasetOutput) -> (u64, u64) 
     (scan.value(0), skipped.value(0))
 }
 
+// These column orders are the current dataframes.json / qsts_output.rs contract.
+const STEP_COLUMNS: &[&str] = &[
+    "step_index",
+    "planned_time_s",
+    "control_time_s",
+    "candidate_version",
+    "model_id",
+    "row_kind",
+    "scan_status",
+    "skip_reason",
+    "command_count",
+    "event_id",
+    "happened",
+    "action_index",
+    "source_event_id",
+    "target_event_id",
+    "action_status",
+    "strategy_id",
+];
+const AUDIT_COLUMNS: &[&str] = &[
+    "step_index",
+    "alias",
+    "command_id",
+    "aoe_id",
+    "action_index",
+    "candidate_version",
+    "due_time_s",
+    "applied_time_s",
+    "state",
+    "reason",
+    "strategy_id",
+];
+const SOURCE_COLUMNS: &[&str] = &[
+    "strategy_index",
+    "strategy_id",
+    "source_kind",
+    "source_locator",
+    "source_location_sha256",
+    "manifest_sha256",
+    "bundle_schema",
+    "policy_version",
+];
+
+fn columns(output: &zjudss::adapters::EngineDatasetOutput, expected: &[&str]) {
+    assert_eq!(
+        output
+            .metadata
+            .columns
+            .iter()
+            .map(|column| column.name.as_str())
+            .collect::<Vec<_>>(),
+        expected,
+        "{} fixed column order",
+        output.name,
+    );
+}
+
+fn batches(output: &zjudss::adapters::EngineDatasetOutput) -> Vec<RecordBatch> {
+    ParquetRecordBatchReaderBuilder::try_new(std::fs::File::open(&output.path).unwrap())
+        .unwrap()
+        .build()
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+fn string<'a>(batch: &'a RecordBatch, name: &str) -> &'a StringViewArray {
+    batch
+        .column_by_name(name)
+        .unwrap()
+        .as_any()
+        .downcast_ref()
+        .unwrap()
+}
+
+fn uint<'a>(batch: &'a RecordBatch, name: &str) -> &'a UInt64Array {
+    batch
+        .column_by_name(name)
+        .unwrap()
+        .as_any()
+        .downcast_ref()
+        .unwrap()
+}
+
+fn float<'a>(batch: &'a RecordBatch, name: &str) -> &'a Float64Array {
+    batch
+        .column_by_name(name)
+        .unwrap()
+        .as_any()
+        .downcast_ref()
+        .unwrap()
+}
+
+fn verify_source(output: &zjudss::adapters::EngineDatasetOutput, tree: &Path, spec: &CaseSpec) {
+    columns(output, SOURCE_COLUMNS);
+    assert_eq!(output.metadata.row_count, 1);
+    let batches = batches(output);
+    let batch = &batches[0];
+    for column in batch.columns() {
+        assert_eq!(column.null_count(), 0);
+    }
+    assert_eq!(uint(batch, "strategy_index").value(0), 0);
+    assert_eq!(string(batch, "strategy_id").value(0), "");
+    assert_eq!(string(batch, "source_kind").value(0), "local");
+    assert_eq!(
+        string(batch, "source_locator").value(0),
+        format!("sparrowzz/dss/{}", spec.strategy_dir)
+    );
+    let manifest = tree
+        .join("sparrowzz/dss")
+        .join(spec.strategy_dir)
+        .join("manifest.json");
+    assert_eq!(
+        string(batch, "manifest_sha256").value(0),
+        hex::encode(Sha256::digest(std::fs::read(&manifest).unwrap()))
+    );
+    let manifest = manifest.canonicalize().unwrap();
+    assert_eq!(
+        string(batch, "source_location_sha256").value(0),
+        hex::encode(Sha256::digest(manifest.to_string_lossy().as_bytes()))
+    );
+    assert_eq!(
+        string(batch, "bundle_schema").value(0),
+        "psa.aoe.strategy.bundle"
+    );
+    assert_eq!(
+        batch
+            .column_by_name("policy_version")
+            .unwrap()
+            .as_any()
+            .downcast_ref::<UInt32Array>()
+            .unwrap()
+            .value(0),
+        1
+    );
+}
+
+fn verify_audit(output: &zjudss::adapters::EngineDatasetOutput, spec: &CaseSpec, fault: bool) {
+    columns(output, AUDIT_COLUMNS);
+    if spec.id == "aoe_low_voltage_cap_qsts" {
+        assert_eq!(
+            output.metadata.row_count, 0,
+            "NONE actions must not create command audits"
+        );
+        return;
+    }
+    let mut pending = Vec::new();
+    let mut applied = Vec::new();
+    let mut canceled = Vec::new();
+    for batch in batches(output) {
+        for row in 0..batch.num_rows() {
+            assert_eq!(string(&batch, "strategy_id").value(row), "");
+            assert_eq!(string(&batch, "alias").value(row), "sw_states");
+            assert_eq!(uint(&batch, "aoe_id").value(row), 70001);
+            let id = uint(&batch, "command_id").value(row);
+            let state = string(&batch, "state").value(row);
+            match state {
+                "pending" => pending.push(id),
+                "applied" => {
+                    applied.push(id);
+                    assert_eq!(float(&batch, "due_time_s").value(row), 60.0);
+                    assert_eq!(float(&batch, "applied_time_s").value(row), 60.0);
+                }
+                "canceled" => {
+                    canceled.push(id);
+                    assert_eq!(string(&batch, "reason").value(row), "fault");
+                }
+                other => panic!("unexpected switch command state {other}"),
+            }
+        }
+    }
+    // Delayed commands enter the current runtime audit as pending; requested is
+    // an allowed state, but this fixture does not emit a separate requested row.
+    assert_eq!(
+        pending.len(),
+        if fault { 1 } else { 2 },
+        "pending at initial consultation and, absent fault, at the due-time consultation"
+    );
+    assert!(
+        pending.iter().all(|id| *id == pending[0]),
+        "all pending observations retain one command identity"
+    );
+    if fault {
+        assert_eq!(
+            canceled,
+            vec![pending[0]],
+            "fault cancels the same pending command exactly once"
+        );
+        assert!(applied.is_empty(), "canceled command cannot be applied");
+    } else {
+        assert_eq!(
+            applied,
+            vec![pending[0]],
+            "same command applied exactly once"
+        );
+        assert!(canceled.is_empty());
+    }
+}
+
+fn verify_documented_case(output: &zjudss::adapters::EngineRunOutput, spec: &CaseSpec) {
+    let qsts = dataset(&output.datasets, "qsts_voltage");
+    let loadbus = qsts_loadbus_voltage(qsts);
+    assert_eq!(
+        loadbus.len(),
+        spec.expected_times.len(),
+        "{} loadbus rows",
+        spec.id
+    );
+    for (index, (time, voltage)) in loadbus.iter().enumerate() {
+        assert!(
+            (time - spec.expected_times[index]).abs() < 1e-6,
+            "{} time {}",
+            spec.id,
+            time
+        );
+        assert!(
+            (voltage - spec.expected_loadbus_voltage[index]).abs() < 1e-6,
+            "{} loadbus voltage {} != {}",
+            spec.id,
+            voltage,
+            spec.expected_loadbus_voltage[index]
+        );
+    }
+    assert_eq!(
+        (qsts.metadata.row_count, qsts.metadata.columns.len()),
+        spec.expected_qsts,
+        "{} qsts shape",
+        spec.id
+    );
+    let summary = dataset(&output.datasets, "strategy_summary");
+    columns(summary, &["scan_count", "skipped_count"]);
+    assert_eq!(summary.metadata.row_count, spec.expected_summary.0);
+    assert_eq!(
+        summary_counts(summary),
+        (spec.expected_summary.1, spec.expected_summary.2),
+        "{} scan/skipped",
+        spec.id
+    );
+    let step = dataset(&output.datasets, "strategy_step");
+    columns(step, STEP_COLUMNS);
+    assert_eq!(
+        step.metadata.row_count, spec.expected_step_rows,
+        "{} step rows",
+        spec.id
+    );
+    let (kinds, actions_ok, commands) = step_kinds(step);
+    assert_eq!(
+        kinds, spec.expected_step_kinds,
+        "{} model/event/action rows",
+        spec.id
+    );
+    assert!(actions_ok, "{} action rows must succeed", spec.id);
+    assert_eq!(
+        commands,
+        u64::from(spec.id == "aoe_switch_control_qsts"),
+        "exact requested command count"
+    );
+    for batch in batches(step) {
+        for row in 0..batch.num_rows() {
+            assert_eq!(string(&batch, "strategy_id").value(row), "");
+            assert!(float(&batch, "planned_time_s").value(row).is_finite());
+            assert!(float(&batch, "control_time_s").value(row).is_finite());
+        }
+    }
+}
+
+// The fault schema and on_time=40 boundary follow mems strategy_tests.rs. With the
+// documented switch delay, the command requested at 30 is canceled before 60.
+fn write_fault(path: &Path) {
+    let mut terminals = ListBuilder::new(StringBuilder::new());
+    terminals.values().append_value("1");
+    terminals.append(true);
+    let batch = RecordBatch::try_from_iter(vec![
+        (
+            "bus",
+            Arc::new(StringViewArray::from(vec!["loadbus"])) as arrow_array::ArrayRef,
+        ),
+        ("terminal_map", Arc::new(terminals.finish())),
+        ("kind", Arc::new(StringViewArray::from(vec!["slg"]))),
+        ("zf", Arc::new(Float64Array::from(vec![0.0]))),
+        ("on_time", Arc::new(Float64Array::from(vec![40.0]))),
+    ])
+    .unwrap();
+    let mut writer =
+        ArrowWriter::try_new(std::fs::File::create(path).unwrap(), batch.schema(), None).unwrap();
+    writer.write(&batch).unwrap();
+    writer.close().unwrap();
+}
+
 #[tokio::test]
 async fn real_tensoreval_runs_aoe_strategy_examples_and_publishes_sidecars() {
     let binary = env_path("TENSOREVAL_BIN");
@@ -304,136 +602,173 @@ async fn real_tensoreval_runs_aoe_strategy_examples_and_publishes_sidecars() {
     let mut reports = Vec::new();
 
     for spec in CASES {
-        let tree = temp.path().join(spec.id);
-        let target_dss = tree.join("sparrowzz/dss");
-        std::fs::create_dir_all(&target_dss).unwrap();
-        std::fs::copy(dss.join(spec.script), target_dss.join(spec.script)).unwrap();
-        copy_dir(&dss.join(spec.model_dir), &target_dss.join(spec.model_dir));
-        copy_dir(
-            &dss.join(spec.strategy_dir),
-            &target_dss.join(spec.strategy_dir),
-        );
         let dss_strategy = dss.join(spec.strategy_dir);
-        let extracted = extracted_tree(&dss_strategy);
-        let validated = validate_aoe_bundle(&extracted).unwrap_or_else(|error| {
-            panic!("release_aoe_bundle_invalid:{}:{}", spec.id, error.code())
-        });
-        assert_eq!(validated.policy_version, 1);
-        assert_eq!(validated.models.len(), 1);
-        let result_dir = temp.path().join(format!("results-{}", spec.id));
-        std::fs::create_dir_all(&result_dir).unwrap();
-        let output = engine
-            .run_dataframe(RunSpec {
-                mode: RunMode::Dataframe,
-                input_tree: tree,
-                script_path: PathBuf::from(format!("sparrowzz/dss/{}", spec.script)),
-                named_inputs: Vec::<NamedInput>::new(),
-                result_dir: result_dir.clone(),
-            })
-            .await
-            .unwrap_or_else(|error| {
-                panic!(
-                    "release_aoe_engine_failed:{}:{}; diagnostics={:?}",
-                    spec.id, error.code, error.diagnostics
-                )
+        let validated =
+            validate_aoe_bundle(&extracted_tree(&dss_strategy)).unwrap_or_else(|error| {
+                panic!("release_aoe_bundle_invalid:{}:{}", spec.id, error.code())
             });
-        let qsts = dataset(&output.datasets, "qsts_voltage");
-        let loadbus = qsts_loadbus_voltage(qsts);
-        assert_eq!(
-            loadbus.len(),
-            spec.expected_times.len(),
-            "{} loadbus rows",
-            spec.id
-        );
-        for (index, (time, voltage)) in loadbus.iter().enumerate() {
-            assert!(
-                (time - spec.expected_times[index]).abs() < 1e-6,
-                "{} time {} != {}",
-                spec.id,
-                time,
-                spec.expected_times[index]
-            );
-            assert!(
-                (voltage - spec.expected_loadbus_voltage[index]).abs() < 1e-6,
-                "{} loadbus voltage {} != {}",
-                spec.id,
-                voltage,
-                spec.expected_loadbus_voltage[index]
-            );
-        }
-        assert_eq!(
-            (qsts.metadata.row_count, qsts.metadata.columns.len()),
-            spec.expected_qsts,
-            "{} qsts shape",
-            spec.id
-        );
-        let summary = dataset(&output.datasets, "strategy_summary");
-        assert_eq!(
-            (summary.metadata.row_count, summary.metadata.columns.len()),
-            (spec.expected_summary.0, 2),
-            "{} summary shape",
-            spec.id
-        );
-        assert_eq!(
-            summary_counts(summary),
-            (spec.expected_summary.1, spec.expected_summary.2),
-            "{} scan/skipped",
-            spec.id
-        );
-        let step = dataset(&output.datasets, "strategy_step");
-        assert_eq!(
-            step.metadata.row_count, spec.expected_step_rows,
-            "{} step rows",
-            spec.id
-        );
-        let (kinds, actions_ok, commands) = step_kinds(step);
-        assert_eq!(
-            kinds, spec.expected_step_kinds,
-            "{} model/event/action rows",
-            spec.id
-        );
-        assert!(actions_ok, "{} action rows must succeed", spec.id);
+        assert_eq!(validated.policy_version, 1);
+        assert_eq!(validated.schema_version, 1);
+        assert_eq!(validated.models.len(), 1);
+        // Keep the published streaming examples, then exercise the audit collection
+        // path. Read-only STATIC/EVENT preserve the documented electrical outputs.
+        let mut variants = vec![("TIME", false, false), ("TIME", true, false)];
         if spec.id == "aoe_low_voltage_cap_qsts" {
-            assert_eq!(commands, 0, "read-only case must not request commands");
+            variants.extend([("STATIC", true, false), ("EVENT", true, false)]);
         } else {
-            assert_eq!(commands, 1, "switch case must request exactly one command");
+            variants.push(("TIME", true, true));
         }
-        reports.push(AoeCaseReport {
-            case_id: spec.id.into(),
-            strategy_bundle_sha256: sha256_tree(&dss_strategy),
-            success: true,
-            datasets: output
-                .datasets
-                .iter()
-                .map(|dataset| DatasetReport {
-                    name: dataset.name.clone(),
-                    row_count: dataset.metadata.row_count,
-                    columns: dataset.metadata.columns.len(),
-                    size_bytes: dataset.metadata.size_bytes,
-                })
-                .collect(),
-        });
-        for dataset in &output.datasets {
-            assert!(
-                ParquetInspector::metadata(&dataset.path).unwrap().snappy,
-                "{} must stay Snappy Parquet",
-                dataset.name
+        for (mode, audited, fault) in variants {
+            let case_id = format!(
+                "{}-{}-{}",
+                spec.id,
+                mode.to_ascii_lowercase(),
+                if fault {
+                    "fault-trace"
+                } else if audited {
+                    "audit"
+                } else {
+                    "published"
+                }
             );
+            let tree = temp.path().join(&case_id);
+            let target_dss = tree.join("sparrowzz/dss");
+            std::fs::create_dir_all(&target_dss).unwrap();
+            copy_dir(&dss.join(spec.model_dir), &target_dss.join(spec.model_dir));
+            copy_dir(&dss_strategy, &target_dss.join(spec.strategy_dir));
+            let mut script = std::fs::read_to_string(dss.join(spec.script)).unwrap();
+            assert!(script.contains("alias(\"TIME\", control_mode)"));
+            script = script.replace(
+                "alias(\"TIME\", control_mode)",
+                &format!("alias(\"{mode}\", control_mode)"),
+            );
+            if audited {
+                script = script.replace("bus_phase,strategy_summary,strategy_step", if fault {
+                    "bus_phase,strategy_summary,strategy_step,strategy_audit,strategy_source,execution_trace"
+                } else {
+                    "bus_phase,strategy_summary,strategy_step,strategy_audit,strategy_source"
+                });
+                script = script.replace("[qsts_voltage, strategy_summary, strategy_step]", if fault {
+                    "[qsts_voltage, strategy_summary, strategy_step, strategy_audit, strategy_source, execution_trace]"
+                } else {
+                    "[qsts_voltage, strategy_summary, strategy_step, strategy_audit, strategy_source]"
+                });
+            }
+            let named_inputs = if fault {
+                assert!(script.contains("spectrum, spectrum, spectrum, qsts_para, strategy"));
+                script = script.replace(
+                    "spectrum, spectrum, spectrum, qsts_para, strategy",
+                    "spectrum, spectrum, aoe_fault, qsts_para, strategy",
+                );
+                write_fault(&tree.join("aoe_fault.parquet"));
+                vec![NamedInput {
+                    alias: "aoe_fault".into(),
+                    relative_path: PathBuf::from("aoe_fault.parquet"),
+                }]
+            } else {
+                Vec::new()
+            };
+            std::fs::write(target_dss.join(spec.script), &script).unwrap();
+            let result_dir = temp.path().join(format!("results-{case_id}"));
+            std::fs::create_dir_all(&result_dir).unwrap();
+            let output = engine
+                .run_dataframe(RunSpec {
+                    mode: RunMode::Dataframe,
+                    input_tree: tree.clone(),
+                    script_path: PathBuf::from(format!("sparrowzz/dss/{}", spec.script)),
+                    named_inputs,
+                    result_dir,
+                })
+                .await
+                .unwrap_or_else(|error| {
+                    panic!(
+                        "release_aoe_engine_failed:{case_id}:{}; diagnostics={:?}",
+                        error.code, error.diagnostics
+                    )
+                });
+            assert_eq!(
+                output.datasets.len(),
+                if fault {
+                    6
+                } else if audited {
+                    5
+                } else {
+                    3
+                },
+                "{case_id} exact selected outputs"
+            );
+            if !fault {
+                verify_documented_case(&output, spec);
+            }
+            if audited {
+                verify_source(dataset(&output.datasets, "strategy_source"), &tree, spec);
+                verify_audit(dataset(&output.datasets, "strategy_audit"), spec, fault);
+            }
+            if fault {
+                let trace = dataset(&output.datasets, "execution_trace");
+                assert!(
+                    trace.metadata.row_count > 0,
+                    "fault + strategy must record native execution trace"
+                );
+                assert!(
+                    trace
+                        .metadata
+                        .columns
+                        .iter()
+                        .any(|column| column.name == "event_time_s")
+                );
+                let voltage = dataset(&output.datasets, "qsts_voltage");
+                assert_eq!(
+                    voltage.metadata.row_count, spec.expected_qsts.0,
+                    "fault study retains every bus/time result"
+                );
+                let loadbus = qsts_loadbus_voltage(voltage);
+                assert_eq!(loadbus.len(), 4);
+                assert!(
+                    (loadbus[0].1 - spec.expected_loadbus_voltage[0]).abs() < 1e-6,
+                    "prefault voltage remains the documented initial state"
+                );
+                assert!(loadbus.iter().all(|(_, v)| v.is_finite()));
+                assert!(
+                    loadbus[1..].iter().all(|(_, voltage)| voltage.abs() < 1e-5),
+                    "solid loadbus fault leaves less than 10 microvolts at every postfault step: {loadbus:?}"
+                );
+            }
+            for dataset in &output.datasets {
+                assert!(
+                    ParquetInspector::metadata(&dataset.path).unwrap().snappy,
+                    "{} must stay Snappy Parquet",
+                    dataset.name
+                );
+            }
+            reports.push(AoeCaseReport {
+                case_id,
+                strategy_bundle_sha256: sha256_tree(&dss_strategy),
+                script_sha256: hex::encode(Sha256::digest(script.as_bytes())),
+                control_mode: mode.into(),
+                fault_and_trace: fault,
+                success: true,
+                datasets: output
+                    .datasets
+                    .iter()
+                    .map(|dataset| DatasetReport {
+                        name: dataset.name.clone(),
+                        row_count: dataset.metadata.row_count,
+                        columns: dataset.metadata.columns.len(),
+                        size_bytes: dataset.metadata.size_bytes,
+                    })
+                    .collect(),
+            });
         }
-        assert!(
-            !output
-                .datasets
-                .iter()
-                .any(|dataset| dataset.name == "execution_trace"),
-            "AOE must not publish execution_trace"
-        );
     }
-
     let report = AoeReleaseReport {
-        schema_version: 1,
+        schema_version: 2,
         binary_sha256: config.binary_sha256,
         engine_contract: ENGINE_CONTRACT_VERSION.into(),
         aoe_docs_sha256: aoe_docs_sha256(&sparrowzz),
+        dataframe_catalog_sha256: hex::encode(Sha256::digest(
+            std::fs::read(dss.join("docs/catalog/dataframes.json")).unwrap(),
+        )),
         cases: reports,
     };
     if let Some(path) = std::env::var_os("RELEASE_AOE_REPORT") {

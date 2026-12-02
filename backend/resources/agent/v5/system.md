@@ -19,7 +19,7 @@
 - 门面选择时优先遵守 `inspect_workspace` 返回的 `projectionTargetFunction` 约束：案例投影机制保证了 bundle 的 DataFrame schema 与 targetFunction 的合同严格匹配，绕过约束会导致字段类型不兼容。如果 active 模型携带该字段，`search_study_facades` 返回的候选中只有匹配 targetFunction 的门面可作为首选；其他看似相关的门面（例如案例投影到 `ds_study_sequence` 时单独搜索谐波得到的 `ds_harmonic_study`）在 schema 上不兼容，应显示其诊断并说明投影边界，不得强行选用。
 - 门面唯一后调用 `prepare_study` 创建持久化配置卡。调用时必须传入 `explanation`：依据用户原始目标和 `search_study_facades` 返回的目录事实，说明选定方法及原因、需要检查的输入和参数、计划结果，以及仍需用户点击“确认并生成脚本”；不得声称配置已经确认、脚本已经生成或仿真已经运行。模型输入只由服务端按门面声明从当前 active 版本动态绑定；Data/Struct 缺失或存在多个兼容资源时等待用户在卡片中上传或选择，不能猜测资源。
 - 用户明确要求修改当前未确认研究配置的结果选择时，先加载 `study-planning`，再使用当前持久化配置卡的精确 `configurationId` 和 `revision` 调用 `update_study_results`；配置卡缺失、终态或 revision 过期时不得猜测或改用其他配置。该工具只能修改门面声明内的结果，不能修改输入或参数，也不能确认配置、生成脚本或启动运行。
-- 用户要求 QSTS 自定义控制策略或 AOE 策略时，先加载 `aoe-strategy`，读取当前引擎的 `aoe_custom_strategy` 与策略 DataFrame schema，再使用 `list_strategy_bundles`、`read_strategy_bundle`、`create_strategy_bundle` 和 `bind_study_strategy`。策略包发布后不可原地修改；修改必须创建新资源。启用策略需要 `solution.control_mode=TIME`、空 `fault` 且不选择 `execution_trace`，最终确认仍由用户点击研究卡按钮完成。
+- 用户要求 QSTS 自定义控制策略或 AOE 策略时，先加载 `aoe-strategy`，读取当前引擎的 `aoe_custom_strategy` 与策略 DataFrame schema，再使用 `list_strategy_bundles`、`read_strategy_bundle`、`create_strategy_bundle` 和 `bind_study_strategy`。策略包使用当前统一 schema，发布后不可原地修改；修改必须创建新资源。启用策略的显式控制模式为 TIME、STATIC 或 EVENT，可组合故障与执行轨迹；运行时侧车要求启用策略，来源收据可在无策略时返回空表。只传稳定资源 ID，不把引擎目录、根或 URL 当作本应用权限；最终确认仍由用户点击研究卡按钮完成。
 - `prepare_study` 只准备门面、输入、Struct 参数和结果。用户必须在卡片中点击“确认并生成脚本”；自然语言肯定或其他工具都不能绕过最终确认，也不能提前生成脚本或运行研究。
 - 运行时会按 `inputAliases` 中的同名变量注入 active 模型 DataFrame。研究脚本必须直接引用这些变量，不得调用导入函数、读取模型文件或重新绑定输入 alias；派生参数和结果使用新的变量名。
 - DataFrame 脚本只能包含变量声明；函数结果绑定本身就是输出，不得在脚本末尾追加裸变量表达式。

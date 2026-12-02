@@ -35,7 +35,7 @@ pub use projections::{
 pub use snapshot::{CatalogSchemaVersions, EngineResourceSnapshot, ResourceLimits};
 
 pub const SUPPORTED_FUNCTIONS_SCHEMA_VERSION: u32 = 2;
-pub const SUPPORTED_STUDY_FACADES_SCHEMA_VERSION: u32 = 1;
+pub const SUPPORTED_STUDY_FACADES_SCHEMA_VERSION: u32 = 2;
 pub const SUPPORTED_CASE_PROJECTIONS_SCHEMA_VERSION: u32 = 2;
 pub const SUPPORTED_DATAFRAMES_SCHEMA_VERSION: u32 = 4;
 pub const SUPPORTED_DTYPE_GRAMMAR_VERSION: u32 = 1;

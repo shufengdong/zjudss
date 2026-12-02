@@ -12,8 +12,8 @@ use sha2::{Digest, Sha256};
 use zjudss::application::{
     ActivateVersionRequest, AnalysisInput, AnalysisInputSource, AnalysisRequest,
     BindStudyResourceRequest, CandidateDecision, CandidatePurpose, ConfirmStudyRequest,
-    PrepareStudyRequest, PublishDraftRequest, StudyConfigurationState, UploadFile,
-    UploadSourceKind,
+    CreateRunRequest, CreateScriptRequest, PrepareStudyRequest, PublishDraftRequest, ScriptSource,
+    StudyConfigurationState, UploadFile, UploadSourceKind,
 };
 use zjudss::storage::StageLimits;
 use zjudss::testing::{AuthorTurn, E2eCatalogMode, EngineScenario, ScenarioEngine, ScriptedAuthor};
@@ -30,7 +30,8 @@ fn sha(bytes: &[u8]) -> String {
 
 fn strategy_zip() -> Vec<u8> {
     let manifest = serde_json::json!({
-        "schema": "psa.aoe.strategy.bundle.v2",
+        "schema": "psa.aoe.strategy.bundle",
+        "schema_version": 1,
         "policy_version": 1,
         "points": {"path": "points.csv", "sha256": sha(POINTS)},
         "case": {"path": "case.json", "sha256": sha(CASE)},
@@ -457,6 +458,121 @@ fn result_names(app: &TestApp, run_id: i32) -> Vec<String> {
         .unwrap()
 }
 
+async fn assert_run_succeeds(app: &TestApp, user: &zjudss::auth::CurrentUser, id: i32) {
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            let run = app.state.run_service.find(user, id).await.unwrap();
+            if matches!(run.status.as_str(), "succeeded" | "failed" | "cancelled") {
+                assert_eq!(run.status, "succeeded", "{:?}", run.error_json);
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("run reaches terminal state");
+}
+
+fn assert_strategy_input(capture: &std::path::Path, bundle: &[u8]) {
+    let extracted = capture.join("strategies/strategy");
+    let mut archive = zip::ZipArchive::new(Cursor::new(bundle)).unwrap();
+    for name in ["manifest.json", "case.json", "points.csv", "models/01.csv"] {
+        let mut expected = Vec::new();
+        std::io::Read::read_to_end(&mut archive.by_name(name).unwrap(), &mut expected).unwrap();
+        assert_eq!(
+            std::fs::read(extracted.join(name)).unwrap(),
+            expected,
+            "{name}"
+        );
+    }
+    assert!(capture.join("inputs/para.parquet").is_file());
+    assert!(extracted.join("manifest.json").is_file());
+    assert!(extracted.join("models/01.csv").is_file());
+    assert!(extracted.join("points.csv").is_file());
+    let strategy_parquet = capture.join("inputs/strategy.parquet");
+    assert!(strategy_parquet.is_file());
+    let reader =
+        ParquetRecordBatchReaderBuilder::try_new(std::fs::File::open(&strategy_parquet).unwrap())
+            .unwrap()
+            .build()
+            .unwrap();
+    let batches: Vec<_> = reader.collect::<Result<Vec<_>, _>>().unwrap();
+    assert_eq!(batches.len(), 1);
+    assert_eq!(batches[0].num_rows(), 1);
+    let strategy_dir = batches[0]
+        .column_by_name("strategy_dir")
+        .unwrap()
+        .as_any()
+        .downcast_ref::<arrow_array::StringArray>()
+        .unwrap();
+    assert_eq!(strategy_dir.value(0), "strategies/strategy");
+    let enabled = batches[0]
+        .column_by_name("enabled")
+        .unwrap()
+        .as_any()
+        .downcast_ref::<arrow_array::BooleanArray>()
+        .unwrap();
+    assert!(enabled.value(0));
+}
+
+#[tokio::test]
+async fn ordinary_script_ignores_unbound_strategy_zip_resources() {
+    let engine = Arc::new(ScenarioEngine::default());
+    let app = TestApp::builder()
+        .engine(engine.clone())
+        .catalog_mode(E2eCatalogMode::Strategy)
+        .spawn()
+        .await;
+    let user = common::test_user("alice@example.com");
+    let session = app
+        .state
+        .session_repo
+        .create(&user.id, "ordinary script", 1)
+        .await
+        .unwrap();
+    publish_strategy_resource(&app, &user, session.id, "para", "ordinary-bundle").await;
+    publish_plain_resource(&app, &user, session.id, "plain_data", "ordinary-data").await;
+    let script = app
+        .state
+        .script_service
+        .create(
+            &user,
+            session.id,
+            CreateScriptRequest {
+                name: "ordinary.rss".into(),
+                content: "result = limit(1, plain_data);".into(),
+                source: ScriptSource::Upload,
+                agent_bundle_version: None,
+                agent_skill_refs: vec![],
+                study_plan: None,
+            },
+        )
+        .await
+        .unwrap();
+    let capture = app.data_dir.join("captured-ordinary-input");
+    engine.enqueue(EngineScenario::StrategySuccess {
+        names: vec!["result".into()],
+        capture_input: Some(capture.clone()),
+    });
+    let run = app
+        .state
+        .run_service
+        .create(
+            &user,
+            script.id.parse().unwrap(),
+            CreateRunRequest {
+                client_run_id: "ordinary-script-with-strategy-resource".into(),
+            },
+        )
+        .await
+        .unwrap();
+    assert_run_succeeds(&app, &user, run.run.id).await;
+    assert!(capture.join("inputs/plain_data.parquet").is_file());
+    assert!(!capture.join("inputs/para.parquet").exists());
+    assert!(!capture.join("model/para.parquet").exists());
+    assert!(!capture.join("strategies").exists());
+}
+
 #[tokio::test]
 async fn bound_strategy_freezes_bundle_and_executes_a_34th_input() {
     let author = Arc::new(ScriptedAuthor::default());
@@ -596,35 +712,45 @@ async fn bound_strategy_freezes_bundle_and_executes_a_34th_input() {
         vec!["table", "para", "strategy", "solution", "fault"]
     );
 
-    let extracted = capture.join("strategies/strategy");
-    assert!(capture.join("inputs/para.parquet").is_file());
-    assert!(extracted.join("manifest.json").is_file());
-    assert!(extracted.join("models/01.csv").is_file());
-    assert!(extracted.join("points.csv").is_file());
-    let strategy_parquet = capture.join("inputs/strategy.parquet");
-    assert!(strategy_parquet.is_file());
-    let reader =
-        ParquetRecordBatchReaderBuilder::try_new(std::fs::File::open(&strategy_parquet).unwrap())
-            .unwrap()
-            .build()
-            .unwrap();
-    let batches: Vec<_> = reader.collect::<Result<Vec<_>, _>>().unwrap();
-    assert_eq!(batches.len(), 1);
-    assert_eq!(batches[0].num_rows(), 1);
-    let strategy_dir = batches[0]
-        .column_by_name("strategy_dir")
-        .unwrap()
-        .as_any()
-        .downcast_ref::<arrow_array::StringArray>()
+    let download = app
+        .state
+        .data_resource_service
+        .download(&user, &strategy.id, false)
+        .await
         .unwrap();
-    assert_eq!(strategy_dir.value(0), "strategies/strategy");
-    let enabled = batches[0]
-        .column_by_name("enabled")
-        .unwrap()
-        .as_any()
-        .downcast_ref::<arrow_array::BooleanArray>()
+    let mut bundle = Vec::new();
+    std::io::Read::read_to_end(&mut &download.file, &mut bundle).unwrap();
+    assert_eq!(sha(&bundle), strategy.content_hash);
+    assert_strategy_input(&capture, &bundle);
+
+    let rerun_capture = app.data_dir.join("captured-rerun-input");
+    engine.enqueue(EngineScenario::StrategySuccess {
+        names: vec!["result".into()],
+        capture_input: Some(rerun_capture.clone()),
+    });
+    let rerun = app
+        .state
+        .run_service
+        .create(
+            &user,
+            view.final_script_resource_id.unwrap(),
+            CreateRunRequest {
+                client_run_id: "aoe-strategy-rerun".into(),
+            },
+        )
+        .await
         .unwrap();
-    assert!(enabled.value(0));
+    let frozen: serde_json::Value = serde_json::from_str(&rerun.run.input_snapshot_json).unwrap();
+    let frozen_strategy = frozen["resources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|resource| resource["inputKind"] == "strategy")
+        .unwrap();
+    assert_eq!(frozen_strategy["contentHash"], sha(&bundle));
+    assert_run_succeeds(&app, &user, rerun.run.id).await;
+    assert_eq!(result_names(&app, rerun.run.id), vec!["result".to_string()]);
+    assert_strategy_input(&rerun_capture, &bundle);
 }
 
 #[tokio::test]
@@ -663,20 +789,22 @@ async fn unbound_strategy_keeps_native_call_and_rejects_sidecar_results() {
         .unwrap();
     let revision = with_fault.revision;
 
-    let error = app
-        .state
-        .study_configuration_service
-        .select_results(
-            &user,
-            configuration.id,
-            zjudss::application::SelectStudyResultsRequest {
-                expected_revision: revision,
-                results: vec!["strategy_summary".into()],
-            },
-        )
-        .await
-        .unwrap_err();
-    assert_eq!(error.code(), "strategy_not_enabled");
+    for name in ["strategy_summary", "strategy_step", "strategy_audit"] {
+        let error = app
+            .state
+            .study_configuration_service
+            .select_results(
+                &user,
+                configuration.id,
+                zjudss::application::SelectStudyResultsRequest {
+                    expected_revision: revision,
+                    results: vec![name.into()],
+                },
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(error.code(), "strategy_not_enabled", "{name}");
+    }
 
     let strategy =
         publish_strategy_resource(&app, &user, session.id, "native_bundle", "native-bundle").await;
@@ -730,6 +858,20 @@ async fn unbound_strategy_keeps_native_call_and_rejects_sidecar_results() {
         .unwrap_err();
     assert_eq!(error.code(), "study_binding_invalid");
 
+    let selected = app
+        .state
+        .study_configuration_service
+        .select_results(
+            &user,
+            configuration.id,
+            zjudss::application::SelectStudyResultsRequest {
+                expected_revision: revision,
+                results: vec!["result".into(), "strategy_source".into()],
+            },
+        )
+        .await
+        .unwrap();
+    let revision = selected.revision;
     let workflow = app
         .state
         .managed_workflow_service
@@ -749,11 +891,11 @@ async fn unbound_strategy_keeps_native_call_and_rejects_sidecar_results() {
             .all(|row| row.input_kind != "strategy")
     );
     author.enqueue(AuthorTurn::Script(
-        "result = test(table, para, solution, fault);".into(),
+        "[result, strategy_source] = test(table, para, solution, fault);".into(),
     ));
     let capture = app.data_dir.join("captured-native-input");
     engine.enqueue(EngineScenario::StrategySuccess {
-        names: vec!["result".into()],
+        names: vec!["result".into(), "strategy_source".into()],
         capture_input: Some(capture.clone()),
     });
     app.state
@@ -767,7 +909,21 @@ async fn unbound_strategy_keeps_native_call_and_rejects_sidecar_results() {
         .get(&user, workflow.id)
         .await
         .unwrap();
-    assert_eq!(view.status, "succeeded");
+    assert_eq!(view.status, "succeeded", "{:?}", view.error);
+    let (row_count, schema_json) = zjudss::db::schema::result_datasets::table
+        .filter(zjudss::db::schema::result_datasets::run_id.eq(view.run_id))
+        .filter(zjudss::db::schema::result_datasets::result_name.eq("strategy_source"))
+        .select((
+            zjudss::db::schema::result_datasets::row_count,
+            zjudss::db::schema::result_datasets::schema_json,
+        ))
+        .first::<(i64, String)>(&mut app.pool.get().unwrap())
+        .unwrap();
+    assert_eq!(row_count, 0);
+    let schema: serde_json::Value = serde_json::from_str(&schema_json).unwrap();
+    assert_eq!(schema.as_array().unwrap().len(), 8);
+    assert_eq!(schema[0]["name"], "strategy_index");
+    assert_eq!(schema[7]["name"], "policy_version");
     let requests = author.generation_requests();
     assert_eq!(
         requests[0].argument_signature,
@@ -780,6 +936,28 @@ async fn unbound_strategy_keeps_native_call_and_rejects_sidecar_results() {
     assert!(capture.join("inputs/para.parquet").is_file());
     assert!(!capture.join("inputs/strategy.parquet").exists());
     assert!(!capture.join("strategies").exists());
+
+    let rerun_capture = app.data_dir.join("captured-native-rerun-input");
+    engine.enqueue(EngineScenario::StrategySuccess {
+        names: vec!["result".into(), "strategy_source".into()],
+        capture_input: Some(rerun_capture.clone()),
+    });
+    let rerun = app
+        .state
+        .run_service
+        .create(
+            &user,
+            view.final_script_resource_id.unwrap(),
+            CreateRunRequest {
+                client_run_id: "native-strategy-rerun".into(),
+            },
+        )
+        .await
+        .unwrap();
+    assert_run_succeeds(&app, &user, rerun.run.id).await;
+    assert!(rerun_capture.join("inputs/para.parquet").is_file());
+    assert!(!rerun_capture.join("inputs/strategy.parquet").exists());
+    assert!(!rerun_capture.join("strategies").exists());
 }
 
 #[tokio::test]
@@ -908,12 +1086,27 @@ async fn clearing_strategy_drops_sidecar_selection() {
             configuration.id,
             zjudss::application::SelectStudyResultsRequest {
                 expected_revision: bound.revision,
-                results: vec!["result".into(), "strategy_summary".into()],
+                results: vec![
+                    "result".into(),
+                    "strategy_summary".into(),
+                    "strategy_step".into(),
+                    "strategy_audit".into(),
+                    "strategy_source".into(),
+                ],
             },
         )
         .await
         .unwrap();
-    assert_eq!(selected.results.selected, ["result", "strategy_summary"]);
+    assert_eq!(
+        selected.results.selected,
+        [
+            "result",
+            "strategy_summary",
+            "strategy_step",
+            "strategy_audit",
+            "strategy_source"
+        ]
+    );
     let cleared = app
         .state
         .study_configuration_service
@@ -928,11 +1121,11 @@ async fn clearing_strategy_drops_sidecar_selection() {
         )
         .await
         .unwrap();
-    assert_eq!(cleared.results.selected, ["result"]);
+    assert_eq!(cleared.results.selected, ["result", "strategy_source"]);
 }
 
 #[tokio::test]
-async fn non_empty_fault_blocks_strategy_confirmation() {
+async fn non_empty_fault_and_execution_trace_allow_strategy_confirmation() {
     let app = TestApp::builder()
         .catalog_mode(E2eCatalogMode::Strategy)
         .spawn()
@@ -985,17 +1178,51 @@ async fn non_empty_fault_blocks_strategy_confirmation() {
         .await
         .unwrap();
     let time_config = set_time_mode(&app, &user, configuration.id, bound.revision).await;
+    let selected = app
+        .state
+        .study_configuration_service
+        .select_results(
+            &user,
+            configuration.id,
+            zjudss::application::SelectStudyResultsRequest {
+                expected_revision: time_config.revision,
+                results: vec!["execution_trace".into(), "strategy_audit".into()],
+            },
+        )
+        .await
+        .unwrap();
+    let prepared = app
+        .state
+        .study_configuration_service
+        .prepare_confirmation(&user, configuration.id, selected.revision)
+        .await
+        .unwrap();
+    assert_eq!(prepared.locked.results.len(), 2);
+    let native = app
+        .state
+        .study_configuration_service
+        .bind_resource(
+            &user,
+            configuration.id,
+            "strategy",
+            BindStudyResourceRequest {
+                expected_revision: selected.revision,
+                resource_id: None,
+            },
+        )
+        .await
+        .unwrap();
     let error = app
         .state
         .study_configuration_service
-        .prepare_confirmation(&user, configuration.id, time_config.revision)
+        .prepare_confirmation(&user, configuration.id, native.revision)
         .await
         .unwrap_err();
-    assert_eq!(error.code(), "strategy_unsupported_combination");
+    assert_eq!(error.code(), "result_selection_invalid");
 }
 
 #[tokio::test]
-async fn strategy_sidecars_require_time_mode_and_publish_multiple_results() {
+async fn strategy_sidecars_allow_static_mode_and_publish_multiple_results() {
     let author = Arc::new(ScriptedAuthor::default());
     let engine = Arc::new(ScenarioEngine::default());
     let app = TestApp::builder()
@@ -1053,28 +1280,11 @@ async fn strategy_sidecars_require_time_mode_and_publish_multiple_results() {
         .await
         .unwrap();
 
-    let error = app
-        .state
+    app.state
         .study_configuration_service
         .prepare_confirmation(&user, configuration.id, bound.revision)
         .await
-        .unwrap_err();
-    assert_eq!(error.code(), "strategy_requires_time_mode");
-
-    let error = app
-        .state
-        .study_configuration_service
-        .select_results(
-            &user,
-            configuration.id,
-            zjudss::application::SelectStudyResultsRequest {
-                expected_revision: bound.revision,
-                results: vec!["execution_trace".into()],
-            },
-        )
-        .await
-        .unwrap_err();
-    assert_eq!(error.code(), "strategy_unsupported_combination");
+        .unwrap();
 
     let selected = app
         .state
@@ -1088,12 +1298,13 @@ async fn strategy_sidecars_require_time_mode_and_publish_multiple_results() {
                     "result".into(),
                     "strategy_summary".into(),
                     "strategy_step".into(),
+                    "strategy_audit".into(),
+                    "strategy_source".into(),
                 ],
             },
         )
         .await
         .unwrap();
-    let time_config = set_time_mode(&app, &user, configuration.id, selected.revision).await;
     let workflow = app
         .state
         .managed_workflow_service
@@ -1101,14 +1312,14 @@ async fn strategy_sidecars_require_time_mode_and_publish_multiple_results() {
             &user,
             configuration.id,
             ConfirmStudyRequest {
-                expected_revision: time_config.revision,
+                expected_revision: selected.revision,
                 client_operation_id: "sidecar-confirm".into(),
             },
         )
         .await
         .unwrap();
     author.enqueue(AuthorTurn::Script(
-        "[result, strategy_summary, strategy_step] = test(table, para, strategy, solution, fault);"
+        "[result, strategy_summary, strategy_step, strategy_audit, strategy_source] = test(table, para, strategy, solution, fault);"
             .into(),
     ));
     engine.enqueue(EngineScenario::StrategySuccess {
@@ -1116,6 +1327,8 @@ async fn strategy_sidecars_require_time_mode_and_publish_multiple_results() {
             "result".into(),
             "strategy_summary".into(),
             "strategy_step".into(),
+            "strategy_audit".into(),
+            "strategy_source".into(),
         ],
         capture_input: None,
     });
@@ -1135,18 +1348,133 @@ async fn strategy_sidecars_require_time_mode_and_publish_multiple_results() {
         "error={:?} attempts={:?}",
         view.error, view.attempts
     );
-    assert_eq!(view.output_dataset_ids.len(), 3);
+    assert_eq!(view.output_dataset_ids.len(), 5);
     assert_eq!(
         result_names(&app, view.run_id),
         vec![
             "result".to_string(),
             "strategy_summary".to_string(),
-            "strategy_step".to_string()
+            "strategy_step".to_string(),
+            "strategy_audit".to_string(),
+            "strategy_source".to_string()
         ]
     );
+    let source_rows = zjudss::db::schema::result_datasets::table
+        .filter(zjudss::db::schema::result_datasets::run_id.eq(view.run_id))
+        .filter(zjudss::db::schema::result_datasets::result_name.eq("strategy_source"))
+        .select(zjudss::db::schema::result_datasets::row_count)
+        .first::<i64>(&mut app.pool.get().unwrap())
+        .unwrap();
+    assert_eq!(source_rows, 1);
     let requests = author.generation_requests();
     assert_eq!(
         requests[0].result_binding,
-        "[result, strategy_summary, strategy_step]"
+        "[result, strategy_summary, strategy_step, strategy_audit, strategy_source]"
+    );
+}
+
+#[tokio::test]
+async fn enabled_strategy_rejects_off_and_missing_control_modes_but_accepts_event() {
+    let app = TestApp::builder()
+        .catalog_mode(E2eCatalogMode::Strategy)
+        .spawn()
+        .await;
+    let user = common::test_user("alice@example.com");
+    let session = app
+        .state
+        .session_repo
+        .create(&user.id, "strategy modes", 1)
+        .await
+        .unwrap();
+    let configuration = prepare_strategy_study(&app, &user, session.id, "modes-study").await;
+    let strategy =
+        publish_strategy_resource(&app, &user, session.id, "modes_bundle", "modes-bundle").await;
+    let fault =
+        publish_fault_resource(&app, &user, session.id, "modes_fault", "modes-fault", "").await;
+    let with_fault = app
+        .state
+        .study_configuration_service
+        .bind_resource(
+            &user,
+            configuration.id,
+            "fault",
+            BindStudyResourceRequest {
+                expected_revision: configuration.revision,
+                resource_id: Some(fault.id),
+            },
+        )
+        .await
+        .unwrap();
+    let bound = app
+        .state
+        .study_configuration_service
+        .bind_resource(
+            &user,
+            configuration.id,
+            "strategy",
+            BindStudyResourceRequest {
+                expected_revision: with_fault.revision,
+                resource_id: Some(strategy.id),
+            },
+        )
+        .await
+        .unwrap();
+    let mut revision = bound.revision;
+    for values in [
+        serde_json::json!({"control_mode":"OFF"}),
+        serde_json::json!({}),
+    ] {
+        let updated = app
+            .state
+            .study_configuration_service
+            .update_struct(
+                &user,
+                configuration.id,
+                "solution",
+                zjudss::application::UpdateStudyStructRequest {
+                    expected_revision: revision,
+                    values,
+                },
+            )
+            .await
+            .unwrap();
+        revision = updated.revision;
+        let error = app
+            .state
+            .study_configuration_service
+            .prepare_confirmation(&user, configuration.id, revision)
+            .await
+            .unwrap_err();
+        assert_eq!(error.code(), "aoe_strategy_unsupported_mode");
+    }
+    let event = app
+        .state
+        .study_configuration_service
+        .update_struct(
+            &user,
+            configuration.id,
+            "solution",
+            zjudss::application::UpdateStudyStructRequest {
+                expected_revision: revision,
+                values: serde_json::json!({"control_mode":"EVENT"}),
+            },
+        )
+        .await
+        .unwrap();
+    let prepared = app
+        .state
+        .study_configuration_service
+        .prepare_confirmation(&user, configuration.id, event.revision)
+        .await
+        .unwrap();
+    assert_eq!(
+        prepared
+            .locked
+            .structs
+            .iter()
+            .find(|value| value.input_id == "solution")
+            .unwrap()
+            .fields["control_mode"],
+        "EVENT"
     );
 }

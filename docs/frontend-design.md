@@ -32,8 +32,9 @@ snapshot 目录的 bool/number/enum/string/date、单位、默认值和范围合
 `resultSelectorFields` 标记的字段不显示控件、不参与必填/变化/恢复默认计算，参数卡显示“结果字段由结果选择自动写入”；
 旧 durable 卡缺少该字段时按空数组处理。QSTS 的 `frames.strategy` 输入渲染独立 AOE 策略卡：默认“不使用策略（原生
 QSTS）”，列出当前会话不可变策略包的 display name、alias 和内容 hash 前缀；选择/清除只提交稳定资源 ID 与当前
-revision，不读取文件内容。未绑定策略时结果卡禁用 `strategy_summary`/`strategy_step` 并说明需要先选择策略包；
-绑定策略时界面提示服务端将要求 `control_mode=TIME`、空 fault 和无 `execution_trace`。即使其他输入已齐备并进入
+revision，不读取文件内容。未绑定策略时结果卡禁用 `strategy_summary`/`strategy_step`/`strategy_audit` 并说明需要先选择策略包，
+`strategy_source` 保持可选并返回有类型的空表。绑定策略时界面说明 TIME/STATIC/EVENT 模式，以及可组合的 fault/trace。
+上传提示使用统一 schema、可选 case 和有序模型 CSV。即使其他输入已齐备并进入
 `ready_to_confirm`，策略卡仍保持可见，允许在最终确认前切换或清除策略包。策略包无本地编辑入口，
 更新通过上传新 ZIP 或 Agent 生成新资源。绑定模板且未修改时显示“当前值来自参数模板；本次研究不会修改模板”，有修改时显示
 “本次运行覆盖：…；不会修改参数模板”；无来源时显示“使用目录默认值；保存后仅用于本次研究”。摘要显示模板身份、`运行覆盖`
@@ -94,6 +95,8 @@ cursor 分页且按稳定资源 ID 去重；显式刷新会建立新请求代次
 `resourceKind=aoe_strategy_bundle` 的资源不进入 Parquet 表格读取，列表只显示策略包身份、模型数和大小，并提供完整
 canonical ZIP 下载；预览显示 manifest schema、policy、内容 hash 和 `models/*.csv` 摘要，不显示“重新上传”或
 “修改参数”。
+策略包预览中的“下载策略包”使用返回的 ZIP Blob 和文件名触发浏览器保存，完成后释放对象 URL；下载失败在预览中显示错误。
+Agent 绑定或解绑策略后通过 durable `study-config` 事件更新原配置卡及 revision，用户确认使用最新绑定状态。
 
 当前 active 和可变 draft 默认各自收起，摘要分别显示版本或修订号、表格数量和总行数；两个区块独立展开，
 同一会话内 workspace 刷新保留用户选择，切换会话时恢复默认收起。不存在 active 或 draft 时继续显示原空状态，

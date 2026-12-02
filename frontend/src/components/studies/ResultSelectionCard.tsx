@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { StudyResultCard } from '../../types'
 
-const STRATEGY_SIDECARS = new Set(['strategy_summary', 'strategy_step'])
+const STRATEGY_SIDECARS = new Set(['strategy_summary', 'strategy_step', 'strategy_audit'])
 
 export default function ResultSelectionCard({card,busy,strategyEnabled,onSave}:{card:StudyResultCard;busy:boolean;strategyEnabled:boolean;onSave:(values:string[])=>void}){
   const[selected,setSelected]=useState(card.selected)

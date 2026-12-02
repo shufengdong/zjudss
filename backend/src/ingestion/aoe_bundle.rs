@@ -1,4 +1,4 @@
-//! AOE 策略包（`psa.aoe.strategy.bundle.v1|v2`）的结构、路径和内容校验。
+//! AOE 策略包（`psa.aoe.strategy.bundle`）的结构、路径和内容校验。
 //!
 //! 本模块只做发布前可确定的结构校验：manifest、路径、哈希、points 必需列/别名/command/delay、
 //! 模型七列/块结构以及 PSA 同步策略的事件零超时。表达式语义、设备所有权、端口/相别和限幅仍由
@@ -22,8 +22,8 @@ pub const AOE_STRATEGY_MAX_MODELS: usize = 64;
 /// 点表 alias 的字节上限。
 pub const AOE_STRATEGY_MAX_ALIAS_BYTES: usize = 128;
 
-const V1_SCHEMA: &str = "psa.aoe.strategy.bundle.v1";
-const V2_SCHEMA: &str = "psa.aoe.strategy.bundle.v2";
+const SCHEMA: &str = "psa.aoe.strategy.bundle";
+const SCHEMA_VERSION: u64 = 1;
 const REQUIRED_POINTS_HEADER: &[&str] = &["kind", "element"];
 const POINT_KINDS: &[&str] = &[
     "bus_vmag",
@@ -79,11 +79,12 @@ pub struct ValidatedAoeBundle {
     /// `manifest.json` 所在的相对目录；空字符串表示包根。
     pub root_prefix: String,
     pub manifest_schema: String,
+    pub schema_version: u64,
     pub policy_version: u64,
     pub manifest_sha256: String,
     pub models: Vec<AoeBundleFile>,
     pub points: AoeBundleFile,
-    pub case: AoeBundleFile,
+    pub case: Option<AoeBundleFile>,
     pub files: Vec<AoeBundleFile>,
     /// 由 manifest 身份、有序模型、points/case 哈希组成的规范摘要。
     pub content_hash: String,
@@ -110,6 +111,17 @@ pub fn validate_aoe_bundle(
     let manifest = manifest
         .as_object()
         .ok_or_else(|| strategy_error("strategy_manifest_invalid", "manifest 必须是 JSON 对象"))?;
+    reject_unknown_fields(
+        manifest,
+        &[
+            "schema",
+            "schema_version",
+            "policy_version",
+            "points",
+            "case",
+            "models",
+        ],
+    )?;
     let schema = required_string(manifest, "schema")?;
     let policy_version = manifest
         .get("policy_version")
@@ -123,16 +135,18 @@ pub fn validate_aoe_bundle(
             format!("不支持的 policy_version: {policy_version}"),
         ));
     }
-    let declared = match schema {
-        V1_SCHEMA => declared_v1(manifest)?,
-        V2_SCHEMA => declared_v2(manifest)?,
-        other => {
-            return Err(strategy_error(
-                "strategy_manifest_invalid",
-                format!("不支持的策略包 schema: {other}"),
-            ));
-        }
-    };
+    if schema != SCHEMA {
+        return Err(strategy_error(
+            "strategy_manifest_invalid",
+            format!("不支持的策略包 schema: {schema}"),
+        ));
+    }
+    let schema_version = manifest
+        .get("schema_version")
+        .and_then(Value::as_u64)
+        .filter(|version| *version == SCHEMA_VERSION)
+        .ok_or_else(|| strategy_error("strategy_manifest_invalid", "不支持的 schema_version"))?;
+    let declared = declared_files(manifest)?;
     let mut seen = BTreeSet::new();
     let mut files = Vec::with_capacity(declared.len());
     for (role, path, declared_sha) in &declared {
@@ -215,8 +229,6 @@ pub fn validate_aoe_bundle(
     }
     let points = points
         .ok_or_else(|| strategy_error("strategy_manifest_invalid", "策略包缺少 points.csv"))?;
-    let case =
-        case.ok_or_else(|| strategy_error("strategy_manifest_invalid", "策略包缺少 case.json"))?;
     validate_points(tree, &root_prefix, &points)?;
     validate_models(tree, &root_prefix, &models)?;
     let total_bytes = manifest_bytes.len() as u64
@@ -224,10 +236,11 @@ pub fn validate_aoe_bundle(
             .iter()
             .try_fold(0_u64, |total, file| total.checked_add(file.size_bytes))
             .ok_or_else(|| strategy_error("strategy_limit_exceeded", "策略包大小溢出"))?;
-    let content_hash = content_hash(schema, &models, &points, &case)?;
+    let content_hash = content_hash(schema, &models, &points, case.as_ref())?;
     Ok(ValidatedAoeBundle {
         root_prefix,
         manifest_schema: schema.to_string(),
+        schema_version,
         policy_version,
         manifest_sha256: hex::encode(Sha256::digest(&manifest_bytes)),
         models,
@@ -253,7 +266,11 @@ pub fn is_aoe_strategy_bundle(tree: &ExtractedTree) -> bool {
     value
         .get("schema")
         .and_then(Value::as_str)
-        .is_some_and(|schema| matches!(schema, V1_SCHEMA | V2_SCHEMA))
+        .is_some_and(|schema| {
+            schema == SCHEMA
+                || schema == "psa.aoe.strategy.bundle.v1"
+                || schema == "psa.aoe.strategy.bundle.v2"
+        })
 }
 
 fn locate_manifest(tree: &ExtractedTree) -> Result<String, IngestionFormatError> {
@@ -277,8 +294,7 @@ fn locate_manifest(tree: &ExtractedTree) -> Result<String, IngestionFormatError>
 
 /// 将已校验策略包写成根目录布局的确定性 ZIP，供 CAS 发布。
 ///
-/// 输入树可以有单层根目录；canonical 输出始终把 `manifest.json`、`points.csv`、
-/// `case.json` 和 `models/*.csv` 放在 ZIP 根下，执行侧只需按声明路径解包。
+/// 输入树可以有根目录前缀；canonical 输出移除该前缀并保留所有声明路径及模型顺序。
 pub fn write_canonical_aoe_bundle(
     tree: &ExtractedTree,
     bundle: &ValidatedAoeBundle,
@@ -311,12 +327,14 @@ pub fn write_canonical_aoe_bundle(
         &bundle.points.path,
         &tree_file_path(tree, bundle, &bundle.points.path),
     )?;
-    write_zip_entry(
-        &mut zip,
-        options,
-        &bundle.case.path,
-        &tree_file_path(tree, bundle, &bundle.case.path),
-    )?;
+    if let Some(case) = &bundle.case {
+        write_zip_entry(
+            &mut zip,
+            options,
+            &case.path,
+            &tree_file_path(tree, bundle, &case.path),
+        )?;
+    }
     for model in &bundle.models {
         write_zip_entry(
             &mut zip,
@@ -358,61 +376,14 @@ fn write_zip_entry<W: Write + std::io::Seek>(
         .map_err(|error| IngestionFormatError::io("strategy_publish_failed", error))
 }
 
-fn declared_v1(
+fn declared_files(
     manifest: &Map<String, Value>,
 ) -> Result<Vec<(String, String, String)>, IngestionFormatError> {
-    if manifest.contains_key("models")
-        || manifest.contains_key("points")
-        || manifest.contains_key("case")
-    {
-        return Err(strategy_error(
-            "strategy_manifest_invalid",
-            "v1 manifest 不能混用 models/points/case 对象",
-        ));
-    }
-    let files = manifest
-        .get("files")
-        .and_then(Value::as_object)
-        .ok_or_else(|| strategy_error("strategy_manifest_invalid", "v1 manifest 缺少 files"))?;
-    let expected = ["model.csv", "points.csv", "case.json"];
-    if files.len() != expected.len() || expected.iter().any(|name| !files.contains_key(*name)) {
-        return Err(strategy_error(
-            "strategy_manifest_invalid",
-            "v1 manifest 必须精确声明 model.csv、points.csv、case.json",
-        ));
-    }
-    let mut declared = Vec::with_capacity(files.len());
-    for (path, sha) in files {
-        let sha = sha.as_str().ok_or_else(|| {
-            strategy_error("strategy_manifest_invalid", "v1 文件哈希必须是字符串")
-        })?;
-        let role = match path.as_str() {
-            "model.csv" => "model",
-            "points.csv" => "points",
-            "case.json" => "case",
-            _ => unreachable!("v1 path set is exact"),
-        };
-        declared.push((role.to_string(), path.clone(), sha.to_string()));
-    }
-    Ok(declared)
-}
-
-fn declared_v2(
-    manifest: &Map<String, Value>,
-) -> Result<Vec<(String, String, String)>, IngestionFormatError> {
-    if manifest.contains_key("files") {
-        return Err(strategy_error(
-            "strategy_manifest_invalid",
-            "v2 manifest 不能包含 files 映射",
-        ));
-    }
     let mut declared = Vec::new();
     let models = manifest
         .get("models")
         .and_then(Value::as_array)
-        .ok_or_else(|| {
-            strategy_error("strategy_manifest_invalid", "v2 manifest 缺少 models 数组")
-        })?;
+        .ok_or_else(|| strategy_error("strategy_manifest_invalid", "manifest 缺少 models 数组"))?;
     if models.is_empty() {
         return Err(strategy_error(
             "strategy_manifest_invalid",
@@ -430,22 +401,25 @@ fn declared_v2(
             .as_object()
             .ok_or_else(|| strategy_error("strategy_manifest_invalid", "models 元素必须是对象"))?;
         let path = declared_file_path(model, "models")?;
-        if !path.starts_with("models/") || !path.to_ascii_lowercase().ends_with(".csv") {
+        if !path.to_ascii_lowercase().ends_with(".csv") {
             return Err(strategy_error(
                 "strategy_path_invalid",
-                format!("模型文件必须是 models/*.csv: {path}"),
+                format!("模型文件必须是相对 CSV 路径: {path}"),
             ));
         }
         declared.push(("model".to_string(), path, declared_file_hash(model)?));
     }
     for (role, key) in [("points", "points"), ("case", "case")] {
+        if key == "case" && !manifest.contains_key(key) {
+            continue;
+        }
         let object = manifest
             .get(key)
             .and_then(Value::as_object)
             .ok_or_else(|| {
                 strategy_error(
                     "strategy_manifest_invalid",
-                    format!("v2 manifest 缺少 {key} 对象"),
+                    format!("manifest 缺少 {key} 对象"),
                 )
             })?;
         let path = declared_file_path(object, key)?;
@@ -460,16 +434,36 @@ fn declared_v2(
     Ok(declared)
 }
 
+fn reject_unknown_fields(
+    object: &Map<String, Value>,
+    allowed: &[&str],
+) -> Result<(), IngestionFormatError> {
+    if let Some(key) = object.keys().find(|key| !allowed.contains(&key.as_str())) {
+        return Err(strategy_error(
+            "strategy_manifest_invalid",
+            format!("manifest 包含未知字段: {key}"),
+        ));
+    }
+    Ok(())
+}
+
 fn declared_file_path(
     object: &Map<String, Value>,
     role: &str,
 ) -> Result<String, IngestionFormatError> {
+    reject_unknown_fields(object, &["path", "sha256"])?;
     let path = object
         .get("path")
         .and_then(Value::as_str)
         .filter(|value| !value.is_empty())
         .ok_or_else(|| strategy_error("strategy_manifest_invalid", format!("{role} 缺少 path")))?;
-    Ok(path.to_string())
+    if path.contains(':') {
+        return Err(strategy_error(
+            "strategy_path_invalid",
+            "声明路径不能是 URI",
+        ));
+    }
+    safe_relative(path)
 }
 
 fn declared_file_hash(object: &Map<String, Value>) -> Result<String, IngestionFormatError> {
@@ -628,7 +622,7 @@ fn validate_points(
             ));
         }
         let delay = value(delay_index);
-        let delay_s = if delay.is_empty() {
+        let _delay_s = if delay.is_empty() {
             0.0
         } else {
             delay
@@ -642,7 +636,7 @@ fn validate_points(
                     )
                 })?
         };
-        if !command && delay_s != 0.0 {
+        if !command && !delay.is_empty() {
             return Err(strategy_error(
                 "strategy_points_invalid",
                 format!("points.csv 第 {row} 行非 command 点不能设置 delay_s"),
@@ -969,17 +963,18 @@ fn content_hash(
     schema: &str,
     models: &[AoeBundleFile],
     points: &AoeBundleFile,
-    case: &AoeBundleFile,
+    case: Option<&AoeBundleFile>,
 ) -> Result<String, IngestionFormatError> {
     let value = serde_json::json!({
         "schema": schema,
+        "schemaVersion": SCHEMA_VERSION,
         "policyVersion": AOE_STRATEGY_POLICY_VERSION,
         "models": models.iter().map(|file| serde_json::json!({
             "path": file.path,
             "sha256": file.sha256,
         })).collect::<Vec<_>>(),
         "points": {"path": points.path, "sha256": points.sha256},
-        "case": {"path": case.path, "sha256": case.sha256},
+        "case": case.map(|file| serde_json::json!({"path": file.path, "sha256": file.sha256})),
     });
     let bytes = serde_json::to_vec(&value)
         .map_err(|error| strategy_error("strategy_manifest_invalid", error.to_string()))?;
@@ -1033,13 +1028,14 @@ mod tests {
         (root, tree)
     }
 
-    fn v2_manifest(models: &[(&str, &[u8])], points: &[u8], case: &[u8]) -> Vec<u8> {
+    fn current_manifest(models: &[(&str, &[u8])], points: &[u8], case: &[u8]) -> Vec<u8> {
         let models = models
             .iter()
             .map(|(path, bytes)| serde_json::json!({"path": path, "sha256": sha(bytes)}))
             .collect::<Vec<_>>();
         serde_json::to_vec(&serde_json::json!({
-            "schema": "psa.aoe.strategy.bundle.v2",
+            "schema": "psa.aoe.strategy.bundle",
+            "schema_version": 1,
             "policy_version": AOE_STRATEGY_POLICY_VERSION,
             "points": {"path": "points.csv", "sha256": sha(points)},
             "case": {"path": "case.json", "sha256": sha(case)},
@@ -1053,8 +1049,8 @@ mod tests {
     const CASE: &[u8] = br#"{"case_id":"test"}"#;
 
     #[test]
-    fn accepts_v2_bundle_and_hashes_canonical_identity() {
-        let manifest = v2_manifest(&[("models/01.csv", MODEL)], POINTS, CASE);
+    fn accepts_current_bundle_and_hashes_canonical_identity() {
+        let manifest = current_manifest(&[("models/01.csv", MODEL)], POINTS, CASE);
         let (_root, tree) = tree(&[
             ("strategy/manifest.json", &manifest),
             ("strategy/models/01.csv", MODEL),
@@ -1070,31 +1066,8 @@ mod tests {
     }
 
     #[test]
-    fn accepts_v1_bundle() {
-        let manifest = serde_json::to_vec(&serde_json::json!({
-            "schema": "psa.aoe.strategy.bundle.v1",
-            "policy_version": AOE_STRATEGY_POLICY_VERSION,
-            "files": {
-                "model.csv": sha(MODEL),
-                "points.csv": sha(POINTS),
-                "case.json": sha(CASE),
-            },
-        }))
-        .unwrap();
-        let (_root, tree) = tree(&[
-            ("manifest.json", &manifest),
-            ("model.csv", MODEL),
-            ("points.csv", POINTS),
-            ("case.json", CASE),
-        ]);
-        let bundle = validate_aoe_bundle(&tree).unwrap();
-        assert_eq!(bundle.root_prefix, "");
-        assert_eq!(bundle.models[0].path, "model.csv");
-    }
-
-    #[test]
     fn rejects_hash_mismatch_and_undeclared_files() {
-        let manifest = v2_manifest(&[("models/01.csv", MODEL)], POINTS, CASE);
+        let manifest = current_manifest(&[("models/01.csv", MODEL)], POINTS, CASE);
         let (_root, bad_hash) = tree(&[
             ("manifest.json", &manifest),
             ("models/01.csv", b"changed"),
@@ -1122,7 +1095,7 @@ mod tests {
     fn rejects_bad_points_and_model_blocks() {
         let duplicate_points =
             b"alias,kind,element,phase,command,delay_s\nx,bus_vmag,e,,false,\nx,bus_vmag,e,,false,\n";
-        let manifest = v2_manifest(&[("models/01.csv", MODEL)], duplicate_points, CASE);
+        let manifest = current_manifest(&[("models/01.csv", MODEL)], duplicate_points, CASE);
         let (_root, duplicate_alias) = tree(&[
             ("manifest.json", &manifest),
             ("models/01.csv", MODEL),
@@ -1134,7 +1107,7 @@ mod tests {
             "strategy_points_invalid"
         );
         let bad_model = b"AOE ID,Enabled,AOE name,Trigger Type,Trigger Parameter,Variable Definition,\n70001,TRUE,cap,Event_Drive,,,\n70001,TRUE,cap,Event_Drive,,,\n";
-        let manifest = v2_manifest(&[("models/01.csv", bad_model)], POINTS, CASE);
+        let manifest = current_manifest(&[("models/01.csv", bad_model)], POINTS, CASE);
         let (_root, duplicate_model) = tree(&[
             ("manifest.json", &manifest),
             ("models/01.csv", bad_model),
@@ -1150,7 +1123,8 @@ mod tests {
     #[test]
     fn rejects_path_escape() {
         let manifest = serde_json::to_vec(&serde_json::json!({
-            "schema": "psa.aoe.strategy.bundle.v2",
+            "schema": "psa.aoe.strategy.bundle",
+            "schema_version": 1,
             "policy_version": 1,
             "points": {"path": "../points.csv", "sha256": sha(POINTS)},
             "case": {"path": "case.json", "sha256": sha(CASE)},
@@ -1170,22 +1144,19 @@ mod tests {
     }
 
     #[test]
-    fn model_paths_must_live_under_models() {
-        let manifest = v2_manifest(&[("01.csv", MODEL)], POINTS, CASE);
+    fn model_paths_can_live_at_bundle_root() {
+        let manifest = current_manifest(&[("01.csv", MODEL)], POINTS, CASE);
         let (_root, tree) = tree(&[
             ("manifest.json", &manifest),
             ("01.csv", MODEL),
             ("points.csv", POINTS),
             ("case.json", CASE),
         ]);
-        assert_eq!(
-            validate_aoe_bundle(&tree).unwrap_err().code(),
-            "strategy_path_invalid"
-        );
+        assert_eq!(validate_aoe_bundle(&tree).unwrap().models[0].path, "01.csv");
     }
 
     fn validate_points(points: &[u8], model: &[u8]) -> Result<(), &'static str> {
-        let manifest = v2_manifest(&[("models/01.csv", model)], points, CASE);
+        let manifest = current_manifest(&[("models/01.csv", model)], points, CASE);
         let (_root, tree) = tree(&[
             ("manifest.json", &manifest),
             ("models/01.csv", model),

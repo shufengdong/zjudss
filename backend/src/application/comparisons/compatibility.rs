@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use serde::Serialize;
 
-use super::ComparisonError;
+use super::{ComparisonError, identity::FrozenIdentity};
 use crate::application::datasets::DatasetColumn;
 use crate::db::repositories::RunDataset;
 
@@ -58,6 +58,7 @@ impl Compatibility {
     pub(super) fn select(
         left: Vec<RunDataset>,
         right: Vec<RunDataset>,
+        identities: &HashMap<i32, FrozenIdentity>,
     ) -> Result<CompatiblePair, ComparisonError> {
         let by_name = right
             .into_iter()
@@ -67,10 +68,16 @@ impl Compatibility {
             let Some(candidate) = by_name.get(&baseline.result_name) else {
                 continue;
             };
-            let baseline_columns: Vec<DatasetColumn> =
-                serde_json::from_str(&baseline.schema_json).unwrap_or_default();
-            let candidate_columns: Vec<DatasetColumn> =
-                serde_json::from_str(&candidate.schema_json).unwrap_or_default();
+            let baseline_columns: Vec<DatasetColumn> = identities
+                .get(&baseline.id)
+                .map(|identity| identity.columns.clone())
+                .unwrap_or_else(|| serde_json::from_str(&baseline.schema_json).unwrap_or_default());
+            let candidate_columns: Vec<DatasetColumn> = identities
+                .get(&candidate.id)
+                .map(|identity| identity.columns.clone())
+                .unwrap_or_else(|| {
+                    serde_json::from_str(&candidate.schema_json).unwrap_or_default()
+                });
             let candidate_by_name = candidate_columns
                 .iter()
                 .map(|column| (column.name.as_str(), column))
@@ -94,10 +101,22 @@ impl Compatibility {
                 })
                 .map(|column| column.name.clone())
                 .collect::<Vec<_>>();
+            if baseline.cosim_run_id.is_some() || candidate.cosim_run_id.is_some() {
+                let left = identities.get(&baseline.id).map(|identity| &identity.keys);
+                let right = identities.get(&candidate.id).map(|identity| &identity.keys);
+                if left.is_none() || left != right {
+                    return Err(ComparisonError::new(
+                        "comparison_incompatible",
+                        "结果身份合同不兼容",
+                    ));
+                }
+                keys = left.expect("validated result identity").clone();
+            } else {
+                keys.sort();
+            }
             if keys.is_empty() {
                 continue;
             }
-            keys.sort();
             let mut values = Vec::new();
             for column in &baseline_columns {
                 if keys.contains(&column.name)
@@ -209,6 +228,7 @@ mod tests {
         let pair = Compatibility::select(
             vec![dataset(1, Some("MW"), true)],
             vec![dataset(2, Some("MW"), true)],
+            &HashMap::new(),
         )
         .unwrap();
 
@@ -222,13 +242,17 @@ mod tests {
         let unit_error = Compatibility::select(
             vec![dataset(1, Some("MW"), true)],
             vec![dataset(2, Some("kW"), true)],
+            &HashMap::new(),
         )
         .unwrap_err();
         assert_eq!(unit_error.code, "comparison_incompatible");
 
-        let empty_error =
-            Compatibility::select(vec![dataset(1, None, false)], vec![dataset(2, None, false)])
-                .unwrap_err();
+        let empty_error = Compatibility::select(
+            vec![dataset(1, None, false)],
+            vec![dataset(2, None, false)],
+            &HashMap::new(),
+        )
+        .unwrap_err();
         assert_eq!(empty_error.code, "comparison_incompatible");
     }
 }

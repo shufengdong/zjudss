@@ -12,13 +12,14 @@ eig-rs 的 RSDss 文档还提供两个可运行案例：`aoe_low_voltage_cap_qst
 strategy/
 ├── manifest.json
 ├── points.csv
-├── case.json
+├── case.json（可选）
 └── models/*.csv
 ```
 
-- manifest 使用 `psa.aoe.strategy.bundle.v2`；`models` 是有序数组，顺序即加载顺序。
+- manifest 使用唯一 schema `psa.aoe.strategy.bundle`、`schema_version=1` 和 `policy_version=1`；
+  `points` 必需，`models` 是非空有序数组，顺序即加载顺序。旧 `.v1`/`.v2` schema、`files` 映射和未知字段被拒绝。
 - 每个文件必须声明 SHA-256；模型 AOE ID 跨文件唯一，总数不超过 64。
-- `case.json` 只作为哈希校验和复现身份，不覆盖研究的网络、solution 或 para。
+- `case` 可省略；存在时只作为哈希校验和复现身份，不覆盖研究的网络、solution 或 para。
 - 上传入口接受单个 ZIP；Agent 通过 `create_strategy_bundle` 提交受控文本，由服务端生成 manifest 和
   canonical ZIP。
 
@@ -35,10 +36,11 @@ strategy/
 | 动作 | AOE ID、Source and Target Node、Name、Fail Mode、Type、Action Parameters1、Action Parameters2 |
 
 RSDss/PSA 采用严格同步 `SyncAoe`，发布范围是 `Event_Drive` 和 `Simple_Repeat`；`Timeout(ms)` 必须为
-`0`。动作使用 `None`、`SetPoints`、`SetPoints2`。不要生成或假设支持 STATIC/EVENT 模式、非零事件超时、
+`0`。动作使用 `None`、`SetPoints`、`SetPoints2`。研究的 `solution.control_mode` 支持 TIME、STATIC、EVENT；
+不要把这些求解模式与 AOE 触发类型混淆。不要生成非零事件超时、
 cron/日历触发、带确认动作、可写局部变量、动态目标、全局名字/主机函数，以及 `_dt/_ddt/_err/_pub_t/_pub_v`
-派生后缀；这些属于 PLCC 异步 `Dispatcher` 语义，PSA 会以 `aoe_strategy_invalid_input` 拒绝。故障与
-`execution_trace` 也不能与策略同时启用。
+派生后缀；这些属于 PLCC 异步 `Dispatcher` 语义，PSA 会以 `aoe_strategy_invalid_input` 拒绝。
+启用策略时可组合故障与 `execution_trace`；故障/保护优先，策略动作生命周期以 `strategy_audit` 为准。
 
 ## points.csv
 
@@ -56,7 +58,7 @@ cap,capacitor_states,Capacitor.cap1,,true,60
 - `phase` 可选：`avg`、`max`、`total`、`all` 或单相 `a/b/c/n/1/2/3`；是否允许取决于 kind。
 - `terminal` 可选：bus 点禁止，支路点只能 1 或 2，其他设备从 1 开始；`winding` 仅 `regulator_tap` 使用。
 - `command` 可选，接受 `true/false`、`1/0`、`yes/no`；只有可写 kind 可以标记为 command。
-- `delay_s` 可选，秒，有限非负；非 command 行必须留空或为 0。
+- `delay_s` 可选，秒，有限非负；非 command 行必须留空，不能显式填写 0。
 - `element` 使用 `Class.name` 可消除跨设备类同名歧义；短名歧义会被拒绝。
 
 可写 kind 只有 7 种：`capacitor_states`、`regulator_tap`、`switch_state`、`line_state`、
@@ -77,12 +79,19 @@ cap,capacitor_states,Capacitor.cap1,,true,60
 
 启用策略前，研究必须：
 
-- 显式设置 `solution.control_mode=TIME`（服务端会拒绝其他显式模式）；
-- `fault` 输入为空；
-- 不选择 `execution_trace`；
-- 才可选择 `strategy_summary` / `strategy_step` 侧车结果。
+- 显式设置 `solution.control_mode` 为 TIME、STATIC 或 EVENT，OFF、缺省或非法模式拒绝；
+- 按需选择 `strategy_summary` / `strategy_step` / `strategy_audit` 运行时侧车；
+- 可以绑定非空 `fault`，也可同时选择 `execution_trace`；原生无策略路径仍拒绝 fault 与 trace 组合。
 
-未绑定策略时按原生 QSTS 运行，不能选择策略侧车。
+未绑定策略时按原生 QSTS 运行，不能选择上述三类运行时侧车。
+`strategy_source` 单独按需选择，无策略时返回固定类型的零行表；不能按运行时侧车的启用条件禁用它。
+
+## 产品入口与引擎扩展边界
+
+zjudss 当前以单个稳定策略资源 ID 绑定本地 canonical ZIP；不接受客户端目录、显式服务器根、URL 或命令。
+引擎文档的多行来源表、strategy_id、远程 HTTPS、strategy_root 是引擎能力，不等同于 Agent 已获对应输入权限。
+Rust projected stream 和 continuation/checkpoint 也不是本应用工具；不能承诺跨进程恢复或主动构造这些入口。
+上传旧 schema 的包须按当前 manifest 重新发布新资源，不能修改已发布包或静默改写其 hash。
 
 ## 工具流程
 
@@ -92,10 +101,12 @@ cap,capacitor_states,Capacitor.cap1,,true,60
 3. 使用 `bind_study_strategy` 把策略包绑定到 QSTS 配置（或传 null 取消绑定）。需要准确的
    `expectedRevision`；最终确认仍由用户在研究卡按钮完成。
 4. 运行结束后用 `list_result_datasets` / `read_result_dataset` / `run_result_analysis` 读取主结果和策略
-   侧车；`strategy_step` 的 `row_kind` 区分 model/event/action。
+   侧车；`strategy_step` 的 `row_kind` 区分 model/event/action，并有 `strategy_id`。`strategy_audit` 记录
+   requested/pending/applied/unchanged/canceled/failed/skipped 状态及跨步稳定 command_id；`strategy_source`
+   记录 schema/policy、manifest hash 和安全来源收据，不代替运行时 continuation 身份。
 
 定位错误时先检查 manifest/path/hash、points 必需列与 kind/command/delay、模型七列、事件 Timeout 和
-事件/动作引用，再检查 TIME、fault 和 execution_trace 组合。引擎稳定错误族包括
+事件/动作引用，再检查显式控制模式及故障/保护诊断。引擎稳定错误族包括
 `aoe_strategy_feature_disabled`、`aoe_strategy_not_enabled`、`aoe_strategy_unsupported_mode`、
 `aoe_strategy_unsupported_combination`、`aoe_strategy_path_invalid`、`aoe_strategy_bundle_missing`、
 `aoe_strategy_hash_mismatch`、`aoe_strategy_manifest_invalid`、`aoe_strategy_invalid_input`、

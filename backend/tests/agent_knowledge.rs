@@ -36,8 +36,8 @@ fn skill(id: &str, path: &str, tool: &str, content: &str) -> Value {
 
 #[test]
 fn embedded_bundle_is_hash_verified_and_contains_only_compact_policy() {
-    let knowledge = AgentKnowledge::load_embedded("v5.0.0").expect("embedded knowledge");
-    assert_eq!(knowledge.manifest.agent_bundle_version, "v5.0.0");
+    let knowledge = AgentKnowledge::load_embedded("v5.1.0").expect("embedded knowledge");
+    assert_eq!(knowledge.manifest.agent_bundle_version, "v5.1.0");
     assert_eq!(
         knowledge.manifest.engine_contract_version,
         "tensoreval-parquet-v3"
@@ -318,7 +318,7 @@ async fn prompt_publishes_independent_catalog_versions_and_facade_inventory() {
     assert!(prompt.contains("studyFacades"));
     assert!(prompt.contains("caseProjections"));
     assert!(prompt.contains("\"functions\":2"));
-    assert!(prompt.contains("\"studyFacades\":1"));
+    assert!(prompt.contains("\"studyFacades\":2"));
     assert!(prompt.contains("\"caseProjections\":2"));
     assert!(prompt.contains("\"dataframes\":4"));
     assert!(prompt.contains("\"dtypeGrammar\":1"));

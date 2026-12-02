@@ -252,7 +252,7 @@ pub struct ContractManifest {
 
 /// 从权威注册表构造合同 manifest，并验证嵌入式 Agent 工具清单。
 pub fn contract_manifest() -> Result<ContractManifest, KnowledgeError> {
-    let knowledge = AgentKnowledge::load_embedded("v5.0.0")?;
+    let knowledge = AgentKnowledge::load_embedded("v5.1.0")?;
     let mut skill_ids = knowledge
         .skill_index()
         .map(|skill| skill.id.clone())

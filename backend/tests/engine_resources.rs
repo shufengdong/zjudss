@@ -127,10 +127,93 @@ fn rewrite_catalog(fixture: &Fixture, file_name: &str, change: impl FnOnce(&mut 
 fn accepts_independent_supported_catalog_versions() {
     let snapshot = fixture().load();
     assert_eq!(snapshot.catalog_schema_versions.functions, 2);
-    assert_eq!(snapshot.catalog_schema_versions.study_facades, 1);
+    assert_eq!(snapshot.catalog_schema_versions.study_facades, 2);
     assert_eq!(snapshot.catalog_schema_versions.case_projections, 2);
     assert_eq!(snapshot.catalog_schema_versions.dataframes, 4);
     assert_eq!(snapshot.catalog_schema_versions.dtype_grammar, 1);
+}
+
+#[tokio::test]
+async fn study_facades_v2_preserves_exceptions_and_publishes_actual_version() {
+    let fixture = fixture();
+    rewrite_catalog(&fixture, "dataframes.json", |root| {
+        root["frames"]["strategy"] = json!({"contract":{
+            "kind":"data", "rowCount":"zero_or_more", "shape":"uniform",
+            "columnPolicy":{"mode":"closed","unknownColumns":"forbidden"},
+            "columns":[{"name":"enabled","dtype":"bool","required":false,"nullable":false,"unit":"not_applicable"}],
+            "stableKeys":[], "sortKeys":[], "columnAliases":{}, "allowedConversions":[], "rules":[], "source":["zjudss://test"]
+        }});
+    });
+    let exception = json!({"input":"strategy","anyEnabledRow":{"field":"enabled","default":true}});
+    rewrite_catalog(&fixture, "study_facades.json", |root| {
+        root["schema_version"] = json!(2);
+        root["facades"][0]["inputs"].as_array_mut().unwrap().push(json!({
+            "id":"strategy","alias":"strategy","inputKind":"data","schemaRef":"frames.strategy","required":false,"position":22
+        }));
+        root["facades"][0]["resultConstraints"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({
+                "type":"conditional_unavailable", "result":"bus_voltage",
+                "when":{"input":"bus","nonEmpty":true}, "unless":exception
+            }));
+    });
+    let snapshot = fixture.load();
+    assert_eq!(snapshot.catalog_schema_versions.study_facades, 2);
+    let facade = snapshot
+        .facades
+        .get_enabled("static_power_flow_radial")
+        .unwrap();
+    let constraint = serde_json::to_value(facade.result_constraints.last().unwrap()).unwrap();
+    assert_eq!(constraint["unless"], exception);
+
+    let data = tempfile::tempdir().unwrap();
+    let (published, path) = EngineResourceRegistry::publish(snapshot, data.path()).unwrap();
+    let manifest: Value =
+        serde_json::from_slice(&std::fs::read(path.join("manifest.json")).unwrap()).unwrap();
+    assert_eq!(manifest["catalogSchemaVersions"]["studyFacades"], 2);
+    let frozen_catalog: Value =
+        serde_json::from_slice(&std::fs::read(path.join("catalog/study_facades.json")).unwrap())
+            .unwrap();
+    assert_eq!(frozen_catalog["schema_version"], 2);
+    assert_eq!(
+        frozen_catalog["facades"][0]["resultConstraints"]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap()["unless"],
+        exception
+    );
+
+    let database = tempfile::NamedTempFile::new().unwrap();
+    let pool = db::establish_pool(&format!("sqlite://{}", database.path().display())).unwrap();
+    db::run_migrations(&mut pool.get().unwrap()).unwrap();
+    let repo = EngineResourceSnapshotRepo::new(pool);
+    repo.publish_current(&published, 1).await.unwrap();
+    assert_eq!(
+        repo.current()
+            .await
+            .unwrap()
+            .unwrap()
+            .study_facades_schema_version,
+        2
+    );
+}
+
+#[test]
+fn rejects_unrecognized_study_facade_versions() {
+    for version in [0, 1, 3, 999] {
+        let fixture = fixture();
+        rewrite_catalog(&fixture, "study_facades.json", |root| {
+            root["schema_version"] = json!(version)
+        });
+        assert_eq!(
+            EngineResourceRegistry::load(&fixture.sparrowzz_dir)
+                .expect_err("unsupported study facade version must be rejected")
+                .code(),
+            "engine_contract_mismatch"
+        );
+    }
 }
 
 #[test]
@@ -155,6 +238,44 @@ fn accepts_paired_presence_as_an_executable_dataframe_rule() {
         snapshot.facades.catalog_entry_count()
     );
     assert!(snapshot.facades.diagnostics().is_empty());
+}
+
+#[test]
+fn unsupported_result_exceptions_disable_only_the_affected_facade() {
+    for unless in [
+        json!({"input":"missing","anyEnabledRow":{"field":"enabled","default":true}}),
+        json!({"input":"bus","anyEnabledRow":{"field":"enabled","default":true}}),
+        json!({"input":"bus","anyEnabledRow":{"field":"enabled","default":true},"unknown":true}),
+    ] {
+        let fixture = fixture();
+        rewrite_catalog(&fixture, "study_facades.json", |root| {
+            root["facades"][0]["resultConstraints"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({
+                    "type":"conditional_unavailable", "result":"bus_voltage",
+                    "when":{"input":"bus","nonEmpty":true}, "unless":unless
+                }));
+        });
+        let snapshot = fixture.load();
+        assert!(
+            snapshot
+                .facades
+                .get_enabled("static_power_flow_radial")
+                .is_none()
+        );
+        assert!(
+            snapshot
+                .facades
+                .get_enabled("static_power_flow_newton")
+                .is_some()
+        );
+        assert_eq!(snapshot.facades.diagnostics().len(), 1);
+        assert_eq!(
+            snapshot.facades.diagnostics()[0].code,
+            "facade_contract_invalid"
+        );
+    }
 }
 
 #[test]
@@ -375,7 +496,7 @@ async fn publishing_snapshot_metadata_atomically_marks_one_current_snapshot() {
     assert_eq!(current.id, second.id);
     assert!(current.is_current);
     assert_eq!(current.functions_schema_version, 2);
-    assert_eq!(current.study_facades_schema_version, 1);
+    assert_eq!(current.study_facades_schema_version, 2);
     assert_eq!(current.case_projections_schema_version, 2);
     assert_eq!(current.dataframes_schema_version, 4);
     assert_eq!(current.dtype_grammar_version, 1);
@@ -568,7 +689,7 @@ fn facade_hash_ignores_presentation_only_text() {
 #[test]
 fn discovers_current_tree_deterministically_and_snapshot_changes_with_loaded_bytes() {
     assert_eq!(SUPPORTED_FUNCTIONS_SCHEMA_VERSION, 2);
-    assert_eq!(SUPPORTED_STUDY_FACADES_SCHEMA_VERSION, 1);
+    assert_eq!(SUPPORTED_STUDY_FACADES_SCHEMA_VERSION, 2);
     assert_eq!(SUPPORTED_DATAFRAMES_SCHEMA_VERSION, 4);
     assert_eq!(SUPPORTED_DTYPE_GRAMMAR_VERSION, 1);
     let fixture = fixture();

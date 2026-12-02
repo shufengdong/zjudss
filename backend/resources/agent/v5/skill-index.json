@@ -1,5 +1,5 @@
 {
-  "bundleVersion": "v5.0.0",
+  "bundleVersion": "v5.1.0",
   "skills": [
     {
       "id": "model-intake",
@@ -59,7 +59,7 @@
     },
     {
       "id": "aoe-strategy",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "description": "编写、发布并绑定 AOE 自定义控制策略包",
       "triggers": [
         "aoe",
@@ -84,7 +84,7 @@
         "docs/dataframe_schema_reference.md"
       ],
       "path": "skills/aoe-strategy.md",
-      "sha256": "8fbc7ceab87a56f76c427ca0a7b14f872a5af06cefe22b4eff32678c200d6c3e"
+      "sha256": "6a67210bf3b628ce4c6920a8bfc1327d9b14ed9107c7bed2395593c9f112158f"
     },
     {
       "id": "result-analysis",

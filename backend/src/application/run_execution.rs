@@ -88,11 +88,8 @@ impl RunService {
         let created = result?;
         if !created.replayed {
             #[cfg(feature = "e2e-test")]
-            crate::testing::pause_before_registration(
-                &self.data_dir,
-                &created.run.client_run_id,
-            )
-            .await;
+            crate::testing::pause_before_registration(&self.data_dir, &created.run.client_run_id)
+                .await;
             let service = self.clone();
             let principal = user.clone();
             let run_id = created.run.id;
@@ -305,6 +302,28 @@ impl RunService {
             .run
             .script_artifact_id
             .ok_or_else(|| RunError::Invalid("受管脚本尚未生成".into()))?;
+        let mut resources = Vec::new();
+        let mut strategy = None;
+        for resource in context.resources {
+            if resource.input_kind.as_deref() == Some("strategy") {
+                if strategy.is_some() {
+                    return Err(RunError::ResultContract(
+                        "strategy_input_invalid",
+                        "运行包含多个策略输入".into(),
+                    ));
+                }
+                strategy = Some(super::execution_input_tree::ExecutionInputStrategy {
+                    alias: resource.alias,
+                    bundle_artifact_id: resource.artifact_id,
+                    content_hash: resource.content_hash,
+                });
+            } else {
+                resources.push(ExecutionInputArtifact {
+                    alias: resource.alias,
+                    artifact_id: resource.artifact_id,
+                });
+            }
+        }
         let tree = build_execution_input_tree(
             user,
             &self.artifacts,
@@ -321,8 +340,8 @@ impl RunService {
                         artifact_id: frame.artifact_id,
                     })
                     .collect(),
-                resources: Vec::new(),
-                strategy: None,
+                resources,
+                strategy,
             },
         )
         .await

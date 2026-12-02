@@ -620,8 +620,8 @@ impl CosimRunRepo {
                     .bind::<BigInt, _>(now_ms)
                     .bind::<Integer, _>(run_id)
                     .execute(conn)?;
-                // 审计行保留 dataset/artifact 指针供审计，但读取必须过滤已删除运行结果。
-                diesel::sql_query("UPDATE cosim_result_datasets SET deleted_at_ms=?1 WHERE run_id=?2 AND deleted_at_ms IS NULL")
+                // 审计行保留 dataset 血缘和内容 hash，清空已释放的 CAS 外键以允许 GC。
+                diesel::sql_query("UPDATE cosim_result_datasets SET artifact_id=NULL,deleted_at_ms=COALESCE(deleted_at_ms,?1) WHERE run_id=?2")
                     .bind::<BigInt, _>(now_ms)
                     .bind::<Integer, _>(run_id)
                     .execute(conn)?;

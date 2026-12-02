@@ -122,6 +122,69 @@ Z5 仍是配置层：保存和确认验证必需时间卡、实际 Data Parquet 
 - 未完成：上述 `engine_resources` 失败源于当前 loader 为使阻塞中的上游 projection catalog 全部可见而保留
   `importable=true`，不能据此宣布全仓门禁通过。
 
+## 2026-12-02 V5 未推送提交审查修复
+
+- 联仿单结果/整次运行删除在同一事务清空审计 artifact 外键并保留 hash 与 dataset 血缘，真实 GC、共享 blob
+  生存和后续会话删除回归通过。数据修复迁移 `00000000000010_cosim_audit_cleanup` 清理历史已删除引用，
+  不重复释放引用或改变存活结果，解除旧 tombstone 对启动 GC 的阻塞。
+- HELICS 数据集比较使用运行所属冻结快照的完整复合主键（含 tick/phase），比较前有界验证双侧唯一性。
+  真实 Parquet 缺少单位/物理 nullable 更宽时，只在比较快照中恢复冻结语义；显式单位冲突、不同快照单位漂移、
+  缺失合同和重复键仍失败关闭。真实 ProcessEngine 验证同一组三相数据仅有三行零差值，乱序候选只改变 B 相时
+  仅对应 B 相电压差值为 +5 V；该回归已接入 `scripts/test-release-engine`。
+- AOE 脚本再次运行保留输入类型，按 canonical hash 解包并生成 `strategy_dir`/`enabled` Parquet；普通脚本不把
+  策略 ZIP 当作 DataFrame。策略读取/绑定限制当前会话，绑定/解绑后更新原 durable 配置卡和 SSE revision。
+  策略预览的 ZIP 按响应文件名实际保存，下载失败可见。
+- 本轮验证：Rust fmt、全 target/all feature 零警告 Clippy；前端 61 文件/326 项 Vitest、生产构建；
+  Playwright 34/34；PR 功能门禁 32/32 条目、436/436 功能证据、381/381 公共合同、100%。
+  最终比较定向测试为默认 6/6、真实 ProcessEngine `release-test` 7/7（无 ignored）；迁移 4/4，删除与
+  AOE 定向回归通过。独立复审发现的物理 metadata 兼容问题已补充红绿回归并复审关闭。
+- 未过滤完整后端执行为 636 通过、5 失败，仅 `engine_resources` 目标失败；随后最终比较回归再次通过。
+  五项失败与本轮开始前记录一致，本轮未放宽资源 loader 合同，不能据此宣布全仓或候选发布全绿：
+  `bundle_manifest_rejects_duplicate_missing_unsafe_and_hash_mismatch_files`、
+  `bundle_manifest_rejects_symlinked_files_without_blocking_other_cases`、
+  `bundle_manifest_without_a_dss_source_is_not_importable`、
+  `rejects_malformed_native_and_managed_result_relationships`、
+  `supported_manifest_unknown_fields_are_ignored_but_contract_mismatches_are_invalid`。
+
+## 2026-12-02 AOE 当前文档合同同步
+
+- 对齐当前只读 sparrowzz AOE 文档和 catalog。包使用唯一 `psa.aoe.strategy.bundle`、`schema_version=1`、
+  `policy_version=1`；case 可省略，模型按声明顺序加载，支持安全根/嵌套 CSV 路径。旧 schema、未知字段、URI、
+  哈希不符和非 command 显式 delay（包括 0）拒绝。生成包不再伪造 case；发布和受控读取使用一致的路径归一化。
+- `study_facades` 严格要求版本 2，拒绝版本 1 和未知版本；不能把 AOE 包格式版本 1 与 catalog 版本混为一谈。
+  `conditional_unavailable` 的根、when/unless/anyEnabledRow 均拒绝未知字段，输入/布尔列引用校验后执行例外。
+  当前服务由稳定 ZIP 资源物化单行 enabled=true，不接收任意 strategy 表、URL 或服务器根。
+- 研究支持 TIME/STATIC/EVENT，OFF/缺省拒绝；启用策略时允许 fault/trace 组合。summary/step/audit 要求启用策略，
+  source 单独可选，无策略时发布有类型的空表；解绑只清除三项运行时侧车。实际结果 schema 和 UI 已同步。
+- Agent bundle 升为 `v5.1.0`，AOE skill 为 `1.1.0`，system/index/skill hash 已重新计算并校验。工具权限保持当前
+  单策略稳定资源 ID 入口；多包 UI、远程来源、显式根、Rust 检查点和 projected stream 不记为本轮产品交付。
+- 真实 `scripts/test-aoe-strategy-release` 已通过 1 项测试/7 次 ProcessEngine 执行，保留原始电压、扫描与动作断言，
+  新增 audit/source、STATIC/EVENT、fault+trace 及 pending→canceled 命令身份验证。报告保存于
+  `target/release-integration/aoe-strategy-report.json`（schemaVersion 2），记录实际二进制、文档、catalog、脚本和策略树 hash。
+  实际配置二进制 SHA-256 为 `1eac194a0f695be0563b8e86e0e4643e9bad97bfb16143994ab4ce9402a33c9c`；
+  不把它声明为本轮最新源码重建，也未替换正式二进制或修改上游资源树。
+- 本轮前端 327/327 与构建、Playwright 34/34、全 target/all feature Clippy、PR 功能证据 436/436 与
+  公共合同 381/381 通过。策略包 7/7、研究 9/9、条件解析 3/3、当前真实资源树与目录发布/拒绝回归通过。
+  独立复审提出的归档路径、严格版本和未知字段问题均已补红绿回归并关闭。
+- 全仓 Rust 格式检查仍报告本轮开始前已存在的 `cosim_runs.rs`、`cosim_runtime.rs`、`migrations.rs` 测试格式差异；
+  保留原改动，本轮相关 Rust 文件的 scoped rustfmt 检查通过。最终完整后端为 658 通过、5 失败、0 ignored，
+  仍受上文同五项既有 `engine_resources` 失败阻塞，
+  不宣称全仓或候选发布全绿。更新配置中的 bundle 版本并重启后加载当前不可变 snapshot；旧策略包需重新发布新资源。
+
+## 2026-12-02 HELICS 当前文档同步复核
+
+- 复核当前 `sparrowzz/dss/docs` 更新：QSTS、原生 HELICS 3.7.1、Parquet 及 project/run/replay 已标为可用；
+  `psa-helics-parquet-v1`、案例 schema 和稳定 section ID 未变，现有双根加载/不可变发布机制可直接读取新内容。
+  服务重启后新研究使用新快照，已有运行继续保留其冻结身份；文档更新不增加 Agent 工具权限。
+- 输入说明补齐 `editable`/`template_only`/`empty_only`、所选变体的完整 tick 网格、PCC 身份及三相/接地边界。
+  这些与现有受控配置和 adapter 一致；结果比较继续使用冻结合同的完整 tick/phase 复合键。
+- 文档的“至少选择一类结果”不能解释为任意单表可运行：当前引擎 `parse_selection` 和应用均要求
+  `bus_voltage`、`pcc_exchange`、`coupling_status`、`summary` 四类，只有 `event` 可取消。本轮保留该实际边界。
+- 在待提交快照上复验 71 项迁移/删除/策略/比较/工具行为及完整 Rust 格式检查通过；更新后的真实资源加载与
+  HELICS 快照回归 21/21、真实 one-MG project/validate/run 1/1 通过。本轮未重跑全案例 replay 或真实 LLM。
+  文档 manifest SHA-256 为 `8aeb5fd9b71a5eab4a1fa8e3155d4e48d17ce5f9ae0ec39a51b0a9ae8c438450`，本次使用的本地 release 二进制 SHA-256 为
+  `bdf9c9a04da6ff3a5b2bb13d5860db93df160adedcc0eba2f5f21a964bf1740b`；不将本次验证解释为最新引擎源码重建或全仓发布门禁通过。
+
 ## Current release
 
 V4 已直接替换未上线的旧版本。当前产品合同是模型版本、独立 Data/Struct 资源、目录驱动研究配置、确认后受管
@@ -137,14 +200,14 @@ V4 已直接替换未上线的旧版本。当前产品合同是模型版本、�
 | 脚本与运行 | complete | 受管 Agent 脚本已实现候选持久化、直接执行、自动修正和冻结结果合同；所有生产 tensoreval 调用默认运行到完成，普通运行与工作流可由用户取消并终止进程组；两者共用脱敏日志/失败分析器，失败进度卡可恢复展示诊断；成功脚本单次运行读取最新所需输入，失败脚本可比较输入后派生“重新尝试”，手写/上传脚本开放结果合同且不修正；终态 run 支持影响预览和原子删除 |
 | 结果与派生 | complete | 单结果删除、active 模型/结果/本地数据混合分析、完整 RSS 与冻结输入详情、用户配置图表、比较和 tombstone 血缘；跨 active 版本结果失败关闭，图表冻结来源快照与自己的 Plot Data |
 | 前端 | complete | 三列/窄屏、模型详细说明先于研究配置卡、配置卡按浏览器会话记忆收起状态且错误自动展开、Struct 参数显示只读模板身份与本次运行覆盖、运行摘要与失败原因/耗时/全结果选择、排队/运行中取消入口及中性“已取消”终态、普通运行与研究工作流共用失败诊断面板、成功研究的脚本/运行结果成果归组与脚本锚定、pending-only 轮询、结果数据表、用户配置图表工作台、active/draft/历史模型表只读工作台、登录用户菜单 |
-| Agent bundle | complete | V5 `v5.0.0`、6 个按需 skill（含 `aoe-strategy@1.0.0`）、36 个受控工具；DeepSeek/百炼 provider；结果分析可读取有界实际数据并直接生成 RSS，普通仿真脚本仍由隔离 ScriptAuthor/固定入口管理；发布、研究结果修改与最终确认权限保持原边界 |
+| Agent bundle | complete | V5 `v5.1.0`、6 个按需 skill（含 `aoe-strategy@1.1.0`）、36 个受控工具；DeepSeek/百炼 provider；结果分析可读取有界实际数据并直接生成 RSS，普通仿真脚本仍由隔离 ScriptAuthor/固定入口管理；发布、研究结果修改与最终确认权限保持原边界 |
 | 发布门禁 | blocked | deterministic 门禁与真实百炼语义旅程已通过；全案例 projector 仍因 22 个当前引擎/资源回归失败而保持红灯 |
 
 ## Runtime contracts
 
 - 后端 Cargo package 与 library crate 均为 `zjudss`；`backend/` 只是仓库目录名，Rust 调用点使用
   `zjudss::`。
-- Agent bundle：`v5.0.0`，目录 `backend/resources/agent/v5`；研究规划 skill 为 `study-planning@1.6.0`，结果分析 skill 为 `result-analysis@1.3.0`，比较 skill 为 `comparison@1.2.0`，AOE 策略 skill 为 `aoe-strategy@1.0.0`。
+- Agent bundle：`v5.1.0`，目录 `backend/resources/agent/v5`；研究规划 skill 为 `study-planning@1.6.0`，结果分析 skill 为 `result-analysis@1.3.0`，比较 skill 为 `comparison@1.2.0`，AOE 策略 skill 为 `aoe-strategy@1.1.0`。
 - LLM provider：缺省为 DeepSeek；也可通过 `LLM_PROVIDER=bailian`、显式模型、同地域 API Key 和 OpenAI-compatible endpoint 使用百炼。两者共用同一 Agent、工具和 ScriptAuthor 合同。
 - HELICS engine contract：`psa-helics-parquet-v1`。配置 `PSA_HELICS_BIN` 时启动预检
   `capabilities --json` 与 `cosim contract --json`，对已发布 QSTS 案例执行 project + 全部命名 Parquet validate + 实际 run，再加载

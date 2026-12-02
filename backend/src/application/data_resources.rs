@@ -341,53 +341,63 @@ impl DataResourceService {
             .resource
             .normalized_artifact_id
             .ok_or_else(|| Self::invalid("strategy_resource_invalid", "策略包 artifact 不存在"))?;
-        let name = match logical_name {
-            "manifest" => "manifest.json".to_string(),
-            "points" => "points.csv".to_string(),
-            "" => {
-                return Err(Self::invalid(
-                    "strategy_file_invalid",
-                    "必须指定 manifest、points 或模型路径",
-                ));
-            }
-            other => {
-                let relative = crate::ingestion::safe_relative(other)
-                    .map_err(|error| Self::invalid(error.code(), &error.to_string()))?;
-                if !relative.starts_with("models/")
-                    || !relative.to_ascii_lowercase().ends_with(".csv")
-                {
-                    return Err(Self::invalid(
-                        "strategy_file_invalid",
-                        "只允许读取 manifest、points 或 models/*.csv",
-                    ));
-                }
-                relative
-            }
-        };
         let file = self
             .artifacts
             .open_owned(user.storage_scope_id, artifact_id)
             .await?;
         let mut archive = zip::ZipArchive::new(file)
             .map_err(|error| Self::invalid("strategy_resource_invalid", &error.to_string()))?;
-        let mut entry = archive
-            .by_name(&name)
-            .map_err(|_| Self::invalid("strategy_file_invalid", "策略包内不存在该文件"))?;
-        use std::io::Read;
-        let mut bytes = Vec::new();
-        entry
-            .by_ref()
-            .take(64 * 1024 + 1)
-            .read_to_end(&mut bytes)
-            .map_err(DataResourceError::Io)?;
-        if bytes.len() > 64 * 1024 {
-            return Err(Self::invalid(
-                "strategy_file_too_large",
-                "策略文件超过 64 KiB 读取上限",
-            ));
+        let mut read = |name: &str| -> Result<String, DataResourceError> {
+            let mut entry = archive
+                .by_name(name)
+                .map_err(|_| Self::invalid("strategy_file_invalid", "策略包内不存在该文件"))?;
+            use std::io::Read;
+            let mut bytes = Vec::new();
+            entry
+                .by_ref()
+                .take(64 * 1024 + 1)
+                .read_to_end(&mut bytes)
+                .map_err(DataResourceError::Io)?;
+            if bytes.len() > 64 * 1024 {
+                return Err(Self::invalid(
+                    "strategy_file_too_large",
+                    "策略文件超过 64 KiB 读取上限",
+                ));
+            }
+            String::from_utf8(bytes)
+                .map_err(|_| Self::invalid("strategy_file_invalid", "策略文件不是 UTF-8"))
+        };
+        let manifest_text = read("manifest.json")?;
+        if logical_name == "manifest" {
+            return Ok(manifest_text);
         }
-        String::from_utf8(bytes)
-            .map_err(|_| Self::invalid("strategy_file_invalid", "策略文件不是 UTF-8"))
+        let manifest: Value = serde_json::from_str(&manifest_text)
+            .map_err(|error| Self::invalid("strategy_resource_invalid", &error.to_string()))?;
+        let name = if logical_name == "points" {
+            let path = manifest["points"]["path"].as_str().ok_or_else(|| {
+                Self::invalid("strategy_resource_invalid", "manifest 缺少 points")
+            })?;
+            crate::ingestion::safe_relative(path)
+                .map_err(|error| Self::invalid(error.code(), &error.to_string()))?
+        } else {
+            let relative = crate::ingestion::safe_relative(logical_name)
+                .map_err(|error| Self::invalid(error.code(), &error.to_string()))?;
+            let declared = manifest["models"].as_array().is_some_and(|models| {
+                models
+                    .iter()
+                    .filter_map(|model| model["path"].as_str())
+                    .filter_map(|path| crate::ingestion::safe_relative(path).ok())
+                    .any(|path| path == relative)
+            });
+            if !declared {
+                return Err(Self::invalid(
+                    "strategy_file_invalid",
+                    "只允许读取 manifest、points 或已声明模型",
+                ));
+            }
+            relative
+        };
+        read(&name)
     }
 
     pub async fn rename_alias(
@@ -485,8 +495,6 @@ impl DataResourceService {
                 "points.csv 不能为空",
             ));
         }
-        let case_json =
-            case_json.unwrap_or_else(|| "{\"case_id\":\"zjudss_agent_strategy\"}".to_string());
         let work = self
             .artifacts
             .store()
@@ -528,16 +536,21 @@ impl DataResourceService {
             let points_path = files_root.join("points.csv");
             std::fs::write(&points_path, points_csv.as_bytes()).map_err(DataResourceError::Io)?;
             paths.push(("points.csv".into(), points_path));
-            let case_path = files_root.join("case.json");
-            std::fs::write(&case_path, case_json.as_bytes()).map_err(DataResourceError::Io)?;
-            paths.push(("case.json".into(), case_path));
-            let manifest = serde_json::json!({
-                "schema": "psa.aoe.strategy.bundle.v2",
+            let mut manifest = serde_json::json!({
+                "schema": "psa.aoe.strategy.bundle",
+                "schema_version": 1,
                 "policy_version": crate::ingestion::AOE_STRATEGY_POLICY_VERSION,
                 "points": {"path": "points.csv", "sha256": hex::encode(Sha256::digest(points_csv.as_bytes()))},
-                "case": {"path": "case.json", "sha256": hex::encode(Sha256::digest(case_json.as_bytes()))},
                 "models": model_entries,
             });
+            if let Some(case_json) = &case_json {
+                let case_path = files_root.join("case.json");
+                std::fs::write(&case_path, case_json.as_bytes()).map_err(DataResourceError::Io)?;
+                paths.push(("case.json".into(), case_path));
+                manifest["case"] = serde_json::json!({
+                    "path": "case.json", "sha256": hex::encode(Sha256::digest(case_json.as_bytes())),
+                });
+            }
             let manifest_path = files_root.join("manifest.json");
             std::fs::write(
                 &manifest_path,
@@ -572,9 +585,10 @@ impl DataResourceService {
                     },
                 )
                 .await?;
-            let schema_json = serde_json::json!({
+            let mut schema = serde_json::json!({
                 "kind": "aoe_strategy_bundle",
                 "manifestSchema": &bundle.manifest_schema,
+                "schemaVersion": bundle.schema_version,
                 "policyVersion": bundle.policy_version,
                 "manifestSha256": &bundle.manifest_sha256,
                 "contentHash": &bundle.content_hash,
@@ -585,10 +599,13 @@ impl DataResourceService {
                     "sizeBytes": file.size_bytes,
                 })).collect::<Vec<_>>(),
                 "points": {"path": &bundle.points.path, "sha256": &bundle.points.sha256, "sizeBytes": bundle.points.size_bytes},
-                "case": {"path": &bundle.case.path, "sha256": &bundle.case.sha256, "sizeBytes": bundle.case.size_bytes},
+                "case": bundle.case.as_ref().map(|file| serde_json::json!({"path": &file.path, "sha256": &file.sha256, "sizeBytes": file.size_bytes})),
                 "totalBytes": bundle.total_bytes,
-            })
-            .to_string();
+            });
+            if bundle.case.is_none() {
+                schema.as_object_mut().expect("strategy schema object").remove("case");
+            }
+            let schema_json = schema.to_string();
             let schema_hash = hex::encode(Sha256::digest(schema_json.as_bytes()));
             let resource_id = format!(
                 "dr_{}",
@@ -612,6 +629,7 @@ impl DataResourceService {
                         lineage_json: serde_json::json!({
                             "origin": "agent",
                             "manifestSchema": &bundle.manifest_schema,
+                            "schemaVersion": bundle.schema_version,
                             "contentHash": &bundle.content_hash,
                             "models": bundle.models.len(),
                         })

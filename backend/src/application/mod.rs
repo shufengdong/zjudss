@@ -394,14 +394,17 @@ impl AppState {
             DataResourceRepo::new(pool.clone()),
             VersionRepo::new(pool.clone()),
         );
-        let comparison_service = ComparisonService::new(
-            ComparisonRepo::new(pool.clone()),
-            RunRepo::new(pool.clone()),
-            ResultRepo::new(pool.clone()),
-            analysis_service.clone(),
-            message_repo.clone(),
-            events.clone(),
-        );
+        let comparison_service = ComparisonService::new(comparisons::ComparisonDependencies {
+            repo: ComparisonRepo::new(pool.clone()),
+            runs: RunRepo::new(pool.clone()),
+            datasets: ResultRepo::new(pool.clone()),
+            analysis: analysis_service.clone(),
+            messages: message_repo.clone(),
+            events: events.clone(),
+            artifacts: artifact_service.clone(),
+            cosim_runs: crate::db::repositories::CosimRunRepo::new(pool.clone()),
+            data_dir: data_dir.clone(),
+        });
         let history_service = HistoryService::new(HistoryRepo::new(pool.clone()));
         let study_planning_service = StudyPlanningService::new(
             VersionRepo::new(pool.clone()),

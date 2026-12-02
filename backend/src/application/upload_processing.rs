@@ -370,9 +370,10 @@ impl UploadProcessor {
         } else {
             stem.to_string()
         };
-        let schema_json = serde_json::json!({
+        let mut schema = serde_json::json!({
             "kind": "aoe_strategy_bundle",
             "manifestSchema": &bundle.manifest_schema,
+            "schemaVersion": bundle.schema_version,
             "policyVersion": bundle.policy_version,
             "manifestSha256": &bundle.manifest_sha256,
             "contentHash": &bundle.content_hash,
@@ -387,14 +388,18 @@ impl UploadProcessor {
                 "sha256": &bundle.points.sha256,
                 "sizeBytes": bundle.points.size_bytes,
             },
-            "case": {
-                "path": &bundle.case.path,
-                "sha256": &bundle.case.sha256,
-                "sizeBytes": bundle.case.size_bytes,
-            },
+            "case": bundle.case.as_ref().map(|file| serde_json::json!({
+                "path": &file.path, "sha256": &file.sha256, "sizeBytes": file.size_bytes,
+            })),
             "totalBytes": bundle.total_bytes,
-        })
-        .to_string();
+        });
+        if bundle.case.is_none() {
+            schema
+                .as_object_mut()
+                .expect("strategy schema object")
+                .remove("case");
+        }
+        let schema_json = schema.to_string();
         let schema_hash = hex::encode(Sha256::digest(schema_json.as_bytes()));
         let candidate = NewUploadCandidate {
             id: stable_id(
@@ -418,6 +423,7 @@ impl UploadProcessor {
                 "source": "aoe_strategy_bundle",
                 "origin": "upload",
                 "manifestSchema": &bundle.manifest_schema,
+                "schemaVersion": bundle.schema_version,
                 "policyVersion": bundle.policy_version,
                 "contentHash": &bundle.content_hash,
                 "modelCount": bundle.models.len(),

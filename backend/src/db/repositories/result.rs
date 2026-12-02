@@ -348,6 +348,11 @@ impl ResultRepo {
                 if changed != 1 {
                     return Err(DeleteResultError::Repository(RepoError::NotFound));
                 }
+                // 联仿审计索引不独立持有 CAS 引用；释放结果后仅保留内容 hash 与 dataset 血缘。
+                diesel::sql_query("UPDATE cosim_result_datasets SET artifact_id=NULL,deleted_at_ms=COALESCE(deleted_at_ms,?1) WHERE result_dataset_id=?2")
+                    .bind::<BigInt, _>(now)
+                    .bind::<Integer, _>(id)
+                    .execute(conn)?;
                 Ok(DeletedResult { dataset_id: id, session_id, artifact_id, tombstone_json: tombstone })
             })
         })

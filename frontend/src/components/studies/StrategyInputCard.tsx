@@ -10,8 +10,8 @@ export default function StrategyInputCard({input,busy,onSave}:{input:StudyInputC
   useEffect(()=>setValue(current),[current])
   return <section className="rounded-lg border p-3 text-xs" aria-label="AOE 策略输入">
     <h3 className="font-semibold">自定义控制策略（AOE）</h3>
-    <p className="mt-1 text-slate-500">不选择策略包时按原生 QSTS 运行。启用策略时服务端要求 solution.control_mode=TIME、fault 为空且不选择 execution_trace。</p>
-    {input.resourceOptions.length===0?<p className="mt-2 rounded bg-amber-50 p-2 text-amber-800">当前会话还没有策略包。请在上传入口提交包含 manifest.json、points.csv、case.json 和 models/*.csv 的策略包 ZIP。</p>:
+    <p className="mt-1 text-slate-500">不选择策略包时按原生 QSTS 运行。启用策略时需显式选择 TIME、STATIC 或 EVENT 控制模式，可组合故障输入与执行轨迹。</p>
+    {input.resourceOptions.length===0?<p className="mt-2 rounded bg-amber-50 p-2 text-amber-800">当前会话还没有策略包。请在上传入口提交包含 manifest.json 及其声明的点表和有序模型 CSV 的策略包 ZIP；case 文件可选。</p>:
       <select aria-label="AOE 策略包" value={value} onChange={event=>setValue(event.target.value)} className="mt-2 w-full rounded border px-2 py-1.5">
         <option value="">不使用策略（原生 QSTS）</option>
         {input.resourceOptions.map(option=><option key={option.resourceId} value={option.resourceId}>{option.displayName} · {option.alias} · {option.contentHash.slice(0,8)}</option>)}

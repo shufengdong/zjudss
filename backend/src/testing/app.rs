@@ -59,7 +59,7 @@ pub fn build_e2e_app(
 ) -> AppState {
     let (engine_snapshot, _) = prepare_engine_fixture(&data_dir, options.catalog_mode);
     let agent_knowledge = Arc::new(
-        AgentKnowledge::load_embedded("v5.0.0").expect("load embedded agent knowledge for E2E"),
+        AgentKnowledge::load_embedded("v5.1.0").expect("load embedded agent knowledge for E2E"),
     );
     crate::tools::validate_tool_catalog(&agent_knowledge.manifest)
         .expect("validate embedded agent tool catalog for E2E");

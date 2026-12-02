@@ -4,7 +4,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use arrow_array::builder::{Float64Builder, LargeListBuilder, ListBuilder};
-use arrow_array::{ArrayRef, Float64Array, RecordBatch, StringArray, StringViewArray, UInt64Array};
+use arrow_array::{
+    ArrayRef, BooleanArray, Float64Array, RecordBatch, StringArray, StringViewArray, UInt32Array,
+    UInt64Array,
+};
 use arrow_schema::{DataType, Field, Schema};
 use async_trait::async_trait;
 use parquet::arrow::ArrowWriter;
@@ -243,6 +246,8 @@ impl ScenarioEngine {
                         )?,
                         "strategy_summary" => write_strategy_summary_fixture(&spec.result_dir, name)?,
                         "strategy_step" => write_strategy_step_fixture(&spec.result_dir, name)?,
+                        "strategy_audit" => write_strategy_audit_fixture(&spec.result_dir, name)?,
+                        "strategy_source" => write_strategy_source_fixture(&spec.result_dir, name, spec.input_tree.join("inputs/strategy.parquet").is_file())?,
                         "execution_trace" => write_execution_trace_fixture(&spec.result_dir, name)?,
                         _ => {
                             return Err(failure(
@@ -546,6 +551,16 @@ fn write_strategy_step_fixture(
         Field::new("candidate_version", DataType::UInt64, false),
         Field::new("model_id", DataType::UInt64, true),
         Field::new("row_kind", DataType::Utf8, false),
+        Field::new("scan_status", DataType::Utf8, true),
+        Field::new("skip_reason", DataType::Utf8, true),
+        Field::new("command_count", DataType::UInt64, true),
+        Field::new("event_id", DataType::UInt64, true),
+        Field::new("happened", DataType::Boolean, true),
+        Field::new("action_index", DataType::UInt64, true),
+        Field::new("source_event_id", DataType::UInt64, true),
+        Field::new("target_event_id", DataType::UInt64, true),
+        Field::new("action_status", DataType::Utf8, true),
+        Field::new("strategy_id", DataType::Utf8, false),
     ]));
     let batch = RecordBatch::try_new(
         schema.clone(),
@@ -556,9 +571,94 @@ fn write_strategy_step_fixture(
             Arc::new(UInt64Array::from(vec![1])) as ArrayRef,
             Arc::new(UInt64Array::from(vec![Some(1)])) as ArrayRef,
             Arc::new(StringArray::from(vec!["control"])) as ArrayRef,
+            Arc::new(StringArray::from(vec![Some("completed")])) as ArrayRef,
+            Arc::new(StringArray::from(vec![None::<&str>])) as ArrayRef,
+            Arc::new(UInt64Array::from(vec![Some(1)])) as ArrayRef,
+            Arc::new(UInt64Array::from(vec![None])) as ArrayRef,
+            Arc::new(BooleanArray::from(vec![None])) as ArrayRef,
+            Arc::new(UInt64Array::from(vec![None])) as ArrayRef,
+            Arc::new(UInt64Array::from(vec![None])) as ArrayRef,
+            Arc::new(UInt64Array::from(vec![None])) as ArrayRef,
+            Arc::new(StringArray::from(vec![None::<&str>])) as ArrayRef,
+            Arc::new(StringArray::from(vec![""])) as ArrayRef,
         ],
     )
     .map_err(|error| failure("scenario_fixture_invalid", error.to_string()))?;
+    write_strategy_batch(result_dir, name, schema, &batch)
+}
+
+fn write_strategy_audit_fixture(
+    result_dir: &std::path::Path,
+    name: &str,
+) -> Result<(), AdapterError> {
+    validate_fixture_name(name)?;
+    let schema = Arc::new(Schema::new(vec![
+        Field::new("step_index", DataType::UInt64, false),
+        Field::new("alias", DataType::Utf8, false),
+        Field::new("command_id", DataType::UInt64, false),
+        Field::new("aoe_id", DataType::UInt64, false),
+        Field::new("action_index", DataType::UInt64, false),
+        Field::new("candidate_version", DataType::UInt64, false),
+        Field::new("due_time_s", DataType::Float64, true),
+        Field::new("applied_time_s", DataType::Float64, true),
+        Field::new("state", DataType::Utf8, false),
+        Field::new("reason", DataType::Utf8, true),
+        Field::new("strategy_id", DataType::Utf8, false),
+    ]));
+    let batch = RecordBatch::try_new(
+        schema.clone(),
+        vec![
+            Arc::new(UInt64Array::from(vec![0])) as ArrayRef,
+            Arc::new(StringArray::from(vec!["cap"])),
+            Arc::new(UInt64Array::from(vec![1])),
+            Arc::new(UInt64Array::from(vec![70001])),
+            Arc::new(UInt64Array::from(vec![0])),
+            Arc::new(UInt64Array::from(vec![1])),
+            Arc::new(Float64Array::from(vec![Some(60.0)])),
+            Arc::new(Float64Array::from(vec![Some(60.0)])),
+            Arc::new(StringArray::from(vec!["applied"])),
+            Arc::new(StringArray::from(vec![None::<&str>])),
+            Arc::new(StringArray::from(vec![""])),
+        ],
+    )
+    .map_err(|error| failure("scenario_fixture_invalid", error.to_string()))?;
+    write_strategy_batch(result_dir, name, schema, &batch)
+}
+
+fn write_strategy_source_fixture(
+    result_dir: &std::path::Path,
+    name: &str,
+    enabled: bool,
+) -> Result<(), AdapterError> {
+    validate_fixture_name(name)?;
+    let schema = Arc::new(Schema::new(vec![
+        Field::new("strategy_index", DataType::UInt64, false),
+        Field::new("strategy_id", DataType::Utf8, false),
+        Field::new("source_kind", DataType::Utf8, false),
+        Field::new("source_locator", DataType::Utf8, false),
+        Field::new("source_location_sha256", DataType::Utf8, false),
+        Field::new("manifest_sha256", DataType::Utf8, false),
+        Field::new("bundle_schema", DataType::Utf8, false),
+        Field::new("policy_version", DataType::UInt32, false),
+    ]));
+    let batch = if enabled {
+        RecordBatch::try_new(
+            schema.clone(),
+            vec![
+                Arc::new(UInt64Array::from(vec![0])) as ArrayRef,
+                Arc::new(StringArray::from(vec![""])),
+                Arc::new(StringArray::from(vec!["local"])),
+                Arc::new(StringArray::from(vec!["strategies/strategy"])),
+                Arc::new(StringArray::from(vec!["0".repeat(64)])),
+                Arc::new(StringArray::from(vec!["1".repeat(64)])),
+                Arc::new(StringArray::from(vec!["psa.aoe.strategy.bundle"])),
+                Arc::new(UInt32Array::from(vec![1])),
+            ],
+        )
+        .map_err(|error| failure("scenario_fixture_invalid", error.to_string()))?
+    } else {
+        RecordBatch::new_empty(schema.clone())
+    };
     write_strategy_batch(result_dir, name, schema, &batch)
 }
 

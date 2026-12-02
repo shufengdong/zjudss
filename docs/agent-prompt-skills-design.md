@@ -2,14 +2,20 @@
 
 ## Bundle
 
-生产 bundle 位于 `backend/resources/agent/v5/`，版本 `v5.0.0`；`backend/resources/agent/v4/` 保留为历史 bundle。manifest 固定 system prompt、skill index、
+生产 bundle 位于 `backend/resources/agent/v5/`，版本 `v5.1.0`；`backend/resources/agent/v4/` 保留为历史 bundle。manifest 固定 system prompt、skill index、
 engine contract、允许工具和文件 SHA-256；启动时完整验证。Agent prompt 只常驻策略，不常驻整套引擎文档。
 
 ## Skills
 
-按需 skill 为 `model-intake@1.1.0`、`study-planning@1.6.0`、`aoe-strategy@1.0.0`、`result-analysis@1.3.0`、
-`comparison@1.2.0` 和 `troubleshooting@1.0.0`。AOE 策略的创建、读取和 QSTS 绑定工具受 `aoe-strategy` skill gate 约束。结果分析和比较要求先加载对应 skill；实际引用保存在资源/运行/
+按需 skill 为 `model-intake@1.1.0`、`study-planning@1.6.0`、`aoe-strategy@1.1.0`、`result-analysis@1.3.0`、
+`comparison@1.2.0` 和 `troubleshooting@1.0.0`。AOE 策略的创建、读取和 QSTS 绑定工具受 `aoe-strategy` skill gate 约束。
+读取和绑定还校验当前会话，同用户其他会话的 ID 统一返回 `not_found`；绑定/解绑后持久化并发送最新 revision 的研究配置卡。
+结果分析和比较要求先加载对应 skill；实际引用保存在资源/运行/
 分析快照中。
+
+`aoe-strategy@1.1.0` 使用当前统一包 schema/schema_version，case 可选、非 command delay 必须留空，
+TIME/STATIC/EVENT、策略故障与轨迹组合、audit/source 区别均按当前文档执行。应用只绑定稳定资源 ID 的本地 ZIP；
+引擎多来源/远程/显式根及 Rust-only stream/continuation 能力不授予对话 Agent 额外权限。
 
 `result-analysis` 明确要求每条 RSS 声明以分号结束，右侧必须是返回 DataFrame 的函数调用；完整复制也要根据实际
 schema 使用 `select(col(...), source)`，不能生成 `derived = source` 这类 alias 直赋值。用户在同一条消息中要求先读
@@ -135,7 +141,7 @@ snapshot 由本次实际读取的字节计算，不比较 eig-rs/sparrowzz commi
 Agent 先 `search_engine_docs`，再凭 section ID 读取需要的片段。文档检索把与查询词完全相同的函数章节标题排在包含泛化
 词汇的索引页之前，保证 `join` 等精确签名先被发现；案例 search/inspect 只读，应用由固定 UI 完成。
 
-V4 动态目录基础已经实现：`functions.json=2`、`study_facades.json=1`、`dataframes.json=4` 和
+V4 动态目录基础已经实现：`functions.json=2`、`study_facades.json=2`、`dataframes.json=4` 和
 `dtype_grammar=1` 分别校验，不要求版本号相等。`study_facades.json` 是研究门面的唯一入口；输入种类、参数位置、
 结果和选择约束均由该文件及传递 DataFrame schema 决定，`functions.json` 不再补齐研究门面。单个门面或传递 schema
 无效时只禁用受影响门面并保留稳定诊断；文件缺失时发布“没有可用研究门面”的全局诊断。Agent 常驻摘要使用

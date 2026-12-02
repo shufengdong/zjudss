@@ -7,7 +7,7 @@ use rig::tool::{Tool, ToolContext};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::application::BindStudyResourceRequest;
+use crate::application::{BindStudyResourceRequest, StudyConfigCard};
 use crate::tools::{
     ToolServices,
     support::{DomainToolError, object_schema},
@@ -15,6 +15,21 @@ use crate::tools::{
 
 fn strategy_service_error(error: crate::application::DataResourceError) -> DomainToolError {
     DomainToolError::new(error.code(), error.to_string())
+}
+
+async fn require_session_resource(
+    services: &ToolServices,
+    resource_id: &str,
+) -> Result<(), DomainToolError> {
+    let resource = services
+        .data_resources
+        .get(&services.principal, resource_id)
+        .await
+        .map_err(strategy_service_error)?;
+    if resource.session_id != services.session_id.to_string() {
+        return Err(DomainToolError::new("not_found", "资源不存在"));
+    }
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -114,7 +129,7 @@ impl Tool for ReadStrategyBundleTool {
     type Error = DomainToolError;
 
     fn description(&self) -> String {
-        "读取当前会话一个 AOE 策略包的 manifest、points.csv 或 models/*.csv 文本（最多 64 KiB）；不返回服务器路径，不支持 case.json。".into()
+        "读取当前会话一个 AOE 策略包的 manifest、points 或 manifest 声明的模型 CSV 文本（最多 64 KiB）；只接受包内逻辑名，不返回服务器路径，不支持 case.json。".into()
     }
 
     fn parameters(&self) -> Value {
@@ -137,6 +152,7 @@ impl Tool for ReadStrategyBundleTool {
         args: Self::Args,
     ) -> Result<Self::Output, Self::Error> {
         self.services.require_skill("aoe-strategy").await?;
+        require_session_resource(&self.services, &args.resource_id).await?;
         let content = self
             .services
             .data_resources
@@ -182,7 +198,7 @@ impl Tool for CreateStrategyBundleTool {
     type Error = DomainToolError;
 
     fn description(&self) -> String {
-        "把 Agent 生成的 AOE 七列模型 CSV 和 points.csv 发布为当前会话的不可变策略包资源（新 ID/新 hash）；服务端生成 v2 manifest/canonical ZIP 并做结构与哈希校验。调用前加载 aoe-strategy skill 并读取当前引擎策略文档。".into()
+        "把 Agent 生成的 AOE 七列模型 CSV 和 points.csv 发布为当前会话的不可变策略包资源（新 ID/新 hash）；服务端生成统一 schema/schema_version=1 的 manifest 和 canonical ZIP，case 可省略，并做结构与哈希校验。调用前加载 aoe-strategy skill 并读取当前引擎策略文档。".into()
     }
 
     fn parameters(&self) -> Value {
@@ -296,6 +312,17 @@ impl Tool for BindStudyStrategyTool {
         args: Self::Args,
     ) -> Result<Self::Output, Self::Error> {
         self.services.require_skill("aoe-strategy").await?;
+        let current = self
+            .services
+            .study_configurations
+            .get(&self.services.principal, args.configuration_id)
+            .await?;
+        if current.session_id != self.services.session_id {
+            return Err(DomainToolError::new("not_found", "研究配置不存在"));
+        }
+        if let Some(resource_id) = args.strategy_resource_id.as_deref() {
+            require_session_resource(&self.services, resource_id).await?;
+        }
         let view = self
             .services
             .study_configurations
@@ -310,7 +337,23 @@ impl Tool for BindStudyStrategyTool {
             )
             .await
             .map_err(|error| DomainToolError::new(error.code(), error.to_string()))?;
-        serde_json::to_value(&view)
-            .map_err(|error| DomainToolError::new("serialization_error", error.to_string()))
+        let value = serde_json::to_value(&view)
+            .map_err(|error| DomainToolError::new("serialization_error", error.to_string()))?;
+        self.services
+            .writer
+            .study_config(StudyConfigCard {
+                configuration_id: view.id.to_string(),
+                revision: view.revision,
+                state: value["status"]
+                    .as_str()
+                    .unwrap_or("collecting_inputs")
+                    .to_string(),
+                action_card: value.clone(),
+            })
+            .await
+            .map_err(|error| {
+                DomainToolError::new("study_config_message_failed", error.to_string())
+            })?;
+        Ok(value)
     }
 }

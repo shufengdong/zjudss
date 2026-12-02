@@ -105,8 +105,7 @@ impl StudyConfigurationService {
                     .declared_schema_ref
                     .as_deref()
                     .is_none_or(|declared| declared == input.schema_ref.as_str());
-                if resource.resource.status != "live" || !schema_ok
-                {
+                if resource.resource.status != "live" || !schema_ok {
                     return Err(Self::invalid(
                         "configuration_stale",
                         "绑定资源已经变化或不再兼容",
@@ -217,10 +216,14 @@ impl StudyConfigurationService {
                     .find(|value| value.input_id == input.id)
                     .and_then(|value| value.fields.get("control_mode"))
                     .and_then(Value::as_str);
-                if !mode.is_some_and(|mode| mode.eq_ignore_ascii_case("TIME")) {
+                if !mode.is_some_and(|mode| {
+                    ["TIME", "STATIC", "EVENT"]
+                        .iter()
+                        .any(|allowed| mode.eq_ignore_ascii_case(allowed))
+                }) {
                     return Err(Self::invalid(
-                        "strategy_requires_time_mode",
-                        "启用 AOE 策略要求 solution.control_mode=TIME",
+                        "aoe_strategy_unsupported_mode",
+                        "启用 AOE 策略要求显式设置 solution.control_mode 为 TIME、STATIC 或 EVENT",
                     ));
                 }
             }
@@ -275,7 +278,12 @@ impl StudyConfigurationService {
         aggregate: &StudyConfigurationAggregate,
     ) -> Result<(), StudyConfigurationError> {
         for constraint in &facade.result_constraints {
-            let ResultSelectionRule::ConditionalUnavailable { result, when } = constraint else {
+            let ResultSelectionRule::ConditionalUnavailable {
+                result,
+                when,
+                unless,
+            } = constraint
+            else {
                 continue;
             };
             if !aggregate
@@ -283,6 +291,18 @@ impl StudyConfigurationService {
                 .iter()
                 .any(|selected| selected.result_name == *result)
             {
+                continue;
+            }
+            // A validated bundle binding becomes one server-owned enabled=true strategy row.
+            if unless.as_ref().is_some_and(|exception| {
+                facade
+                    .inputs
+                    .iter()
+                    .any(|input| input.id == exception.input && is_strategy_input(input))
+                    && aggregate.bindings.iter().any(|binding| {
+                        binding.input_name == exception.input && binding.resource_id.is_some()
+                    })
+            }) {
                 continue;
             }
             let binding = aggregate
@@ -325,43 +345,13 @@ impl StudyConfigurationService {
                     .find(|binding| binding.input_name == input.id)
             })
             .is_some_and(|binding| binding.resource_id.is_some());
-        if (selected("strategy_summary") || selected("strategy_step")) && !strategy_bound {
+        if (selected("strategy_summary") || selected("strategy_step") || selected("strategy_audit"))
+            && !strategy_bound
+        {
             return Err(Self::invalid(
                 "strategy_not_enabled",
                 "未绑定 AOE 策略包时不能选择策略审计结果",
             ));
-        }
-        if strategy_bound {
-            if selected("execution_trace") {
-                return Err(Self::invalid(
-                    "strategy_unsupported_combination",
-                    "启用 AOE 策略时不能同时选择 execution_trace",
-                ));
-            }
-            let fault_binding = facade
-                .inputs
-                .iter()
-                .find(|input| input.id == "fault" || input.alias == "fault")
-                .and_then(|input| {
-                    aggregate
-                        .bindings
-                        .iter()
-                        .find(|binding| binding.input_name == input.id)
-                });
-            if let Some(resource_id) = fault_binding.and_then(|binding| binding.resource_id.as_deref())
-                && self
-                    .resources
-                    .find(&user.id, resource_id, false)
-                    .await?
-                    .resource
-                    .row_count
-                    > 0
-            {
-                return Err(Self::invalid(
-                    "strategy_unsupported_combination",
-                    "启用 AOE 策略时 fault 输入必须为空",
-                ));
-            }
         }
         Ok(())
     }

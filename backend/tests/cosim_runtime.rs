@@ -2,15 +2,15 @@
 
 use arrow_array::{BooleanArray, RecordBatch, StringArray};
 use async_trait::async_trait;
-use diesel::{RunQueryDsl, connection::SimpleConnection};
+use diesel::{ExpressionMethods, QueryDsl, RunQueryDsl, connection::SimpleConnection};
 use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use zjudss::adapters::helics::*;
 use zjudss::adapters::{AdapterError, CapturedStream, EngineDatasetOutput, InspectOutcome};
 use zjudss::application::{
-    ArtifactService, CosimExecutionDependencies, CosimExecutionService, RunScheduler,
-    SessionCancellationRegistry, StartCosimRunRequest,
+    ArtifactService, CosimExecutionDependencies, CosimExecutionService, DatasetService, EventBus,
+    RunScheduler, SessionCancellationRegistry, StartCosimRunRequest,
 };
 use zjudss::auth::{CurrentUser, UserId};
 use zjudss::db::{DbPool, repositories::*};
@@ -292,7 +292,7 @@ async fn selected_results_are_passed_as_boolean_parquet_and_stored_in_cas() {
 }
 
 #[tokio::test]
-async fn deleted_result_dataset_disappears_from_cosim_run_view_and_legacy_reads() {
+async fn deleted_result_dataset_is_collected_and_remaining_cosim_results_stay_readable() {
     let f = fixture("snap");
     let run = f
         .service
@@ -313,10 +313,31 @@ async fn deleted_result_dataset_disappears_from_cosim_run_view_and_legacy_reads(
         .find(|dataset| dataset.name == "bus_voltage")
         .unwrap();
     let dataset_id = bus.dataset_id.as_ref().unwrap().parse::<i32>().unwrap();
-    ResultRepo::new(f.pool.clone())
-        .delete(&f.user.id, dataset_id, 1_000)
+    let deleted_path = f
+        .service
+        .dataset_path(&f.user.id, run.id, "bus_voltage")
         .await
         .unwrap();
+    let datasets = DatasetService::new(
+        ResultRepo::new(f.pool.clone()),
+        f.artifacts.clone(),
+        MessageRepo::new(f.pool.clone()),
+        EventBus::new(),
+    );
+    datasets
+        .delete(&f.user, dataset_id)
+        .await
+        .expect("删除单个联仿结果必须完成实际 GC，不能被审计外键阻塞");
+    assert!(!deleted_path.exists());
+    assert_eq!(
+        f.artifacts
+            .collect_unreferenced()
+            .await
+            .unwrap()
+            .removed_artifacts,
+        0,
+        "后续启动 GC 仍可安全重放"
+    );
 
     let after = f.service.get(&f.user.id, run.id).await.unwrap();
     assert_eq!(after.datasets.len(), 3);
@@ -332,23 +353,33 @@ async fn deleted_result_dataset_disappears_from_cosim_run_view_and_legacy_reads(
             .await
             .is_err()
     );
-    #[derive(diesel::QueryableByName)]
-    struct Count {
-        #[diesel(sql_type = diesel::sql_types::BigInt)]
-        count: i64,
+    for dataset in &after.datasets {
+        assert_eq!(
+            f.service
+                .dataset_page(&f.user.id, run.id, &dataset.name, 1, 1)
+                .await
+                .unwrap()
+                .rows
+                .len(),
+            1
+        );
     }
-    let audit = diesel::sql_query(
-        "SELECT count(*) count FROM cosim_result_datasets WHERE run_id=?1 AND result_dataset_id=?2",
-    )
-    .bind::<diesel::sql_types::Integer, _>(run.id)
-    .bind::<diesel::sql_types::Integer, _>(dataset_id)
-    .get_result::<Count>(&mut f.pool.get().unwrap())
-    .unwrap()
-    .count;
-    assert_eq!(
-        audit, 1,
-        "审计行保留 deleted_at_ms 与 result_dataset_id 指针"
-    );
+    use zjudss::db::schema::cosim_result_datasets as audit;
+    let (artifact_id, sha256, result_dataset_id, deleted_at_ms) = audit::table
+        .filter(audit::run_id.eq(run.id))
+        .filter(audit::result_dataset_id.eq(dataset_id))
+        .select((
+            audit::artifact_id,
+            audit::sha256,
+            audit::result_dataset_id,
+            audit::deleted_at_ms,
+        ))
+        .first::<(Option<i32>, String, Option<i32>, Option<i64>)>(&mut f.pool.get().unwrap())
+        .unwrap();
+    assert_eq!(artifact_id, None);
+    assert_eq!(sha256, bus.sha256);
+    assert_eq!(result_dataset_id, Some(dataset_id));
+    assert!(deleted_at_ms.is_some());
 }
 
 #[tokio::test]
@@ -555,6 +586,130 @@ async fn terminal_run_deletion_previews_releases_results_and_hides_run() {
     let after = f.artifacts.get_usage(1).await.unwrap();
     assert!(after.used_artifacts < before.used_artifacts);
     assert!(after.used_bytes < before.used_bytes);
+    let report = f
+        .artifacts
+        .collect_unreferenced()
+        .await
+        .expect("删除整次联仿运行后 GC 不得被审计 artifact 外键阻塞");
+    assert_eq!(report.removed_artifacts, done.datasets.len());
+    assert_eq!(report.failed_blobs, 0);
+    assert_eq!(object_files(&f.root.path().join("objects")), 0);
+    use zjudss::db::schema::cosim_result_datasets as audit;
+    let rows = audit::table
+        .filter(audit::run_id.eq(run.id))
+        .load::<zjudss::db::models::CosimResultDatasetRecord>(&mut f.pool.get().unwrap())
+        .unwrap();
+    assert_eq!(rows.len(), done.datasets.len());
+    for row in rows {
+        let original = done
+            .datasets
+            .iter()
+            .find(|dataset| dataset.name == row.dataset)
+            .unwrap();
+        assert_eq!(row.sha256, original.sha256);
+        assert_eq!(
+            row.result_dataset_id,
+            original.dataset_id.as_ref().map(|id| id.parse().unwrap())
+        );
+        assert_eq!(row.artifact_id, None);
+        assert!(row.deleted_at_ms.is_some());
+    }
+}
+
+#[cfg(feature = "e2e-test")]
+#[tokio::test]
+async fn deleting_cosim_results_preserves_shared_blobs_until_remaining_session_is_deleted() {
+    let f = fixture("snap");
+    let first = f
+        .service
+        .start(
+            &f.user,
+            1,
+            StartCosimRunRequest {
+                client_run_id: "shared-first".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let first = finish(&f, first.id).await;
+    assert_eq!(first.status, "succeeded", "{:?}", first.error);
+    let second = f
+        .service
+        .start(
+            &f.user,
+            1,
+            StartCosimRunRequest {
+                client_run_id: "shared-second".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let second = finish(&f, second.id).await;
+    assert_eq!(second.status, "succeeded", "{:?}", second.error);
+    let before = f.artifacts.get_usage(1).await.unwrap();
+    assert_eq!(before.used_artifacts, 4, "两个运行按内容共享四个 blob");
+    let datasets = DatasetService::new(
+        ResultRepo::new(f.pool.clone()),
+        f.artifacts.clone(),
+        MessageRepo::new(f.pool.clone()),
+        EventBus::new(),
+    );
+    let bus = first
+        .datasets
+        .iter()
+        .find(|dataset| dataset.name == "bus_voltage")
+        .unwrap();
+    datasets
+        .delete(&f.user, bus.dataset_id.as_ref().unwrap().parse().unwrap())
+        .await
+        .unwrap();
+    let preview = f
+        .service
+        .preview_deletion(&f.user.id, first.id)
+        .await
+        .unwrap();
+    assert_eq!(preview.impact.result_count, 3);
+    f.service
+        .delete(&f.user.id, first.id, &preview.impact_token)
+        .await
+        .unwrap();
+    let report = f.artifacts.collect_unreferenced().await.unwrap();
+    assert_eq!(report.removed_artifacts, 0);
+    let after = f.artifacts.get_usage(1).await.unwrap();
+    assert_eq!(after.used_artifacts, before.used_artifacts);
+    assert_eq!(after.used_bytes, before.used_bytes);
+    for dataset in &second.datasets {
+        let path = f
+            .service
+            .dataset_path(&f.user.id, second.id, &dataset.name)
+            .await
+            .unwrap();
+        assert_eq!(ParquetInspector::metadata(&path).unwrap().row_count, 2);
+    }
+
+    let sessions = SessionRepo::new(f.pool.clone());
+    let impact = sessions
+        .preview_deletion(&f.user.id, 1, "e".repeat(64), 100, 20)
+        .await
+        .unwrap();
+    assert_eq!(impact.run_count, 1, "已删除运行不应再次释放引用");
+    assert_eq!(impact.result_count, 4);
+    sessions.delete(&f.user.id, 1).await.unwrap();
+    let report = f.artifacts.collect_unreferenced().await.unwrap();
+    assert_eq!(report.removed_artifacts, 4);
+    assert_eq!(report.failed_blobs, 0);
+    let usage = f.artifacts.get_usage(1).await.unwrap();
+    assert_eq!(usage.used_artifacts, 0);
+    assert_eq!(usage.used_bytes, 0);
+    assert_eq!(object_files(&f.root.path().join("objects")), 0);
+    assert_eq!(
+        f.artifacts
+            .collect_unreferenced()
+            .await
+            .unwrap()
+            .removed_artifacts,
+        0
+    );
 }
 
 #[tokio::test]

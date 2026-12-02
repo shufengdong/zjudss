@@ -205,6 +205,23 @@ schema v3 还由单元与当前资源树测试覆盖 stage 连续性、阶段结
 
 ## Failure policy
 
+AOE 当前文档合同由 `strategy_bundle_contract` 覆盖统一 schema/schema_version、可选 case、有序模型与根/嵌套声明读取、
+严格字段/版本/哈希/URI 边界，以及非 command delay 留空。研究与前端覆盖 TIME/STATIC/EVENT、OFF/缺省拒绝、
+audit/source 的不同启用条件、解绑保留来源收据，以及启用策略时 fault/trace 的 typed `unless` 例外。
+资源启动验证严格接受 study_facades v2，保存实际版本，拒绝 v1/未知版本和不支持的例外形式；条件根与 when/unless 的未知字段均拒绝。
+真实 `test-aoe-strategy-release` 在私有副本执行两案例 TIME 原路径、审计/收据、STATIC/EVENT 和故障/轨迹共七次调用，
+保留原电压/扫描/动作计数断言，核对 16/11/8 列 step/audit/source、来源 hash 和 pending→canceled 命令身份。
+该证据仅覆盖当前本地单资源入口，不把远程、显式根、多包、检查点和 projected stream 记为产品交付。
+
+V5 审查修复的行为回归覆盖 AOE 策略首次执行与脚本再次运行的实际输入树、普通脚本旁存 ZIP、策略工具同用户跨会话拒绝、
+绑定/解绑后的持久配置卡与 SSE revision，以及策略 ZIP 保存和错误反馈。联仿删除测试在单结果、整次运行和共享 blob
+场景中执行实际 GC，并验证后续会话删除；数据修复迁移覆盖旧 tombstone 残留外键。
+数据集比较的 PR 测试验证冻结复合主键、重复键拒绝和缺失合同拒绝；`scripts/test-release-engine` 同时运行
+`comparison_dataset_keys` 的 `release-test` 用例，使用真实 ProcessEngine 验证相同三相输入仅产生三行零差值、
+单相变化只改变对应相别。显式 release-test 缺少 `TENSOREVAL_BIN` 时失败，不以忽略测试代替真实数值验证。
+比较夹具默认不写单位 metadata，并使用物理 nullable schema；测试验证从冻结合同恢复比较语义、保持来源不可变，
+且显式单位冲突和不同冻结合同间的单位漂移均被拒绝。
+
 不允许 `skip`、`ignore` 或 manual-only 填补覆盖。失败先保留 trace/screenshot/log，按最窄层复现，再运行全量。
 当前引擎不兼容不能通过放宽校验解决；应修复当前 eig-rs 或正式更新应用 contract 和全部证据。服务不会自动
 改写引擎工作树；资源或 binary 更新后必须重启并重新生成运行时证据。
