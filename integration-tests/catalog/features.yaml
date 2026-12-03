@@ -1976,6 +1976,12 @@
       name: pcc_buses_must_belong_to_selected_models
     - runner: rust
       file: backend/tests/cosim_studies.rs
+      name: pcc_model_bus_identity_accepts_ascii_case_variants_without_rewriting_configuration
+    - runner: rust
+      file: backend/tests/cosim_studies.rs
+      name: pcc_model_bus_identity_rejects_ascii_case_collisions_on_either_network
+    - runner: rust
+      file: backend/tests/cosim_studies.rs
       name: cancel_cannot_overwrite_a_concurrent_revision
     - runner: rust
       file: backend/tests/cosim_studies.rs
@@ -2007,6 +2013,9 @@
     - runner: release
       file: scripts/test-helics-release
       name: confirmed_models_compose_run_and_publish_results
+    - runner: release
+      file: scripts/test-helics-release
+      name: uppercase_model_bus_ids_compose_run_and_publish_results
     - runner: release
       file: scripts/test-helics-release
       name: published_cases_project_validate_run_and_replay

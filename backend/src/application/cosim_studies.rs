@@ -574,12 +574,14 @@ impl CosimStudyService {
                             {
                                 match self.read_parquet(user, bus.artifact_id, Some("id")).await {
                                     Ok((_, rows)) => {
+                                        // HELICS 母线身份按 ASCII 大小写比较；只归一比较键，保留模型和配置原字节。
                                         let mut buses = BTreeSet::new();
                                         for row in rows {
                                             match row.first().and_then(Value::as_str) {
                                                 Some(id)
                                                     if !id.is_empty()
-                                                        && buses.insert(id.to_owned()) => {}
+                                                        && buses
+                                                            .insert(id.to_ascii_lowercase()) => {}
                                                 _ => errors.push(format!(
                                                     "网络 {} 母线 id 为空或重复",
                                                     federate.federate_id
@@ -653,7 +655,7 @@ impl CosimStudyService {
                     (&pcc.to_federate, &pcc.microgrid_bus),
                 ] {
                     if let Some(buses) = model_buses.get(network)
-                        && !buses.contains(bus)
+                        && !buses.contains(&bus.to_ascii_lowercase())
                     {
                         errors.push(format!(
                             "PCC {} 母线 {bus} 不属于所选网络 {network} 模型",

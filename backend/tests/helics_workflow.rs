@@ -53,7 +53,9 @@ impl CosimEngine for CapturingEngine {
 
     async fn compose(&self, spec: CosimComposeSpec) -> Result<CosimComposed, AdapterError> {
         let input_tree = spec.input_tree.clone();
-        let composed = self.inner.compose(spec).await?;
+        let composed = self.inner.compose(spec).await.inspect_err(|error| {
+            eprintln!("HELICS_COMPOSE_ERROR: {error}");
+        })?;
         copy_tree(&input_tree.join(&composed.case_relative), &self.capture);
         Ok(composed)
     }
@@ -124,6 +126,7 @@ async fn seed_network_version(
     session: i32,
     version_id: i32,
     partition: &Path,
+    uppercase_bus_ids: bool,
 ) {
     diesel::sql_query("INSERT INTO workspaces(id,session_id,created_at_ms,updated_at_ms) VALUES(?1,?2,1,1) ON CONFLICT(session_id) DO NOTHING")
         .bind::<diesel::sql_types::Integer, _>(version_id - 100)
@@ -155,7 +158,12 @@ async fn seed_network_version(
             .to_str()
             .unwrap()
             .to_string();
-        let artifact = publish_parquet(app, user, std::fs::read(entry.path()).unwrap()).await;
+        let bytes = if uppercase_bus_ids && table == "bus" {
+            uppercase_bus_parquet(&entry.path())
+        } else {
+            std::fs::read(entry.path()).unwrap()
+        };
+        let artifact = publish_parquet(app, user, bytes).await;
         diesel::sql_query("INSERT INTO model_dataframes(version_id,table_name,artifact_id,schema_json,row_count,content_hash,created_at_ms) VALUES(?1,?2,?3,'[]',1,?4,1)")
             .bind::<diesel::sql_types::Integer, _>(version_id)
             .bind::<diesel::sql_types::Text, _>(table)
@@ -168,6 +176,15 @@ async fn seed_network_version(
 
 #[tokio::test]
 async fn confirmed_models_compose_run_and_publish_results() {
+    run_confirmed_models_workflow(false).await;
+}
+
+#[tokio::test]
+async fn uppercase_model_bus_ids_compose_run_and_publish_results() {
+    run_confirmed_models_workflow(true).await;
+}
+
+async fn run_confirmed_models_workflow(uppercase_bus_ids: bool) {
     let binary = required_path("PSA_HELICS_BIN");
     let sparrowzz = required_path("SPARROWZZ_DIR");
     let case_root = published_case(&sparrowzz);
@@ -209,8 +226,24 @@ async fn confirmed_models_compose_run_and_publish_results() {
         session_cancellations: app.state.session_cancellations.clone(),
     });
     let one_mg = case_root.join("assets/variants/one_mg/partition");
-    seed_network_version(&app, &user, session, 201, &one_mg.join("dn")).await;
-    seed_network_version(&app, &user, session, 202, &one_mg.join("mg1")).await;
+    seed_network_version(
+        &app,
+        &user,
+        session,
+        201,
+        &one_mg.join("dn"),
+        uppercase_bus_ids,
+    )
+    .await;
+    seed_network_version(
+        &app,
+        &user,
+        session,
+        202,
+        &one_mg.join("mg1"),
+        uppercase_bus_ids,
+    )
+    .await;
 
     let created = study_service
         .create(
@@ -387,6 +420,47 @@ fn parquet_string_cell(path: &Path, key: &str, identity: &str, column: &str) -> 
         }
     }
     panic!("{path:?} 缺少 {identity}");
+}
+
+fn uppercase_bus_parquet(path: &Path) -> Vec<u8> {
+    use arrow_array::{ArrayRef, RecordBatch, StringArray};
+    use arrow_schema::{DataType, Schema};
+    use parquet::arrow::{ArrowWriter, arrow_reader::ParquetRecordBatchReaderBuilder};
+    let builder =
+        ParquetRecordBatchReaderBuilder::try_new(std::fs::File::open(path).unwrap()).unwrap();
+    let schema = builder.schema().clone();
+    let id = schema.index_of("id").unwrap();
+    let fields: Vec<_> = schema
+        .fields()
+        .iter()
+        .enumerate()
+        .map(|(index, field)| {
+            if index == id {
+                Arc::new(field.as_ref().clone().with_data_type(DataType::Utf8))
+            } else {
+                field.clone()
+            }
+        })
+        .collect();
+    let schema = Arc::new(Schema::new_with_metadata(fields, schema.metadata().clone()));
+    let mut bytes = Vec::new();
+    let properties = parquet::file::properties::WriterProperties::builder()
+        .set_compression(parquet::basic::Compression::SNAPPY)
+        .build();
+    let mut writer = ArrowWriter::try_new(&mut bytes, schema.clone(), Some(properties)).unwrap();
+    for batch in builder.build().unwrap() {
+        let batch = batch.unwrap();
+        let ids: Vec<_> = (0..batch.num_rows())
+            .map(|row| arrow_string(batch.column(id).as_ref(), row).to_ascii_uppercase())
+            .collect();
+        let mut columns = batch.columns().to_vec();
+        columns[id] = Arc::new(StringArray::from(ids)) as ArrayRef;
+        writer
+            .write(&RecordBatch::try_new(schema.clone(), columns).unwrap())
+            .unwrap();
+    }
+    writer.close().unwrap();
+    bytes
 }
 
 fn arrow_string(array: &dyn arrow_array::Array, row: usize) -> String {

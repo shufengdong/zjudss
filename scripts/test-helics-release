@@ -9,6 +9,7 @@ cd "$repo_root/backend"
 # real_engine_projects_validates_and_runs_one_microgrid
 # real_published_resources_load_with_generated_docs
 # confirmed_models_compose_run_and_publish_results
+# uppercase_model_bus_ids_compose_run_and_publish_results
 # published_cases_project_validate_run_and_replay
 cargo test --locked --offline --features release-test \
   --test helics_process_engine --test helics_resources \

@@ -263,6 +263,10 @@ Vitest 文件、265/265 用例、生产构建、31/31 Playwright，以及 350/35
 资源快照覆盖 variant PCC 过滤、完整副本、原子发布、复用篡改检测与删除来源后的重载。
 配置测试使用真实 DataResourceView 与实际投影 Parquet，覆盖内容身份、时间合同、PCC 母线、
 实际数据校验、revision 竞争与用户隔离；前端覆盖关闭重开、刷新恢复及冻结只读。
+`cosim_studies.rs` 还覆盖配网/微网母线 ID 的 ASCII 大小写等价与重复身份拒绝，检查比较不改写冻结配置。
+`helics_workflow.rs` 分别保留原始模型与大写模型 `bus.id` 的真实工作流，后者保留其它表的引用原值，
+复用相同 PCC 重接、阻抗、曲线、结果选择和分页断言；不能只用 named override 入口通过代替 compose 验证。
+2026-12-03 的新引擎上，原始模型成功、大写模型在 compose 失败，按真实外部阻塞保留，不反转或跳过断言。
 这些测试证明配置层和 adapter 合同；应用执行、原子结果发布、取消、删除及旧结果迁入由
 `cosim_runtime.rs`、`cosim_runs.rs`、`tool_manifest.rs` 和下述真实 HTTP 浏览器旅程另行覆盖。
 真实引擎的应用组合/发布和案例重放由 release-test 验证，真实 LLM 旅程及正式发布仍需独立验收。

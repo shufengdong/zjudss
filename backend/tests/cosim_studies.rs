@@ -845,3 +845,123 @@ async fn history_pages_preserve_older_studies_and_user_isolation() {
     );
     drop(app);
 }
+
+#[cfg(feature = "e2e-test")]
+async fn seed_bus_case_version(
+    app: &common::TestApp,
+    user: &zjudss::auth::CurrentUser,
+    version: i32,
+    ids: &[&str],
+) -> i32 {
+    use diesel::RunQueryDsl;
+    let batch = arrow_array::RecordBatch::try_from_iter(vec![(
+        "id",
+        Arc::new(arrow_array::StringArray::from(ids.to_vec())) as arrow_array::ArrayRef,
+    )])
+    .unwrap();
+    let artifact = publish_batch(app, user, &batch).await;
+    let next = version + 1000;
+    let mut conn = app.pool.get().unwrap();
+    diesel::sql_query("INSERT INTO model_versions(id,workspace_id,description,content_hash,source_summary_json,engine_contract_version,created_at_ms) SELECT ?1,workspace_id,'bus case fixture',?2,source_summary_json,engine_contract_version,2 FROM model_versions WHERE id=?3")
+        .bind::<diesel::sql_types::Integer,_>(next)
+        .bind::<diesel::sql_types::Text,_>(format!("{next:064}"))
+        .bind::<diesel::sql_types::Integer,_>(version).execute(&mut conn).unwrap();
+    diesel::sql_query("INSERT INTO model_dataframes(version_id,table_name,artifact_id,schema_json,row_count,content_hash,created_at_ms) SELECT ?1,table_name,artifact_id,schema_json,row_count,content_hash,2 FROM model_dataframes WHERE version_id=?2 AND table_name<>'bus'")
+        .bind::<diesel::sql_types::Integer,_>(next)
+        .bind::<diesel::sql_types::Integer,_>(version).execute(&mut conn).unwrap();
+    diesel::sql_query("INSERT INTO model_dataframes(version_id,table_name,artifact_id,schema_json,row_count,content_hash,created_at_ms) VALUES(?1,'bus',?2,'[]',?3,?4,2)")
+        .bind::<diesel::sql_types::Integer,_>(next)
+        .bind::<diesel::sql_types::Integer,_>(artifact.id)
+        .bind::<diesel::sql_types::BigInt,_>(ids.len() as i64)
+        .bind::<diesel::sql_types::Text,_>(artifact.sha256).execute(&mut conn).unwrap();
+    next
+}
+
+#[cfg(feature = "e2e-test")]
+#[tokio::test]
+async fn pcc_model_bus_identity_accepts_ascii_case_variants_without_rewriting_configuration() {
+    let (app, service, user, session) = published_fixture().await;
+    let dn = seed_bus_case_version(&app, &user, 101, &["DN/824"]).await;
+    let mg = seed_bus_case_version(&app, &user, 102, &["MG1/650"]).await;
+    let created = service
+        .create(
+            &user.id,
+            CreateCosimStudyRequest {
+                session_id: session,
+                template_case_id: "ieee34_one_microgrid".into(),
+                intent: json!({}),
+            },
+        )
+        .await
+        .unwrap();
+    let mut config = created.config;
+    for (federate, version) in config.federates.iter_mut().zip([dn, mg]) {
+        federate.model_version_id = Some(version);
+    }
+    config.pccs[0].distribution_bus = "dn/824".into();
+    config.pccs[0].microgrid_bus = "mg1/650".into();
+    let ready = service
+        .update(
+            &user.id,
+            created.id,
+            UpdateCosimStudyRequest {
+                expected_revision: 1,
+                config,
+            },
+        )
+        .await
+        .expect("模型主键大小写不影响已声明 PCC 的母线身份");
+    assert_eq!(ready.status, "ready_to_confirm");
+    let confirmed = service
+        .confirm(&user.id, ready.id, ready.revision)
+        .await
+        .unwrap();
+    assert_eq!(confirmed.status, "confirmed");
+    assert_eq!(confirmed.config.pccs[0].distribution_bus, "dn/824");
+    assert_eq!(confirmed.config.pccs[0].microgrid_bus, "mg1/650");
+}
+
+#[cfg(feature = "e2e-test")]
+#[tokio::test]
+async fn pcc_model_bus_identity_rejects_ascii_case_collisions_on_either_network() {
+    for (version, ids) in [
+        (101, vec!["824", "DN/824", "dn/824"]),
+        (102, vec!["pcc_mg1", "MG1/650", "mg1/650"]),
+    ] {
+        let (app, service, user, session) = published_fixture().await;
+        let next = seed_bus_case_version(&app, &user, version, &ids).await;
+        let dn = if version == 101 { next } else { 101 };
+        let mg = if version == 102 { next } else { 102 };
+        let created = service
+            .create(
+                &user.id,
+                CreateCosimStudyRequest {
+                    session_id: session,
+                    template_case_id: "ieee34_one_microgrid".into(),
+                    intent: json!({}),
+                },
+            )
+            .await
+            .unwrap();
+        let mut config = created.config;
+        for (federate, version) in config.federates.iter_mut().zip([dn, mg]) {
+            federate.model_version_id = Some(version);
+        }
+        assert_eq!(
+            service
+                .update(
+                    &user.id,
+                    created.id,
+                    UpdateCosimStudyRequest {
+                        expected_revision: 1,
+                        config,
+                    }
+                )
+                .await
+                .expect_err("大小写等价的母线 ID 必须视为重复")
+                .code(),
+            "cosim_study_invalid"
+        );
+        assert_eq!(service.get(&user.id, created.id).await.unwrap().revision, 1);
+    }
+}

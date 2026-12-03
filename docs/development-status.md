@@ -28,9 +28,9 @@
 | Task 12：统一上传与数据文件工作台 | complete | 旧模型导入前端已移除、durable batch 摘要恢复、用途/隐藏 sheet/双子事务确认；案例完整卡归入模型工作区，普通上传完整卡归入数据文件页；资源分页预览/下载/删除/replacement、模型版本描述 |
 | Task 13：研究确认与受管执行前端 | complete | 对话内上传摘要与可按配置记忆收起状态的研究配置卡、只呈现待处理输入、参数模板只读与运行覆盖提示、server-owned selector 隐藏、错误自动展开、目录类型参数、revision stale 刷新、attempt/取消/失败重试、精确脚本定位、run 删除影响确认 |
 | Task 14：确定性全链路测试与功能追溯 | complete | 34 条 Playwright 旅程；当前门禁数量以 `check-functional-coverage` 本次输出为准 |
-| Task 15：文档、真实依赖门禁与发布切换 | implemented / release pending | 当前 202/202 案例 projector、七个 profile 代表运行与完整后端通过；当前候选的真实 LLM、正式包与部署仍独立验收 |
+| Task 15：文档、真实依赖门禁与发布切换 | implemented / gate blocked | 普通案例 projector 有通过记录；本轮完整后端通过，新引擎 HELICS 大写模型 compose 回归失败；当前候选真实 LLM、正式包及部署仍独立验收 |
 | 用户配置图表工作台 | complete | 六类受控配置、capability/预览/保存/会话发现/删除七条 API、不可变 Snappy Parquet Plot Data、来源删除后恢复、390px 与跨用户浏览器旅程；不授予 LLM 图表权限 |
-| HELICS 联合仿真 | complete | `PSA_HELICS_BIN` 可选；独立 `CosimEngine` 完成 project/validate/compose/run、Parquet 清单/哈希与进程组取消；多网络配置、运行/结果 API、前端工作台与 8 个 Agent 工具已接入。V5 起成功结果同时发布为普通 `result_datasets`（带 `datasetId` 与 `result_dataset_sources`），可进入统一结果工作台；比较支持运行对与显式 dataset-pair（含 cosim 同名结果）。真实 one-MG 配置→组合→运行→结果回归通过；Agent 可发现最新研究与运行；终态运行删除支持影响预览、token 校验、artifact/工作目录清理和会话删除统计 |
+| HELICS 联合仿真 | implemented / compose identity blocked | `PSA_HELICS_BIN` 可选；独立 `CosimEngine` 完成 project/validate/compose/run、Parquet 清单/哈希与进程组取消；多网络配置、运行/结果 API、前端工作台与 8 个 Agent 工具已接入。V5 起成功结果同时发布为普通 `result_datasets`（带 `datasetId` 与 `result_dataset_sources`），可进入统一结果工作台；比较支持运行对与显式 dataset-pair（含 cosim 同名结果）。真实 one-MG 配置→组合→运行→结果回归通过；Agent 可发现最新研究与运行；终态运行删除支持影响预览、token 校验、artifact/工作目录清理和会话删除统计 |
 
 旧模型导入前端协议和旧确认界面已经移除，不提供兼容层。Playwright 已统一使用 V4 upload batch、
 数据资源和受管研究全链路旅程。
@@ -255,6 +255,32 @@ Z5 仍是配置层：保存和确认验证必需时间卡、实际 Data Parquet 
 - 本次关闭资源加载与实际 projector 门禁，不把每 profile 代表运行等同于 202 个案例的真实 LLM 全链路。
   当前候选的真实 LLM、正式包发布及尚未接入的产品扩展仍分别验收。
 
+## 2026-12-03 psa-helics 收尾合同复核
+
+- 对照 `../eig-rs/psa-helics` 收尾文档与提交 `ff6d399e3110`。协议仍为
+  `psa-helics-parquet-v1`、案例 schema 为 `psa-helics.case/1`，共享文档/稳定章节与五类 QSTS 结果合同未变；
+  不需要公共 DTO、数据库或前端接口迁移。上游收尾文档仍区分技术验证与正式包可发布状态。
+- 本项目原先按大小写精确匹配母线 ID，既会拒绝 ASCII 大小写等价的合法身份，也会接受等价 ID 的重复行。
+  现仅归一化母线比较键，保持原 PCC 配置与已发布模型字节不变；新测试分别覆盖配网/微网、确认和重复拒绝，
+  先复现两项业务失败，再验证修复通过。修正 `.env.example` 的独立 `psa-helics-federate` 路径示例。
+- 新增真实 `uppercase_model_bus_ids_compose_run_and_publish_results`，只把两个网络模型的 `bus.id` 改为大写，
+  其它引用保持原值，并复用原工作流的 PCC 重接、阻抗、曲线、四类结果和读取断言；原工作流仍单独保留。
+- 独立复核及真实运行发现上游尚未关闭的 compose 缺口：named override 路径已恢复模板母线拼写，
+  `cosim compose` 却直接读取 owned 网络表，以区分大小写的 `network_is_prefixed` 识别网络；
+  大写 `DN/`、`MG1/` 被误判为原始模型，进入重复派生。实际失败为 `helics_input_error` / `case_input_invalid`，
+  内层 `qsts_source_invalid` 报“表 name 中找不到待设置的 dn/reg1a”。另据代码检查，PCC 参数的
+  `compose_bus` 仍使用区分大小写的 `strip_prefix`；此第二种输入尚未单独实测，不能把 named 测试作为其证据。
+- 最小完整修复属于上游 compose 物化边界：统一已投影判别、PCC 参数与求解器使用的母线身份，保留重复、未知
+  身份及外键校验。本项目不复制引擎的私有 Parquet 规范化规则，也不改走 named override 绕过确认后的 compose。
+  本轮没有改写上游源码、资源树或正式安装包；本项目保留比较键修复和真实失败回归，继续暴露上游阻塞。
+- 本次使用独立复制的新引擎及其相邻运行库，二进制 SHA-256 为
+  `a4f7f1951c0720bbde76f339e36614701c991dc3af256a3869207e671cc7022b`。完整后端 `674` 通过、0 失败、0 ignored，
+  相关配置/运行/资源回归 49 项通过；格式、全 target/all feature 严格 Clippy 和 PR 功能追溯通过。
+  真实 HELICS 发行旅程为 24 通过、1 失败，唯一失败为上述大写模型工作流；
+  不跳过或反转该断言，不宣称最新源码应用闭环已全绿。
+- 证据报告为 `target/release-integration/helics-final-alignment-report.json`，记录当前上游文件 hash、
+  实际二进制/运行库身份和 compose 诊断。当前候选继续受该外部接口不一致阻塞，真实 LLM 与正式发布仍独立验收。
+
 ## Current release
 
 V4 已直接替换未上线的旧版本。当前产品合同是模型版本、独立 Data/Struct 资源、目录驱动研究配置、确认后受管
@@ -271,7 +297,7 @@ V4 已直接替换未上线的旧版本。当前产品合同是模型版本、�
 | 结果与派生 | complete | 单结果删除、active 模型/结果/本地数据混合分析、完整 RSS 与冻结输入详情、用户配置图表、比较和 tombstone 血缘；跨 active 版本结果失败关闭，图表冻结来源快照与自己的 Plot Data |
 | 前端 | complete | 三列/窄屏、模型详细说明先于研究配置卡、配置卡按浏览器会话记忆收起状态且错误自动展开、Struct 参数显示只读模板身份与本次运行覆盖、运行摘要与失败原因/耗时/全结果选择、排队/运行中取消入口及中性“已取消”终态、普通运行与研究工作流共用失败诊断面板、成功研究的脚本/运行结果成果归组与脚本锚定、pending-only 轮询、结果数据表、用户配置图表工作台、active/draft/历史模型表只读工作台、登录用户菜单 |
 | Agent bundle | complete | V5 `v5.1.0`、6 个按需 skill（含 `aoe-strategy@1.1.0`）、36 个受控工具；DeepSeek/百炼 provider；结果分析可读取有界实际数据并直接生成 RSS，普通仿真脚本仍由隔离 ScriptAuthor/固定入口管理；发布、研究结果修改与最终确认权限保持原边界 |
-| 发布门禁 | release pending | 确定性后端与当前真实资源/projector 门禁通过；当前候选真实 LLM、正式包和部署仍须独立验收 |
+| 发布门禁 | blocked by HELICS compose | 本轮完整后端通过；新引擎原工作流通过，但新增大小写模型工作流在 compose 失败；真实 LLM、正式包和部署仍独立验收 |
 
 ## Runtime contracts
 

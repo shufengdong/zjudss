@@ -54,6 +54,11 @@ PSA_HELICS_BIN=/path/to/psa-helics-federate SPARROWZZ_DIR=/path/to/sparrowzz \
 该脚本依次运行 HELICS 进程边界、文档/资源快照、应用确认/组合/运行/结果发布和已发布案例
 project/validate/run/replay；`--pcc-bindings` 是隐藏内部参数，二进制必须与当前 zjudss adapter 匹配。
 
+`PSA_HELICS_BIN` 指向解压包的 `bin/psa-helics-federate`，保留其相邻 `lib/` 运行库，不能使用普通
+`tensoreval` 代替。最新引擎的 named model input 已支持母线 ID 大小写等价，但 2026-12-03 的真实回归发现
+应用使用的 `cosim compose` 路径尚未完成同样的身份物化。发行旅程包含大写模型母线 ID 的确认/组合/运行回归；
+此项失败时不能用普通工作流或启动探测通过宣称该兼容性已交付。实际诊断见开发状态当日记录。
+
 HELICS 报告目录独立限制为 10,000 条目、单文件 2 GiB、合计 8 GiB，机器清单另限 1 MiB；
 运行中与退出后拒绝软链接和特殊文件。进程父任务结束时先终止遗留进程组，再等待日志管道关闭。
 资源复制并原子发布到 `DATA_DIR/helics-resources/<snapshotId>/`：`manifest.json` 为身份，
