@@ -239,6 +239,7 @@ mod tests {
                     binding_count: "one".into(),
                 },
             ],
+            ignored_parameters: Default::default(),
             contract_hash: "policy-hash".into(),
         }
     }

@@ -27,8 +27,7 @@ use super::study_configuration_policy::{
     apply_result_selector_overrides, json_values_equivalent, preserve_protected_fields,
     result_selector_fields, validate_struct_values,
 };
-use super::study_planning::{facts, policy};
-use super::{ArtifactService, ColumnMapping, CreateMappedResourceRequest, DataMappingService};
+use super::{ColumnMapping, CreateMappedResourceRequest, DataMappingService};
 use super::{DataResourceError, DataResourceService};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -314,7 +313,6 @@ pub struct StudyConfigurationService {
     resources: DataResourceRepo,
     data_resources: DataResourceService,
     data_mapping: DataMappingService,
-    artifacts: ArtifactService,
     snapshot: Arc<EngineResourceSnapshot>,
 }
 
@@ -329,7 +327,6 @@ impl StudyConfigurationService {
         resources: DataResourceRepo,
         data_resources: DataResourceService,
         data_mapping: DataMappingService,
-        artifacts: ArtifactService,
         snapshot: Arc<EngineResourceSnapshot>,
     ) -> Self {
         Self {
@@ -338,7 +335,6 @@ impl StudyConfigurationService {
             resources,
             data_resources,
             data_mapping,
-            artifacts,
             snapshot,
         }
     }
@@ -433,9 +429,18 @@ impl StudyConfigurationService {
                     .iter()
                     .find(|value| value.input_name == input.id)
                     .ok_or_else(|| Self::invalid("configuration_stale", "Struct 参数缺失"))?;
+                let mut fields = self.schema(&input.schema_ref)?.fields.clone();
+                if let Some(ignored) = facade.ignored_parameters.get(&input.id) {
+                    for field in &mut fields {
+                        if ignored.contains(&field.name) && let Some(card) = &mut field.card {
+                            card.visible_when = crate::catalog::CardCondition { state: "never".into(), when: None };
+                            card.enabled_when = crate::catalog::CardCondition { state: "never".into(), when: None };
+                        }
+                    }
+                }
                 Some(StructCardView {
                     schema_ref: input.schema_ref.clone(),
-                    fields: self.schema(&input.schema_ref)?.fields.clone(),
+                    fields,
                     values: serde_json::from_str(&stored.values_json).map_err(|_| {
                         Self::invalid("configuration_stale", "Struct 参数持久化内容无效")
                     })?,

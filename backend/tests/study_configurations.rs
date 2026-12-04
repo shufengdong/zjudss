@@ -1037,3 +1037,155 @@ async fn confirmed_column_mapping_publishes_an_immutable_compatible_resource() {
     );
     assert_eq!(resource.lineage["sourceResourceId"], source);
 }
+
+
+#[tokio::test]
+async fn prepare_and_select_preserve_explicit_algorithms_on_real_model_topologies() {
+    let app = TestApp::spawn().await;
+    let mut mismatches = Vec::new();
+    for source_count in [1, 0] {
+        let (user, session_id) = session(&app, "explicit-solver-topology").await;
+        let draft = common::publish_model_bytes(&app, &user, session_id, "solver-bus", "bus.csv",
+            b"id\nsource\n", None, Some("bus")).await;
+        let draft = if source_count == 1 {
+            common::publish_model_bytes(&app, &user, session_id, "solver-source", "voltage_source.csv",
+                b"name,bus\ngrid,source\n", Some(draft), Some("voltage_source")).await
+        } else { draft };
+        let active = app.state.version_service.publish(&user, session_id,
+            zjudss::application::PublishDraftRequest {
+                expected_draft_id: draft.id, expected_draft_revision: draft.revision,
+                client_publish_id: "solver-model".into(), description: Some("算法选择回归模型".into()),
+            }).await.unwrap().version;
+        let facts = zjudss::application::study_planning::facts::extract_active_model_facts(
+            &user, &active, &app.state.artifact_service, &app.state.engine_snapshot.id).await.unwrap();
+        assert_eq!(facts.voltage_source_count, source_count);
+        assert!(facts.is_connected);
+        assert!(!facts.has_loops);
+        for (preference, function) in [
+            (zjudss::application::study_planning::SolverPreference::Newton, "ds_newton_raphson_pf"),
+            (zjudss::application::study_planning::SolverPreference::Radial, "ds_radial_pf"),
+        ] {
+            let planned = app.state.study_planning_service.plan(&user, session_id,
+                zjudss::application::study_planning::StudyRequest::StaticPowerFlow { solver_preference:preference, requested_results:vec![] })
+                .await.unwrap();
+            if planned.function.as_deref() != Some(function) {
+                mismatches.push(format!("plan source_count={source_count}: {:?} != {function}", planned.function));
+            }
+        }
+        for (facade_id, function) in [("static_power_flow_newton", "ds_newton_raphson_pf"),
+            ("static_power_flow_radial", "ds_radial_pf"), ("static_power_flow", "ds_pf")] {
+            let prepared = app.state.study_configuration_service.prepare(&user, session_id,
+                PrepareStudyRequest { facade_id: facade_id.into(), intent: json!({}), derived_from_workflow_id: None })
+                .await.unwrap();
+            if prepared.facade.function != function { mismatches.push(format!("prepare source_count={source_count}: {} != {function}", prepared.facade.function)); }
+
+            let selected = app.state.study_configuration_service.select_facade(&user, prepared.id,
+                zjudss::application::SelectFacadeRequest { expected_revision: prepared.revision, facade_id: facade_id.into() })
+                .await.unwrap();
+            if selected.facade.function != function { mismatches.push(format!("select source_count={source_count}: {} != {function}", selected.facade.function)); }
+
+        }
+    }
+    assert!(mismatches.is_empty(), "{}", mismatches.join("; "));
+}
+
+#[tokio::test]
+async fn fixed_facade_ignored_algorithm_is_hidden_preserved_and_frozen_from_template() {
+    let app = TestApp::spawn().await;
+    let (user, session_id) = session(&app, "fixed-algorithm-template").await;
+    import_case(&app, &user, session_id, "fixed-algorithm-case").await;
+    let source = app.state.data_resource_service.list(&user, session_id, None, 100).await.unwrap()
+        .resources.into_iter().find(|resource| resource.alias == "para").unwrap();
+    let preview = app.state.data_resource_service.preview_structured_replacement(&user, &source.id,
+        &source.content_hash, "frames.para", json!({"base_frequency_hz":50,"max_iter":100,"algorithm":"normal"}))
+        .await.unwrap();
+    let template = app.state.data_resource_service.confirm_structured_replacement(&user, &preview.preview_token,
+        zjudss::application::ReplacementAction::Replace).await.unwrap().unwrap();
+    let mut configuration = app.state.study_configuration_service.prepare(&user, session_id,
+        PrepareStudyRequest { facade_id:"static_power_flow_newton".into(), intent:json!({}), derived_from_workflow_id:None })
+        .await.unwrap();
+    let card = configuration.inputs.iter().find(|input| input.input_id == "para").unwrap().struct_card.as_ref().unwrap();
+    let algorithm = card.fields.iter().find(|field| field.name == "algorithm").unwrap().card.as_ref().unwrap();
+    assert_eq!(algorithm.visible_when.state, "never");
+    assert_eq!(algorithm.enabled_when.state, "never");
+    assert_eq!(card.values["algorithm"], "normal");
+    assert_eq!(card.result_selector_fields, vec!["result"]);
+    for attempted in [None, Some("newton")] {
+        let mut values = json!({"base_frequency_hz":50,"max_iter":100,"tol":1e-7});
+        if let Some(value) = attempted { values["algorithm"] = json!(value); }
+        configuration = app.state.study_configuration_service.update_struct(&user, configuration.id, "para",
+            UpdateStudyStructRequest { expected_revision:configuration.revision, values }).await.unwrap();
+        let prepared = app.state.study_configuration_service.prepare_confirmation(&user, configuration.id, configuration.revision).await.unwrap();
+        assert_eq!(prepared.locked.function, "ds_newton_raphson_pf");
+        assert_eq!(prepared.struct_overlays[0].effective_values["algorithm"], "normal");
+        assert_eq!(prepared.struct_overlays[0].user_overrides, json!({"tol":1e-7}));
+    }
+    let unchanged = app.state.data_resource_service.get(&user, &template.id).await.unwrap();
+    assert_eq!(unchanged.content_hash, template.content_hash);
+}
+
+#[tokio::test]
+async fn generic_algorithm_enum_and_freezing_preserve_explicit_values_and_omission() {
+    let app = TestApp::spawn().await;
+    let (user, session_id) = session(&app, "generic-algorithm").await;
+    import_case(&app, &user, session_id, "generic-algorithm-case").await;
+    let mut configuration = app.state.study_configuration_service.prepare(&user, session_id,
+        PrepareStudyRequest { facade_id:"static_power_flow".into(), intent:json!({}), derived_from_workflow_id:None })
+        .await.unwrap();
+    let baseline = configuration.inputs.iter().find(|input| input.input_id == "para").unwrap().struct_card.as_ref().unwrap().values.clone();
+    for invalid in ["Normal", "NEWTON", "radial", ""] {
+        let mut values = baseline.clone(); values["algorithm"] = json!(invalid);
+        let error = app.state.study_configuration_service.update_struct(&user, configuration.id, "para",
+            UpdateStudyStructRequest { expected_revision:configuration.revision, values }).await.unwrap_err();
+        assert_eq!(error.code(), "struct_values_invalid");
+    }
+    for algorithm in [Some("normal"), Some("current_injection"), Some("newton"), None] {
+        let mut values = baseline.clone();
+        if let Some(value) = algorithm { values["algorithm"] = json!(value); }
+        configuration = app.state.study_configuration_service.update_struct(&user, configuration.id, "para",
+            UpdateStudyStructRequest { expected_revision:configuration.revision, values }).await.unwrap();
+        let card = configuration.inputs.iter().find(|input| input.input_id == "para").unwrap().struct_card.as_ref().unwrap();
+        assert_eq!(card.fields.iter().find(|field| field.name == "algorithm").unwrap().card.as_ref().unwrap().visible_when.state, "always");
+        let prepared = app.state.study_configuration_service.prepare_confirmation(&user, configuration.id, configuration.revision).await.unwrap();
+        assert_eq!(prepared.locked.function, "ds_pf");
+        assert_eq!(prepared.struct_overlays[0].effective_values.get("algorithm"), algorithm.map(|value| json!(value)).as_ref());
+        assert_eq!(prepared.struct_overlays[0].user_overrides, algorithm.map_or(json!({}), |value| json!({"algorithm":value})));
+    }
+}
+
+
+#[tokio::test]
+async fn generic_algorithm_inherits_source_and_freezes_private_override_or_removal() {
+    let app = TestApp::spawn().await;
+    let (user, session_id) = session(&app, "generic-source-algorithm").await;
+    import_case(&app, &user, session_id, "generic-source-case").await;
+    let source = app.state.data_resource_service.list(&user, session_id, None, 100).await.unwrap()
+        .resources.into_iter().find(|resource| resource.alias == "para").unwrap();
+    let preview = app.state.data_resource_service.preview_structured_replacement(&user, &source.id,
+        &source.content_hash, "frames.para", json!({"base_frequency_hz":50,"algorithm":"newton"})).await.unwrap();
+    let template = app.state.data_resource_service.confirm_structured_replacement(&user, &preview.preview_token,
+        zjudss::application::ReplacementAction::Replace).await.unwrap().unwrap();
+    let mut configuration = app.state.study_configuration_service.prepare(&user, session_id,
+        PrepareStudyRequest { facade_id:"static_power_flow".into(), intent:json!({}), derived_from_workflow_id:None })
+        .await.unwrap();
+    let prepared = app.state.study_configuration_service.prepare_confirmation(&user, configuration.id, configuration.revision).await.unwrap();
+    assert_eq!(prepared.locked.function, "ds_pf");
+    assert_eq!(prepared.struct_overlays[0].effective_values["algorithm"], "newton");
+    assert_eq!(prepared.struct_overlays[0].user_overrides, json!({}));
+    for algorithm in [Some("normal"), Some("newton"), None] {
+        let mut values = json!({"base_frequency_hz":50});
+        if let Some(value) = algorithm { values["algorithm"] = json!(value); }
+        configuration = app.state.study_configuration_service.update_struct(&user, configuration.id, "para",
+            UpdateStudyStructRequest { expected_revision:configuration.revision, values }).await.unwrap();
+        let prepared = app.state.study_configuration_service.prepare_confirmation(&user, configuration.id, configuration.revision).await.unwrap();
+        assert_eq!(prepared.locked.function, "ds_pf");
+        assert_eq!(prepared.struct_overlays[0].effective_values.get("algorithm"), algorithm.map(|value| json!(value)).as_ref());
+        assert_eq!(prepared.struct_overlays[0].source_resource_id.as_deref(), Some(template.id.as_str()));
+        let expected = match algorithm {
+            Some("newton") => json!({}), Some(value) => json!({"algorithm":value}), None => json!({"algorithm":null}),
+        };
+        assert_eq!(prepared.struct_overlays[0].user_overrides, expected);
+    }
+    let unchanged = app.state.data_resource_service.get(&user, &template.id).await.unwrap();
+    assert_eq!(unchanged.content_hash, template.content_hash);
+}

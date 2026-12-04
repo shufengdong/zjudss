@@ -248,12 +248,27 @@ ECharts option，不执行后端 formatter、JavaScript 或任意 option。默�
 `expectedRevision`。跨用户和不存在配置统一 404，revision、资源或 snapshot 竞争返回
 `configuration_stale`。
 
+门面选择、配置创建/切换和旧研究规划都保留显式算法；只有旧规划的 `solverPreference=auto` 可依据拓扑推荐。
+显式偏好的门面不可用时返回澄清；即使只剩其他算法的一个门面，也不能替换。
+拓扑不适用时由后续引擎物理校验报错，不换成另一门面。通用 `ds_pf` 的 `para.algorithm` 大小写敏感，合法值仅
+`normal|current_injection|newton`；前两者均为 Normal 电流注入，省略且无源设置时采用 Normal。绑定模板时保留源值；
+普通字段的完整 `values` 更新中删除 `algorithm` 表示本次有效参数省略它，并冻结 `userOverrides.algorithm=null`
+删除覆盖，不修改源模板；静态 `ds_pf` 因此使用 Normal。保留模板已有 `algorithm` 是显式传值，清空不恢复模板值；
+DSS 执行入口在参数省略时另可继承其 DSS settings，不改变此处静态门面语义。
+
+`FacadeContract` 新增可选 `ignoredParameters:Record<string,string[]>`，键为本门面输入 **ID**，值为该 Struct schema
+已存在且不重复的字段名。旧快照缺省为空，空对象序列化时省略；非空元数据计入门面合同 hash。未知输入、非 Struct、
+未知/重复字段、错误形状或与服务管理的结果 selector（按输入 ID 或 alias 解析）冲突，只禁用该门面并报告
+`facade_contract_invalid`。固定 `ds_radial_pf` / `ds_newton_raphson_pf` 由目录声明 `{"para":["algorithm"]}`，
+其算法以函数为准，模板中的 `algorithm` 保留但不生效；通用 `ds_pf` 不声明忽略算法。
+
 模型输入只按门面声明从 active 版本的实际表名动态绑定；`para` 等 Struct 只绑定普通数据资源。兼容资源唯一时自动
 绑定，多个兼容资源才要求用户选择；同门面的历史 Struct 只返回复用建议，不能在存在歧义时静默沿用。Struct 卡由规范 schema
 生成字段类型、单位、范围和枚举，并通过可向后兼容的 `resultSelectorFields:string[]` 标记当前门面由结果选择管理的字段。
-这些字段不接受 Struct 更新请求中的伪造值，也不会进入用户覆盖。所有可编辑普通字段都只形成当前研究的私有覆盖：已绑定资源
+这些字段不接受 Struct 更新请求中的伪造值，也不会进入用户覆盖。门面 `ignoredParameters` 字段的卡片
+`visibleWhen/enabledWhen` 均为 `never`；保存其他字段或提交伪造值时恢复基线中的被忽略字段，保留模板源值及省略状态。所有可编辑普通字段都只形成当前研究的私有覆盖：已绑定资源
 只作为只读参数模板，未绑定资源则从目录默认值建立有效值；两者都不要求 Replace/SaveAsNew，也不创建、替换、重命名或发布
-`data_resources`。Struct 更新请求固定为 `{expectedRevision,values}`，服务端按 schema 过滤 selector 字段并保存草稿。
+`data_resources`。Struct 更新请求固定为 `{expectedRevision,values}`，服务端按 schema 校验普通字段，保护 selector 与门面声明的忽略字段并保存草稿。
 Struct 差异按 JSON 数值语义比较，`50` 与 `50.0` 不产生虚假的用户覆盖。旧的 selector-only `struct_edit` 只有在来源资源仍
 存活、同 session/schema 且 lineage 合法时才折叠出候选集；否则仍作为真实候选参与消歧。
 

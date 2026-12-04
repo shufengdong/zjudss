@@ -299,6 +299,23 @@ V4 已直接替换未上线的旧版本。当前产品合同是模型版本、�
 | Agent bundle | complete | V5 `v5.1.0`、6 个按需 skill（含 `aoe-strategy@1.1.0`）、36 个受控工具；DeepSeek/百炼 provider；结果分析可读取有界实际数据并直接生成 RSS，普通仿真脚本仍由隔离 ScriptAuthor/固定入口管理；发布、研究结果修改与最终确认权限保持原边界 |
 | 发布门禁 | blocked by HELICS compose | 本轮完整后端通过；新引擎原工作流通过，但新增大小写模型工作流在 compose 失败；真实 LLM、正式包和部署仍独立验收 |
 
+## 2026-12-04 Normal 门面合同修复
+
+- 配置 `prepare/select_facade` 删除拓扑强制切换；旧研究 `plan` 也保留显式 Newton/辐射状偏好，仅 `auto` 使用拓扑推荐。
+  单电源连通辐射状网明确 Newton、无电源拓扑明确辐射状及通用 `ds_pf` 均保留选择，由引擎继续校验物理适用性。
+- 门面新增可选 `ignoredParameters`（输入 ID → Struct 字段数组），校验存在性、Struct 种类、字段唯一性及服务 selector
+  冲突，非空声明计入合同 hash；旧快照缺省为空且空值不输出。固定潮流门面声明忽略 `para.algorithm`，卡片双条件
+  标为 `never`，保存其他参数或伪造该字段时恢复源基线，确认冻结保留原值；普通资源不变。
+- 测试目录仅增量加入 `ds_pf`、三值大小写敏感 `algorithm` 与固定门面忽略声明；覆盖真实加载、Normal/current_injection
+  检索、服务配置/切换/旧规划、隐藏字段保护、来源继承及用户显式设置/省略后的冻结行为。显式偏好的门面不可用时返回澄清，
+  即使仅剩另一算法的唯一候选也不替换；保留 `auto` 的唯一候选行为。
+- 验证：三项后端聚焦目标 67/67；完整 `cargo test --locked --offline --features e2e-test --no-fail-fast`
+  为 681 通过、0 失败、0 忽略（64 个结果目标）；所有 target/feature 的严格 Clippy 通过。两项 Agent 回归原先错误期待
+  Newton 请求后的辐射状标题，已改为 Newton 标题并校验持久配置卡的门面 ID/函数，完整 Agent 目标 21/21 及最终全量复验通过。
+  PR 功能追溯为 32/32 条目、436/436 功能证据、381/381 公共合同、100%，新前端参数行为也已登记。
+- 使用显式关闭默认 features、启用 DSA/MUMPS/AOE 的新构建真实 CLI，核对通用默认/normal/current_injection/Newton、
+  两个固定门面忽略冲突算法参数、DSS settings 继承与显式 Normal 覆盖的八组实际方法；Parquet 输出和错误方法负对照均通过。
+
 ## Runtime contracts
 
 - 后端 Cargo package 与 library crate 均为 `zjudss`；`backend/` 只是仓库目录名，Rust 调用点使用

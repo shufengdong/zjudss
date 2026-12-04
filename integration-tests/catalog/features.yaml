@@ -841,6 +841,54 @@
   layers: [database, application, api, agent, browser]
   lanes: [pr, release]
   tests:
+    - runner: vitest
+      file: frontend/src/components/messages/StudyConfigurationCard.test.tsx
+      name: 在 %s 保留普通参数编辑并按最新 revision 保存算法
+    - runner: vitest
+      file: frontend/src/components/messages/StudyConfigurationCard.test.tsx
+      name: 清除可选算法时移除有效字段并交由引擎决定：%s
+    - runner: vitest
+      file: frontend/src/components/messages/StudyConfigurationCard.test.tsx
+      name: 恢复目录默认值时清除默认省略的算法覆盖
+    - runner: vitest
+      file: frontend/src/components/messages/StudyConfigurationCard.test.tsx
+      name: 必填枚举为空时显示待选状态且不能应用参数
+    - runner: vitest
+      file: frontend/src/components/messages/StudyConfigurationCard.test.tsx
+      name: 在 %s 按目录隐藏并排除 never 字段且保留普通参数保存
+    - runner: vitest
+      file: frontend/src/components/messages/StudyConfigurationCard.test.tsx
+      name: 待确认时仅保留普通参数及策略输入的编辑控件
+    - runner: vitest
+      file: frontend/src/components/messages/StudyConfigurationCard.test.tsx
+      name: 在 %s 状态不允许编辑参数或确认研究
+    - runner: rust
+      file: backend/tests/study_configurations.rs
+      name: prepare_and_select_preserve_explicit_algorithms_on_real_model_topologies
+    - runner: rust
+      file: backend/tests/study_configurations.rs
+      name: fixed_facade_ignored_algorithm_is_hidden_preserved_and_frozen_from_template
+    - runner: rust
+      file: backend/tests/study_configurations.rs
+      name: generic_algorithm_enum_and_freezing_preserve_explicit_values_and_omission
+    - runner: rust
+      file: backend/tests/study_configurations.rs
+      name: generic_algorithm_inherits_source_and_freezes_private_override_or_removal
+    - runner: rust
+      file: backend/tests/engine_resources.rs
+      name: ignored_parameters_are_loaded_hashed_and_backward_compatible
+    - runner: rust
+      file: backend/tests/engine_resources.rs
+      name: invalid_ignored_parameters_disable_only_the_affected_facade
+    - runner: rust
+      file: backend/tests/engine_resources.rs
+      name: normal_and_current_injection_search_load_the_generic_facade
+    - runner: rust
+      file: backend/tests/engine_resources.rs
+      name: single_remaining_facade_never_overrides_explicit_solver_preference
+    - runner: rust
+      file: backend/tests/engine_resources.rs
+      name: ignored_parameters_reject_selector_conflicts_by_alias_and_id_for_both_rules
     - runner: release
       file: scripts/test-release-integration
       name: real LLM provider and tensoreval complete the V4 semantic release journey
@@ -961,7 +1009,7 @@
     - runner: rust
       file: backend/tests/scripted_agent.rs
       name: agent_history_uses_the_latest_owned_mutable_configuration
-  assertions: [explicit functions are never topology-rewritten, prepare_study requires the current request to inspect the active workspace first, prepare_study requires a bounded nonblank model explanation and persists it before the durable configuration card, model inputs come only from active tables declared by the selected facade, para remains an independent Struct template, exactly one compatible resource binds automatically while real ambiguity requires user selection, result selector fields are server-owned and hidden from Struct editing, all editable Struct changes are run-private and need no replacement action, source-less Struct values come from catalog defaults, selector-only legacy children fold only with a valid live source, resolved inputs render compactly without redundant confirmation, mappings publish immutable Parquet resources with lineage, every edit checks revision and ownership, mutable cards start expanded and remember their collapsed state per configuration in the current browser session while mutation errors force them open, terminal cards stay compact and consume same-revision terminal events without accepting delayed regressions, ready-to-confirm cards label Struct differences as run overrides and keep result editing beside the final confirmation gate, natural-language result updates require the planning skill and exact current card revision, result updates revise the same durable card without creating scripts workflows or runs, Agent history selects only the latest owned mutable configuration, final confirmation remains a fixed UI action]
+  assertions: [explicit functions are never topology-rewritten, ignoredParameters validates Struct fields and selector conflicts and changes the facade hash while old snapshots remain readable, ignored fields stay hidden and preserve template values during edits and freezing, generic Normal and current_injection search and algorithm enums preserve source and private overrides, prepare_study requires the current request to inspect the active workspace first, prepare_study requires a bounded nonblank model explanation and persists it before the durable configuration card, model inputs come only from active tables declared by the selected facade, para remains an independent Struct template, exactly one compatible resource binds automatically while real ambiguity requires user selection, result selector fields are server-owned and hidden from Struct editing, all editable Struct changes are run-private and need no replacement action, source-less Struct values come from catalog defaults, selector-only legacy children fold only with a valid live source, resolved inputs render compactly without redundant confirmation, mappings publish immutable Parquet resources with lineage, every edit checks revision and ownership, mutable cards start expanded and remember their collapsed state per configuration in the current browser session while mutation errors force them open, terminal cards stay compact and consume same-revision terminal events without accepting delayed regressions, ready-to-confirm cards label Struct differences as run overrides and keep result editing beside the final confirmation gate, natural-language result updates require the planning skill and exact current card revision, result updates revise the same durable card without creating scripts workflows or runs, Agent history selects only the latest owned mutable configuration, final confirmation remains a fixed UI action]
   fixtures: [current engine facade catalog, imported active model plus independent para resource, ambiguous compatible resources]
   contracts:
     - "route:GET /api/study-configurations/{id}"

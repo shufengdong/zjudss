@@ -441,10 +441,10 @@ fn snapshot_hash_includes_case_projection_catalog() {
 #[test]
 fn publishes_every_valid_dataframe_facade() {
     let snapshot = fixture().load();
-    assert_eq!(snapshot.facades.catalog_entry_count(), 15);
+    assert_eq!(snapshot.facades.catalog_entry_count(), 16);
     assert_eq!(
         snapshot.facades.enabled_count(),
-        15,
+        16,
         "{:?}",
         snapshot.facades.diagnostics()
     );
@@ -517,8 +517,8 @@ fn excludes_path_url_and_import_facades() {
         root["facades"].as_array_mut().unwrap().push(facade);
     });
     let snapshot = fixture.load();
-    assert_eq!(snapshot.facades.catalog_entry_count(), 16);
-    assert_eq!(snapshot.facades.enabled_count(), 15);
+    assert_eq!(snapshot.facades.catalog_entry_count(), 17);
+    assert_eq!(snapshot.facades.enabled_count(), 16);
     assert!(snapshot.facades.get_enabled("unsafe_import").is_none());
     assert_eq!(
         snapshot.facades.diagnostic("unsafe_import").unwrap().code,
@@ -536,7 +536,7 @@ fn invalid_facade_is_disabled_without_disabling_neighbors() {
             .remove("inputKind");
     });
     let snapshot = fixture.load();
-    assert_eq!(snapshot.facades.enabled_count(), 14);
+    assert_eq!(snapshot.facades.enabled_count(), 15);
     assert!(
         snapshot
             .facades
@@ -1286,5 +1286,102 @@ fn current_eig_rs_tree_is_accepted_without_commit_hash_or_exact_example_count() 
                 .take(10)
                 .collect::<Vec<_>>()
         );
+    }
+}
+
+
+#[test]
+fn ignored_parameters_are_loaded_hashed_and_backward_compatible() {
+    let fixture = fixture();
+    let with_ignored = fixture.load();
+    let facade = with_ignored.facades.get_enabled("static_power_flow_newton").unwrap();
+    let encoded = serde_json::to_value(facade).unwrap();
+    assert_eq!(encoded["ignoredParameters"], json!({"para":["algorithm"]}));
+    let mut old = encoded.clone(); old.as_object_mut().unwrap().remove("ignoredParameters");
+    let old: zjudss::engine_resources::FacadeContract = serde_json::from_value(old).unwrap();
+    assert!(serde_json::to_value(old).unwrap().get("ignoredParameters").is_none());
+    rewrite_catalog(&fixture, "study_facades.json", |root| {
+        for entry in root["facades"].as_array_mut().unwrap() { entry.as_object_mut().unwrap().remove("ignoredParameters"); }
+    });
+    let without = fixture.load();
+    assert_ne!(facade.contract_hash, without.facades.get_enabled("static_power_flow_newton").unwrap().contract_hash);
+    rewrite_catalog(&fixture, "study_facades.json", |root| {
+        for entry in root["facades"].as_array_mut().unwrap() { entry["ignoredParameters"] = json!({}); }
+    });
+    assert_eq!(without.facades.get_enabled("static_power_flow_newton").unwrap().contract_hash,
+        fixture.load().facades.get_enabled("static_power_flow_newton").unwrap().contract_hash);
+}
+
+#[test]
+fn invalid_ignored_parameters_disable_only_the_affected_facade() {
+    for ignored in [json!(null), json!([]), json!({"missing":["algorithm"]}), json!({"bus":["id"]}),
+        json!({"para":["missing"]}), json!({"para":["algorithm","algorithm"]}),
+        json!({"para":["result"]}), json!({"para":"algorithm"}), json!({"para":[1]})] {
+        let fixture = fixture();
+        rewrite_catalog(&fixture, "study_facades.json", |root| {
+            root["facades"][0]["ignoredParameters"] = ignored.clone();
+        });
+        let snapshot = fixture.load();
+        assert!(snapshot.facades.get_enabled("static_power_flow_radial").is_none(), "{ignored}");
+        assert!(snapshot.facades.get_enabled("static_power_flow_newton").is_some(), "{ignored}");
+        assert_eq!(snapshot.facades.diagnostic("static_power_flow_radial").unwrap().code, "facade_contract_invalid");
+    }
+}
+
+#[test]
+fn normal_and_current_injection_search_load_the_generic_facade() {
+    let snapshot = fixture().load();
+    for query in ["normal", "current_injection"] {
+        let matches = snapshot.facades.search(query, None);
+        assert_eq!(matches.enabled.len(), 1, "{query}");
+        assert_eq!(matches.enabled[0].function, "ds_pf");
+    }
+    assert_eq!(snapshot.facades.search("", Some("ds_pf")).enabled[0].inputs.len(), 21);
+}
+
+
+#[test]
+fn ignored_parameters_reject_selector_conflicts_by_alias_and_id_for_both_rules() {
+    for (rule, selector) in [("ordered_unique_selection", "para.result"),
+        ("ordered_unique_selection", "parameters.result"),
+        ("ordered_stage_selection", "para.result"), ("ordered_stage_selection", "parameters.result")] {
+        let fixture = fixture();
+        rewrite_catalog(&fixture, "study_facades.json", |root| {
+            let facade = &mut root["facades"][0];
+            let para = facade["inputs"].as_array_mut().unwrap().iter_mut().find(|input| input["id"] == "para").unwrap();
+            para["id"] = json!("parameters");
+            facade["ignoredParameters"] = json!({"parameters":["result"]});
+            facade["resultConstraints"][0] = json!({"type":rule,"selector":selector,"minimum":1,"bindingCount":"selected_result_count","stageField":"stage"});
+        });
+        let snapshot = fixture.load();
+        assert!(snapshot.facades.get_enabled("static_power_flow_radial").is_none(), "{rule}: {selector}");
+        assert!(snapshot.facades.get_enabled("static_power_flow_newton").is_some());
+    }
+}
+
+
+#[test]
+fn single_remaining_facade_never_overrides_explicit_solver_preference() {
+    use zjudss::application::study_planning::{SolverPreference, StudyRequest, evaluate, facts};
+
+    for (remaining, function, requested) in [("static_power_flow_radial", "ds_radial_pf", SolverPreference::Newton),
+        ("static_power_flow_newton", "ds_newton_raphson_pf", SolverPreference::Radial)] {
+        let fixture = fixture();
+        rewrite_catalog(&fixture, "study_facades.json", |root| {
+            root["facades"].as_array_mut().unwrap().retain(|facade| {
+                facade["family"] != "static_power_flow" || facade["id"] == remaining
+            });
+        });
+        let snapshot = fixture.load();
+        let mut model = facts::empty_model_facts(&snapshot.id);
+        model.active_version_id = Some(1);
+        let request = StudyRequest::StaticPowerFlow { solver_preference:requested, requested_results:vec![] };
+        let planned = evaluate(&request, &model, &snapshot.facades);
+        assert!(planned.function.is_none(), "{remaining} must not satisfy {requested:?}");
+        assert!(planned.ready.is_none());
+        let automatic = evaluate(&StudyRequest::StaticPowerFlow {
+            solver_preference:SolverPreference::Auto, requested_results:vec![],
+        }, &model, &snapshot.facades);
+        assert_eq!(automatic.function.as_deref(), Some(function));
     }
 }

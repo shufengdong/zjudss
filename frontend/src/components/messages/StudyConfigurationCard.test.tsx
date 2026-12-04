@@ -8,7 +8,7 @@ import {
   selectStudyResults,
   updateStudyStruct,
 } from '../../api/client'
-import type { SchemaFieldContract, StudyConfigMessage, StudyConfigurationView } from '../../types'
+import type { SchemaFieldContract, StudyConfigMessage, StudyConfigurationView, StudyInputCard } from '../../types'
 import StudyConfigurationCard from './StudyConfigurationCard'
 
 vi.mock('../../api/client', async (importOriginal) => ({
@@ -36,6 +36,18 @@ const configuration = (overrides: Partial<StudyConfigurationView> = {}): StudyCo
 const message = (value: StudyConfigurationView): StudyConfigMessage => ({
   id: 'message-1', type: 'study-config', timestamp: '2026-01-01T00:00:00Z', revision: value.revision,
   card: { configurationId: String(value.id), revision: value.revision, state: value.status, actionCard: value },
+})
+
+const algorithmField = (overrides: Partial<SchemaFieldContract> = {}): SchemaFieldContract => card({
+  name: 'algorithm',
+  card: { ...card({}).card!, enum: { state: 'values', values: ['normal', 'current_injection', 'newton'], caseInsensitive: false } },
+  ...overrides,
+})
+const algorithmInput = (overrides: Partial<StudyInputCard> = {}): StudyInputCard => ({
+  inputId: 'para', alias: 'para', kind: 'struct', schemaRef: 'frames.para', required: true, position: 21,
+  binding: { resourceId: null }, resourceOptions: [],
+  structCard: { schemaRef: 'frames.para', fields: [algorithmField()], values: {} },
+  ...overrides,
 })
 
 describe('StudyConfigurationCard', () => {
@@ -464,5 +476,114 @@ describe('StudyConfigurationCard', () => {
 
     expect(screen.getByText('自定义控制策略（AOE）')).toBeInTheDocument()
     expect(screen.getByRole('button', {name: '确认并生成脚本'})).toBeInTheDocument()
+  })
+
+  it.each(['collecting_inputs', 'ready_to_confirm'] as const)('在 %s 保留普通参数编辑并按最新 revision 保存算法', async (status) => {
+    let current = configuration({ status, inputs: [algorithmInput()] })
+    vi.mocked(updateStudyStruct).mockImplementation(async (_id, _inputId, update) => {
+      current = { ...current, revision: current.revision + 1, inputs: [{ ...current.inputs[0], structCard: { ...current.inputs[0].structCard!, values: update.values } }] }
+      return current
+    })
+    render(<StudyConfigurationCard message={message(current)} notify={vi.fn()} />)
+
+    const algorithm = screen.getByRole('combobox', { name: 'algorithm' })
+    expect(algorithm).toHaveValue('')
+    for (const [index, value] of ['normal', 'current_injection', 'newton'].entries()) {
+      fireEvent.change(algorithm, { target: { value } })
+      fireEvent.click(screen.getByRole('button', { name: '应用参数' }))
+      await waitFor(() => expect(updateStudyStruct).toHaveBeenLastCalledWith('41', 'para', { expectedRevision: 7 + index, values: { algorithm: value } }))
+      await waitFor(() => expect(screen.getByRole('button', { name: '应用参数' })).toBeEnabled())
+      expect(algorithm).toHaveValue(value)
+    }
+    expect(confirmStudyConfiguration).not.toHaveBeenCalled()
+  })
+
+  it.each([null, 'resource-7'])('清除可选算法时移除有效字段并交由引擎决定：%s', async (resourceId) => {
+    const current = configuration({ status: 'collecting_inputs', inputs: [algorithmInput({
+      binding: { resourceId, mapping: { baselineValues: { algorithm: 'newton' } } },
+      structCard: { schemaRef: 'frames.para', fields: [algorithmField()], values: { algorithm: 'current_injection' } },
+    })] })
+    vi.mocked(updateStudyStruct).mockResolvedValue({ ...current, revision: 8 })
+    render(<StudyConfigurationCard message={message(current)} notify={vi.fn()} />)
+
+    expect(screen.getByRole('option', { name: '未指定（由引擎决定）' })).toHaveValue('')
+    fireEvent.change(screen.getByRole('combobox', { name: 'algorithm' }), { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: '应用参数' }))
+    await waitFor(() => expect(updateStudyStruct).toHaveBeenCalledWith('41', 'para', { expectedRevision: 7, values: {} }))
+  })
+
+  it('恢复目录默认值时清除默认省略的算法覆盖', async () => {
+    const current = configuration({ status: 'collecting_inputs', inputs: [algorithmInput({
+      structCard: { schemaRef: 'frames.para', fields: [algorithmField()], values: { algorithm: 'newton' } },
+    })] })
+    vi.mocked(updateStudyStruct).mockResolvedValue({ ...current, revision: 8 })
+    render(<StudyConfigurationCard message={message(current)} notify={vi.fn()} />)
+
+    fireEvent.click(screen.getByRole('button', { name: '恢复默认' }))
+    expect(screen.getByRole('combobox', { name: 'algorithm' })).toHaveValue('')
+    fireEvent.click(screen.getByRole('button', { name: '应用参数' }))
+    await waitFor(() => expect(updateStudyStruct).toHaveBeenCalledWith('41', 'para', { expectedRevision: 7, values: {} }))
+  })
+
+  it('必填枚举为空时显示待选状态且不能应用参数', () => {
+    const current = configuration({ status: 'collecting_inputs', inputs: [algorithmInput({
+      structCard: { schemaRef: 'frames.para', fields: [algorithmField({ required: true, nullable: false })], values: {} },
+    })] })
+    render(<StudyConfigurationCard message={message(current)} notify={vi.fn()} />)
+
+    const algorithm = screen.getByRole('combobox', { name: 'algorithm *' })
+    expect(algorithm).toHaveValue('')
+    const save = screen.getByRole('button', { name: '应用参数' })
+    expect(save).toBeDisabled()
+    fireEvent.change(algorithm, { target: { value: 'normal' } })
+    expect(save).toBeEnabled()
+    fireEvent.change(algorithm, { target: { value: '' } })
+    expect(save).toBeDisabled()
+    fireEvent.click(save)
+    expect(updateStudyStruct).not.toHaveBeenCalled()
+  })
+
+  it.each(['collecting_inputs', 'ready_to_confirm'] as const)('在 %s 按目录隐藏并排除 never 字段且保留普通参数保存', async (status) => {
+    const hidden = algorithmField({ required: true, card: { ...algorithmField().card!, visibleWhen: { state: 'never' }, enabledWhen: { state: 'never' } } })
+    const current = configuration({ status, inputs: [algorithmInput({
+      binding: { resourceId: 'resource-7', mapping: { baselineValues: { algorithm: 'normal', max_iter: 20 } } },
+      structCard: { schemaRef: 'frames.para', fields: [hidden, card({ name: 'max_iter', dtype: { kind: 'primitive', name: 'u32' } })], values: { algorithm: 'newton', max_iter: 20 } },
+    })] })
+    vi.mocked(updateStudyStruct).mockResolvedValue({ ...current, revision: 8 })
+    render(<StudyConfigurationCard message={message(current)} notify={vi.fn()} />)
+
+    expect(screen.queryByLabelText(/algorithm/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/运行覆盖：algorithm/)).not.toBeInTheDocument()
+    expect(screen.getByText('当前值来自参数模板；本次研究不会修改模板')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '恢复默认' }))
+    expect(screen.getByRole('button', { name: '应用参数' })).toBeEnabled()
+    fireEvent.change(screen.getByLabelText('max_iter'), { target: { value: '30' } })
+    fireEvent.click(screen.getByRole('button', { name: '应用参数' }))
+    await waitFor(() => expect(updateStudyStruct).toHaveBeenCalledWith('41', 'para', { expectedRevision: 7, values: { max_iter: 30 } }))
+  })
+
+  it('待确认时仅保留普通参数及策略输入的编辑控件', () => {
+    const ready = configuration({ status: 'ready_to_confirm', inputs: [
+      algorithmInput(),
+      { inputId: 'bus', alias: 'bus', kind: 'model', schemaRef: 'frames.bus', required: true, position: 1, binding: { modelTableName: 'bus' }, resourceOptions: [] },
+      { inputId: 'profile', alias: 'profile', kind: 'data', schemaRef: 'frames.profile', required: true, position: 2, binding: { resourceId: 'resource-7' }, resourceOptions: [] },
+      { inputId: 'strategy', alias: 'strategy', kind: 'data', schemaRef: 'frames.strategy', required: false, position: 34, binding: { resourceId: null }, resourceOptions: [{ resourceId: 'dr_strategy', displayName: '电压策略', alias: 'voltage_cap', contentHash: '0123456789abcdef', rowCount: 0 }] },
+    ] })
+    render(<StudyConfigurationCard message={message(ready)} notify={vi.fn()} />)
+
+    expect(screen.getByLabelText('algorithm')).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'AOE 策略包' })).toBeInTheDocument()
+    expect(screen.queryByText('已就绪')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '确认文件' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '生成映射资源' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '确认并生成脚本' })).toBeInTheDocument()
+  })
+
+  it.each(['confirmed', 'cancelled', 'invalidated'] as const)('在 %s 状态不允许编辑参数或确认研究', (status) => {
+    render(<StudyConfigurationCard message={message(configuration({ status, inputs: [algorithmInput()] }))} notify={vi.fn()} />)
+
+    expect(screen.queryByLabelText('algorithm')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '应用参数' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '确认并生成脚本' })).not.toBeInTheDocument()
   })
 })

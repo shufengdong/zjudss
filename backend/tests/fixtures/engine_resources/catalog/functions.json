@@ -265,7 +265,7 @@
       "restriction": "Snapshot initialization may precede Dynamic. Dynamic solves must keep one positive step and a continuous clock. Runtime model mutations, unsupported Set options, DynamicEq/DynOut, VCCS, user DLLs and EMT content are rejected."
     },
     {
-      "names": ["ds_radial_pf", "ds_newton_raphson_pf"],
+      "names": ["ds_pf", "ds_radial_pf", "ds_newton_raphson_pf"],
       "complete_arity": 21,
       "legacy_arities": [6, 7, 8, 9, 10, 11],
       "arguments": ["network[20]", "para"],

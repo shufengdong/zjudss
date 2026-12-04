@@ -5,7 +5,7 @@ export interface SchemaFieldContract {name:string;dtype:DataTypeContract;require
 export interface FacadeInputContract {id:string;alias:string;kind:'model'|'struct'|'data';schemaRef:string;required:boolean;position:number}
 export interface FacadeResultContract {id:string;name:string;schemaRef:string;description:string;recommended:boolean}
 export interface ResultSelectionRule {type:string;when?:{input:string;nonEmpty:boolean};unless?:{input:string;anyEnabledRow:{field:string;default:boolean}};[key:string]:unknown}
-export interface FacadeContract {id:string;function:string;family:string;title:string;description:string;differences:string[];inputs:FacadeInputContract[];results:FacadeResultContract[];resultConstraints:ResultSelectionRule[];contractHash:string}
+export interface FacadeContract {id:string;function:string;family:string;title:string;description:string;differences:string[];inputs:FacadeInputContract[];results:FacadeResultContract[];resultConstraints:ResultSelectionRule[];ignoredParameters?:Record<string,string[]>;contractHash:string}
 export interface StudyResourceOption {resourceId:string;displayName:string;alias:string;contentHash:string;rowCount:number}
 export interface StudyInputCard {inputId:string;alias:string;kind:'model'|'struct'|'data';schemaRef:string;required:boolean;position:number;binding:{modelTableName?:string|null;resourceId?:string|null;mapping?:unknown|null};resourceOptions:StudyResourceOption[];reuseOffer?:StudyResourceOption|null;structCard?:{schemaRef:string;fields:SchemaFieldContract[];values:Record<string,unknown>;resultSelectorFields?:string[]}|null}
 export interface StudyResultCard {available:FacadeResultContract[];selected:string[];constraints:ResultSelectionRule[]}

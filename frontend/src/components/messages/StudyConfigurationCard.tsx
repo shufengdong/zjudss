@@ -63,21 +63,16 @@ export default function StudyConfigurationCard({ message, onWorkflowStarted, not
     {collapsed ? <p className="rounded bg-slate-50 p-2 text-xs text-slate-500">已收起，展开后可继续配置或确认</p> : <>
       {error && <p role="alert" className="rounded bg-red-50 p-2 text-xs text-red-700">{error}</p>}
       {configuration.status === 'choosing_facade' && <FacadeChoiceCard facade={configuration.facade} busy={busy} onSelect={() => void run((current) => selectStudyFacade(configId, current.revision, current.facade.id), '方法已选定 ✓')} />}
-      {configuration.status === 'collecting_inputs' && configuration.inputs.map((input) => <StudyInputSection
+      {['collecting_inputs', 'ready_to_confirm'].includes(configuration.status) && configuration.inputs.filter((input) => (
+        configuration.status === 'collecting_inputs' || input.schemaRef === 'frames.strategy'
+        || (input.kind === 'struct' && input.structCard && !mappingFlag(input, 'selectionRequired'))
+      )).map((input) => <StudyInputSection
         key={input.inputId}
         input={input}
         busy={busy}
         onBind={(resourceId) => void run((current) => bindStudyResource(configId, input.inputId, current.revision, resourceId), '资源已绑定 ✓')}
         onStruct={(values) => void run((current) => updateStudyStruct(configId, input.inputId, { expectedRevision: current.revision, values }), '参数已保存 ✓')}
         onMap={(sourceResourceId, mappings) => void run((current) => mapStudyResource(configId, input.inputId, { expectedRevision: current.revision, sourceResourceId, displayName: `${input.alias} 映射`, alias: `${input.alias}_mapped`, mappings }), '映射已生成 ✓')}
-      />)}
-      {configuration.status === 'ready_to_confirm' && configuration.inputs.filter((input) => input.schemaRef === 'frames.strategy').map((input) => <StudyInputSection
-        key={input.inputId}
-        input={input}
-        busy={busy}
-        onBind={(resourceId) => void run((current) => bindStudyResource(configId, input.inputId, current.revision, resourceId), '策略选择已更新 ✓')}
-        onStruct={() => undefined}
-        onMap={() => undefined}
       />)}
       {['collecting_inputs', 'ready_to_confirm'].includes(configuration.status) && <ResultSelectionCard card={configuration.results} busy={busy} strategyEnabled={strategyBound} onSave={(results) => void run((current) => selectStudyResults(configId, current.revision, results), '结果已更新 ✓')} />}
       {configuration.status === 'ready_to_confirm' && <ConfigurationSummaryCard configuration={configuration} busy={busy} onConfirm={() => void (async () => { try { await confirmStudyConfiguration(configId, configuration.revision, id()); notify('已确认，正在生成并执行脚本'); onWorkflowStarted?.() } catch (cause) { notify(cause instanceof Error ? cause.message : '确认失败') } })()} />}

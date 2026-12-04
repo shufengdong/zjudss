@@ -126,10 +126,14 @@ impl StudyConfigurationService {
             .and_then(|value| serde_json::from_str::<Value>(value).ok())
             .and_then(|value| value.get("baselineValues").cloned());
         let mut values = request.values;
+        let mut protected_fields = selector_fields.clone();
+        if let Some(ignored) = facade.ignored_parameters.get(&input.id) {
+            protected_fields.extend(ignored.iter().cloned());
+        }
         preserve_protected_fields(
             &mut values,
             baseline.as_ref().unwrap_or(&stored_values),
-            &selector_fields,
+            &protected_fields,
         )?;
         validate_struct_values(&self.snapshot, &input.schema_ref, &values, &selector_fields)?;
         binding.mapping_json =

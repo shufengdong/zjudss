@@ -147,7 +147,19 @@ V4 动态目录基础已经实现：`functions.json=2`、`study_facades.json=2`�
 无效时只禁用受影响门面并保留稳定诊断；文件缺失时发布“没有可用研究门面”的全局诊断。Agent 常驻摘要使用
 `catalogSchemaVersions` 和门面启用/禁用数量，不注入完整目录。
 
-`StudyPlanningService::search/get` 与 `StudyConfigurationService` 直接查询当前 snapshot 的门面注册表。显式函数选择只返回该函数，不根据网络拓扑改写；候选较多时向用户展示目录中的 `differences`。配置服务按目录合同生成 revisioned 卡片；用户确认后由 `ManagedWorkflowService` 原子冻结合同、输入和 provisional run。
+`StudyPlanningService::search/get` 与 `StudyConfigurationService` 直接查询当前 snapshot 的门面注册表。显式函数选择、配置创建/切换及旧 `plan` 中显式 Newton/辐射状偏好均保留原算法；只有旧 `auto` 可按拓扑推荐。
+候选较多时向用户展示目录中的 `differences`。通用 `ds_pf` 可用 Normal/current_injection 检索；`para.algorithm`
+仅接受大小写敏感的 `normal|current_injection|newton`，省略且无源设置时使用 Normal，绑定模板则先保留源设置。
+完整参数更新可删除该字段，以 `userOverrides.algorithm=null` 冻结删除状态，静态 `ds_pf` 因此使用 Normal；
+保留模板值属于显式传参，清空不恢复模板值。DSS 执行入口的省略值另可继承 DSS settings。
+`algorithm` 选择数值算法；execution/sequence 的 `para.solver` 选择 `radial|newton` 执行路径；
+Native MUMPS/MKL 等稀疏后端属于二进制构建能力，三者语义不同。
+
+门面目录可声明 `ignoredParameters`（输入 ID → Struct 字段数组）；固定潮流函数通过目录忽略 `para.algorithm`，
+通用函数保留其参数选择能力。服务校验字段存在、唯一、属于 Struct 且不与结果 selector 冲突，将非空声明计入门面 hash。
+配置卡把被忽略字段标为 `visibleWhen/enabledWhen=never`；更新恢复其源基线或原省略状态，确认继续冻结该值，
+不得暗示它在固定函数中生效。Agent 和前端都从目录/卡片合同读取该行为，不根据函数名硬编码字段规则。
+配置服务按目录合同生成 revisioned 卡片；用户确认后由 `ManagedWorkflowService` 原子冻结合同、输入和 provisional run。
 
 案例投影目录同时解析 `profileAliases` 的 `current_facade` 声明。已验证 base 的输入必须为当前门面的精确前缀，
 扩展必须逐项覆盖剩余输入，唯一尾部 diagnostic 后移；结果及来源映射采用当前门面。别名链按依赖解析，

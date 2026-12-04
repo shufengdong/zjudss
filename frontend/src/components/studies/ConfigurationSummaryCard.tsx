@@ -16,7 +16,7 @@ function structDifferences(input: StudyInputCard): string[] {
   const baseline = structBaseline(input)
   const selectors = new Set(input.structCard.resultSelectorFields ?? [])
   return input.structCard.fields
-    .filter((field) => !selectors.has(field.name))
+    .filter((field) => !selectors.has(field.name) && field.card?.visibleWhen.state !== 'never')
     .filter((field) => JSON.stringify(input.structCard!.values[field.name]) !== JSON.stringify(baseline[field.name]))
     .map((field) => field.name)
 }

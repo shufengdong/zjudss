@@ -63,7 +63,7 @@ export default function StructParameterCard({ input, busy, onSave }: {
 }) {
   const card = input.structCard!
   const selectorFields = useMemo(() => new Set(card.resultSelectorFields ?? []), [card.resultSelectorFields])
-  const editableFields = useMemo(() => card.fields.filter((field) => !selectorFields.has(field.name)), [card.fields, selectorFields])
+  const editableFields = useMemo(() => card.fields.filter((field) => !selectorFields.has(field.name) && field.card?.visibleWhen.state !== 'never'), [card.fields, selectorFields])
   const defaults = useMemo(() => defaultValues(editableFields), [editableFields])
   const baseline = structBaseline(input)
   const [values, setValues] = useState<Record<string, unknown>>(card.values)
@@ -99,9 +99,10 @@ export default function StructParameterCard({ input, busy, onSave }: {
           ? `本次运行覆盖：${changedFields.join('、')}；不会修改参数模板`
           : '当前值来自参数模板；本次研究不会修改模板'}
     </p>
+    {editableFields.some((field) => !field.required && (field.card?.enum.values.length ?? 0) > 0) && <p className="mt-2 text-slate-500">未指定会从本次有效参数中移除该字段，不会恢复参数模板值；引擎按门面默认值或源模型设置处理。</p>}
     {selectorFields.size > 0 && <p className="mt-2 rounded bg-blue-50 p-2 text-blue-700">结果字段由结果选择自动写入</p>}
     <div className="mt-3 grid gap-3 sm:grid-cols-2">
-      {editableFields.filter((field) => field.card?.visibleWhen.state !== 'never').map((field) => {
+      {editableFields.map((field) => {
         const name = typeName(field)
         const enumValues = field.card?.enum.values ?? []
         const value = values[field.name] ?? ''
@@ -111,7 +112,8 @@ export default function StructParameterCard({ input, busy, onSave }: {
         return <label key={field.name} className="grid min-w-0 gap-1">
           <span>{label}</span>
           {enumValues.length > 0
-            ? <select value={String(value)} disabled={disabled} onChange={(event) => set(field.name, event.target.value)} className="min-w-0 rounded border px-2 py-1.5">
+            ? <select value={String(value)} disabled={disabled} onChange={(event) => set(field.name, event.target.value === '' ? undefined : event.target.value)} className="min-w-0 rounded border px-2 py-1.5">
+              <option value="">{field.required ? '请选择' : '未指定（由引擎决定）'}</option>
               {enumValues.map((option) => <option key={String(option)} value={String(option)}>{String(option)}</option>)}
             </select>
             : isListOfStr(field)

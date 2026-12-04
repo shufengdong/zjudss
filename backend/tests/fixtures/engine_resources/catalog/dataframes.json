@@ -4751,7 +4751,8 @@
         "max_control_iter": "u32_semantics",
         "tol": "f64",
         "line_model": "str",
-        "result": "str"
+        "result": "str",
+        "algorithm": "str"
       },
       "constraints": [
         "zero rows selects analysis defaults unless an analysis requires one row",
@@ -4951,6 +4952,39 @@
               },
               "enum": {
                 "state": "not_applicable"
+              },
+              "visibleWhen": {
+                "state": "always"
+              },
+              "enabledWhen": {
+                "state": "always"
+              }
+            }
+          },
+          {
+            "name": "algorithm",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "card": {
+              "default": {
+                "state": "omitted"
+              },
+              "unit": {
+                "state": "not_applicable"
+              },
+              "range": {
+                "state": "not_applicable"
+              },
+              "enum": {
+                "state": "values",
+                "values": [
+                  "normal",
+                  "current_injection",
+                  "newton"
+                ],
+                "caseInsensitive": false
               },
               "visibleWhen": {
                 "state": "always"

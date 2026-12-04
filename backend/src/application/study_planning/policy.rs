@@ -51,7 +51,7 @@ pub fn evaluate(
                 Vec::new(),
                 vec![missing(
                     "facadeId",
-                    "多个研究门面都符合当前意图，请明确选择",
+                    "当前可用研究门面不能唯一满足算法选择，请确认研究方法",
                     candidates.iter().map(|facade| facade.id.clone()).collect(),
                 )],
                 candidates
@@ -192,66 +192,11 @@ fn is_topology_radial(facts: &ModelStudyFacts) -> bool {
         && !facts.has_gfm
 }
 
-pub fn coerce_facade_id_for_topology<'a>(
-    facade_id: &'a str,
-    facts: &ModelStudyFacts,
-) -> (&'a str, Option<String>) {
-    let id_lower = facade_id.to_ascii_lowercase();
-    // 该策略只决定静态潮流求解器；qsts_radial/qsts_newton 属于时序研究族，
-    // 不能跨族改成 static_power_flow_*。
-    if !id_lower.starts_with("static_power_flow_") {
-        return (facade_id, None);
-    }
-    let is_newton = id_lower.contains("newton");
-    let is_radial_facade = id_lower.contains("radial");
-    if !is_newton && !is_radial_facade {
-        return (facade_id, None);
-    }
-    let actually_radial = is_topology_radial(facts);
-    if is_newton && actually_radial {
-        let msg = format!(
-            "当前 active 模型是单电源连通辐射状配电网（{} 母线、无环路），牛顿-拉夫逊法无法收敛，已自动切换为径向潮流（前推回代）求解器。",
-            facts.bus_count
-        );
-        return ("static_power_flow_radial", Some(msg));
-    }
-    if is_radial_facade && !actually_radial {
-        let reason = if facts.has_loops {
-            "存在环路"
-        } else if !facts.is_connected {
-            "网络不连通"
-        } else if facts.voltage_source_count > 1 {
-            return (
-                "static_power_flow_newton",
-                Some(format!(
-                    "当前 active 模型含 {} 个电压源，径向潮流前推回代法不适用，已自动切换为牛顿-拉夫逊求解器。",
-                    facts.voltage_source_count
-                )),
-            );
-        } else if facts.has_pv_generator {
-            "含 PV 发电机"
-        } else if facts.has_gfm {
-            "含 GFM 变流器"
-        } else {
-            "拓扑不匹配"
-        };
-        let msg = format!(
-            "当前 active 模型不是辐射状配电网（{}），径向潮流前推回代法不适用，已自动切换为牛顿-拉夫逊求解器。",
-            reason
-        );
-        return ("static_power_flow_newton", Some(msg));
-    }
-    (facade_id, None)
-}
-
 fn select_candidate<'a>(
     request: &StudyRequest,
     facts: &ModelStudyFacts,
     candidates: &[&'a FacadeContract],
 ) -> Option<&'a FacadeContract> {
-    if candidates.len() == 1 {
-        return candidates.first().copied();
-    }
     let preference = match request {
         StudyRequest::StaticPowerFlow {
             solver_preference, ..
@@ -260,23 +205,17 @@ fn select_candidate<'a>(
             solver_preference, ..
         } => Some(*solver_preference),
         _ => None,
-    }?;
+    };
+    if candidates.len() == 1
+        && !matches!(preference, Some(SolverPreference::Radial | SolverPreference::Newton))
+    {
+        return candidates.first().copied();
+    }
+    let preference = preference?;
     let actually_radial = is_topology_radial(facts);
     let preference = match preference {
-        SolverPreference::Radial => {
-            if actually_radial {
-                "radial"
-            } else {
-                "newton"
-            }
-        }
-        SolverPreference::Newton => {
-            if actually_radial {
-                "radial"
-            } else {
-                "newton"
-            }
-        }
+        SolverPreference::Radial => "radial",
+        SolverPreference::Newton => "newton",
         SolverPreference::Auto => {
             if actually_radial {
                 "radial"
@@ -382,44 +321,5 @@ fn plan(
         missing_parameters,
         warnings,
         ready: None,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn radial_facts() -> ModelStudyFacts {
-        let mut facts = super::super::facts::empty_model_facts("snapshot");
-        facts.bus_count = 1;
-        facts.voltage_source_count = 1;
-        facts.is_connected = true;
-        facts
-    }
-
-    #[test]
-    fn static_power_flow_solver_tracks_topology() {
-        let non_radial = super::super::facts::empty_model_facts("snapshot");
-        assert_eq!(
-            coerce_facade_id_for_topology("static_power_flow_radial", &non_radial).0,
-            "static_power_flow_newton"
-        );
-        assert_eq!(
-            coerce_facade_id_for_topology("static_power_flow_newton", &radial_facts()).0,
-            "static_power_flow_radial"
-        );
-    }
-
-    #[test]
-    fn qsts_facades_are_never_coerced_across_study_families() {
-        let non_radial = super::super::facts::empty_model_facts("snapshot");
-        assert_eq!(
-            coerce_facade_id_for_topology("qsts_radial", &non_radial),
-            ("qsts_radial", None)
-        );
-        assert_eq!(
-            coerce_facade_id_for_topology("qsts_newton", &radial_facts()),
-            ("qsts_newton", None)
-        );
     }
 }

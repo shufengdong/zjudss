@@ -28,7 +28,11 @@ Data 资源绑定、Struct 参数、受控列映射和结果集合。输入按�
 选择，已绑定的非 Struct 只显示紧凑“已就绪”，Struct 才显示参数编辑器，只有真实待映射状态显示列映射；因此已解析输入
 不会重复出现确认按钮。唯一兼容资源由服务端直接绑定，同会话同类研究仍可显示上次资源复用建议。Struct 字段直接使用
 snapshot 目录的 bool/number/enum/string/date、单位、默认值和范围合同，`para` 与其他 Struct 一样可引用普通数据资源作为
-只读参数模板；所有可编辑字段只覆盖本次研究，不显示覆盖/另存选择，也不会修改或发布长期资源。按钮为“应用参数”。
+只读参数模板。普通 Struct 参数卡在 `collecting_inputs` 与 `ready_to_confirm` 均保持可编辑；待确认状态不重复显示已处理的模型和普通 Data 资源卡，仍保留策略选择及最终确认摘要。
+可选 enum 明确提供“未指定（由引擎决定）”，选择后从请求中删除该字段，不提交空字符串；`values` 是本次有效参数的完整替换，因此未指定会移除该字段，不会恢复参数模板值。参数卡说明引擎按门面默认值或源模型设置处理；必填 enum 为空时显示“请选择”并禁用应用参数。
+`algorithm` 按目录提供区分大小写的 `normal`、`current_injection`、`newton`。静态 `ds_pf` 省略时采用 Normal；`execution` 省略 `para.algorithm` 时仍可继承 DSS 源模型的 settings，不能把源模型设置与 Struct 参数模板混为一谈。
+门面 `ignoredParameters` 由服务端解释为字段的 `visibleWhen/enabledWhen=never`，前端只遵循字段标记，不按函数名推断固定算法；隐藏字段不参与编辑、必填检查、差异提示、恢复默认或提交，模板源值由服务端保留。
+所有可编辑字段只覆盖本次研究，不显示覆盖/另存选择，也不会修改或发布长期资源。按钮为“应用参数”。
 `resultSelectorFields` 标记的字段不显示控件、不参与必填/变化/恢复默认计算，参数卡显示“结果字段由结果选择自动写入”；
 旧 durable 卡缺少该字段时按空数组处理。QSTS 的 `frames.strategy` 输入渲染独立 AOE 策略卡：默认“不使用策略（原生
 QSTS）”，列出当前会话不可变策略包的 display name、alias 和内容 hash 前缀；选择/清除只提交稳定资源 ID 与当前
