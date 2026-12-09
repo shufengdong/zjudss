@@ -351,15 +351,24 @@ impl SchemaRegistry {
     }
 
     pub fn try_resolve_ref_by_alias(&self, alias: &str) -> Option<String> {
-        let candidates: [String; 8] = [
+        let stripped = alias.strip_suffix("_input").unwrap_or(alias);
+        let candidates: [String; 16] = [
+            format!("sequence_inputs.{alias}"),
+            format!("sequence_inputs.{stripped}"),
             format!("frames.{alias}"),
+            format!("frames.{stripped}"),
             format!("analysis_inputs.dynamic_{alias}"),
+            format!("analysis_inputs.dynamic_{stripped}"),
             format!("analysis_inputs.{alias}"),
+            format!("analysis_inputs.{stripped}"),
             format!("execution_inputs.{alias}"),
+            format!("execution_inputs.{stripped}"),
             format!("result_frames.{alias}"),
+            format!("result_frames.{stripped}"),
             format!("qsts_result_frames.{alias}"),
             format!("harmonic_snapshot_inputs.{alias}"),
-            format!("sequence_inputs.{alias}"),
+            format!("harmonic_execution_inputs.{alias}"),
+            format!("analysis_inputs.dynamic_{}", alias.trim_start_matches("dynamic_")),
         ];
         candidates
             .into_iter()

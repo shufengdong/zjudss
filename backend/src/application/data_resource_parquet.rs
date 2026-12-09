@@ -35,19 +35,31 @@ pub(crate) fn struct_parquet(
     let mut fields = Vec::new();
     let mut arrays = Vec::<ArrayRef>::new();
     for field in &contract.fields {
-        let value = values.get(&field.name);
-        if field.required && value.is_none_or(Value::is_null) {
+        let user_value = values.get(&field.name);
+        let has_user_value = user_value.is_some_and(|v| !v.is_null());
+        let effective_value: Option<Value> = if has_user_value {
+            user_value.cloned()
+        } else {
+            field
+                .card
+                .as_ref()
+                .filter(|card| card.default.state == "value")
+                .and_then(|card| card.default.value.clone())
+                .or_else(|| field.explicit_default.clone())
+        };
+        if field.required && effective_value.is_none() {
             return Err(DataResourceService::invalid(
                 "structured_values_invalid",
                 &format!("缺少必填字段 {}", field.name),
             ));
         }
-        let is_null = value.is_none_or(Value::is_null);
+        let is_null = effective_value.is_none();
         let is_list = matches!(&field.dtype, DataTypeContract::Constructor { .. });
         if !field.required && field.nullable && is_null && is_list {
             continue;
         }
-        let (dtype, array) = struct_array(&field.dtype, value, field.nullable, &field.name)?;
+        let (dtype, array) =
+            struct_array(&field.dtype, effective_value.as_ref(), field.nullable, &field.name)?;
         fields.push(Field::new(&field.name, dtype, field.nullable));
         arrays.push(array);
     }

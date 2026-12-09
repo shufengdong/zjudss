@@ -1,4 +1,4 @@
-//! 服务组合根：先完成配置、数据库/用户、引擎与资源/Agent 预检，再装配具名依赖并监听 HTTP。
+﻿//! 服务组合根：先完成配置、数据库/用户、引擎与资源/Agent 预检，再装配具名依赖并监听 HTTP。
 //!
 //! 任一失败关闭门禁在开放端口前终止启动，生产路径不会回退到测试 stub。
 
@@ -194,7 +194,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     for user_id in seeded.user_ids {
         state
             .data_resource_service
-            .revalidate_user_aliases(&zjudss::auth::UserId(user_id))
+            .revalidate_user_aliases(&zjudss::auth::UserId(user_id.clone()))
             .await?;
     }
     let preview_cleanup = state.data_resource_service.clone();

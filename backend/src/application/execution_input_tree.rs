@@ -445,6 +445,7 @@ fn default_array_for_field(
         .filter(|card| card.default.state == "value")
         .and_then(|card| card.default.value.clone())
         .or_else(|| field.explicit_default.clone());
+    let fallback_zero = !field.nullable;
     let dtype = &field.dtype;
     match dtype {
         DataTypeContract::Primitive { name } | DataTypeContract::Semantic { name } => {
@@ -467,6 +468,8 @@ fn default_array_for_field(
                     let v = card_value.and_then(|v| v.as_f64());
                     let arr = if let Some(v) = v {
                         Float64Array::from(vec![Some(v); row_count])
+                    } else if fallback_zero {
+                        Float64Array::from(vec![Some(0.0); row_count])
                     } else {
                         Float64Array::from(vec![None; row_count])
                     };
@@ -476,6 +479,8 @@ fn default_array_for_field(
                     let v = card_value.and_then(|v| v.as_bool());
                     let arr = if let Some(v) = v {
                         BooleanArray::from(vec![Some(v); row_count])
+                    } else if fallback_zero {
+                        BooleanArray::from(vec![Some(false); row_count])
                     } else {
                         BooleanArray::from(vec![None; row_count])
                     };
@@ -485,6 +490,8 @@ fn default_array_for_field(
                     let v = card_value.and_then(|v| v.as_u64());
                     let arr = if let Some(v) = v {
                         UInt64Array::from(vec![Some(v); row_count])
+                    } else if fallback_zero {
+                        UInt64Array::from(vec![Some(0u64); row_count])
                     } else {
                         UInt64Array::from(vec![None; row_count])
                     };
@@ -494,6 +501,8 @@ fn default_array_for_field(
                     let v = card_value.and_then(|v| v.as_u64().map(|n| n as u32));
                     let arr = if let Some(v) = v {
                         UInt32Array::from(vec![Some(v); row_count])
+                    } else if fallback_zero {
+                        UInt32Array::from(vec![Some(0u32); row_count])
                     } else {
                         UInt32Array::from(vec![None; row_count])
                     };
@@ -503,6 +512,8 @@ fn default_array_for_field(
                     let v = card_value.and_then(|v| v.as_u64().map(|n| n as u16));
                     let arr = if let Some(v) = v {
                         UInt16Array::from(vec![Some(v); row_count])
+                    } else if fallback_zero {
+                        UInt16Array::from(vec![Some(0u16); row_count])
                     } else {
                         UInt16Array::from(vec![None; row_count])
                     };
@@ -512,6 +523,8 @@ fn default_array_for_field(
                     let v = card_value.and_then(|v| v.as_u64().map(|n| n as u8));
                     let arr = if let Some(v) = v {
                         UInt8Array::from(vec![Some(v); row_count])
+                    } else if fallback_zero {
+                        UInt8Array::from(vec![Some(0u8); row_count])
                     } else {
                         UInt8Array::from(vec![None; row_count])
                     };
@@ -521,6 +534,8 @@ fn default_array_for_field(
                     let v = card_value.and_then(|v| v.as_i64());
                     let arr = if let Some(v) = v {
                         Int64Array::from(vec![Some(v); row_count])
+                    } else if fallback_zero {
+                        Int64Array::from(vec![Some(0i64); row_count])
                     } else {
                         Int64Array::from(vec![None; row_count])
                     };
@@ -530,6 +545,8 @@ fn default_array_for_field(
                     let v = card_value.and_then(|v| v.as_i64().map(|n| n as i32));
                     let arr = if let Some(v) = v {
                         Int32Array::from(vec![Some(v); row_count])
+                    } else if fallback_zero {
+                        Int32Array::from(vec![Some(0i32); row_count])
                     } else {
                         Int32Array::from(vec![None; row_count])
                     };
@@ -539,6 +556,8 @@ fn default_array_for_field(
                     let v = card_value.and_then(|v| v.as_i64().map(|n| n as i16));
                     let arr = if let Some(v) = v {
                         Int16Array::from(vec![Some(v); row_count])
+                    } else if fallback_zero {
+                        Int16Array::from(vec![Some(0i16); row_count])
                     } else {
                         Int16Array::from(vec![None; row_count])
                     };
@@ -548,6 +567,8 @@ fn default_array_for_field(
                     let v = card_value.and_then(|v| v.as_i64().map(|n| n as i8));
                     let arr = if let Some(v) = v {
                         Int8Array::from(vec![Some(v); row_count])
+                    } else if fallback_zero {
+                        Int8Array::from(vec![Some(0i8); row_count])
                     } else {
                         Int8Array::from(vec![None; row_count])
                     };
@@ -557,6 +578,8 @@ fn default_array_for_field(
                     let v = card_value.and_then(|v| v.as_str().map(|s| s.to_string()));
                     let arr = if let Some(v) = v {
                         StringViewArray::from(vec![Some(v.as_str()); row_count])
+                    } else if fallback_zero {
+                        StringViewArray::from(vec![Some(""); row_count])
                     } else {
                         StringViewArray::from(vec![None as Option<&str>; row_count])
                     };
