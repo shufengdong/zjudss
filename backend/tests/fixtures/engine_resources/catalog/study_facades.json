@@ -19,11 +19,12 @@
       "id": "static_power_flow_radial",
       "function": "ds_radial_pf",
       "family": "static_power_flow",
-      "title": "径向潮流",
-      "description": "以前推回代求解单电源连通径向配电网的静态潮流。",
+      "title": "辐射状潮流",
+      "description": "以前推回代求解单电源连通辐射状配电网的静态潮流。",
       "differences": [
-        "只适用于径向边界，不需要 Newton 稀疏后端。",
-        "用户选择该算法时必须保留对应函数名，禁止在目录层改写为另一潮流算法。"
+        "只适用于辐射状边界，不需要 Newton 稀疏后端。",
+        "用户选择该算法时必须保留对应函数名，禁止在目录层改写为另一潮流算法。",
+        "固定使用前推回代法；忽略 para.algorithm，该字段不能切换算法。"
       ],
       "inputs": [
         {
@@ -342,6 +343,330 @@
           "algorithm"
         ]
       }
+    },
+    {
+      "id": "static_power_flow",
+      "function": "ds_pf",
+      "family": "static_power_flow",
+      "title": "通用静态潮流",
+      "description": "按 para.algorithm 选择 Normal（current_injection，电流注入法）、辐射状或完整 Newton 的通用静态潮流。",
+      "differences": [
+        "完整网络使用统一输入和结果契约。",
+        "Normal 与 current_injection 同义；省略 para.algorithm 时默认 Normal，normal/current_injection/radial/newton 忽略首尾空白和 ASCII 大小写。",
+        "para.algorithm 在此门面生效；Normal 和 Newton 都需要 Native 稀疏后端，不会按网络拓扑改选固定算法门面。"
+      ],
+      "inputs": [
+        {
+          "id": "bus",
+          "alias": "bus",
+          "inputKind": "model",
+          "schemaRef": "frames.bus",
+          "required": true,
+          "position": 1,
+          "description": "母线、相别和电压约束模型。"
+        },
+        {
+          "id": "line",
+          "alias": "line",
+          "inputKind": "model",
+          "schemaRef": "frames.line",
+          "required": true,
+          "position": 2,
+          "description": "线路端点、导体映射和线路引用模型。"
+        },
+        {
+          "id": "linecode",
+          "alias": "linecode",
+          "inputKind": "model",
+          "schemaRef": "frames.linecode",
+          "required": true,
+          "position": 3,
+          "description": "线路阻抗与并联导纳参数模型。"
+        },
+        {
+          "id": "load",
+          "alias": "load",
+          "inputKind": "model",
+          "schemaRef": "frames.load",
+          "required": true,
+          "position": 4,
+          "description": "负荷设备及其稳态电气模型。"
+        },
+        {
+          "id": "transformer",
+          "alias": "transformer",
+          "inputKind": "model",
+          "schemaRef": "frames.transformer",
+          "required": true,
+          "position": 5,
+          "description": "变压器设备与基本额定参数模型。"
+        },
+        {
+          "id": "voltage_source",
+          "alias": "voltage_source",
+          "inputKind": "model",
+          "schemaRef": "frames.voltage_source",
+          "required": true,
+          "position": 6,
+          "description": "电压源设备及源阻抗模型。"
+        },
+        {
+          "id": "motor",
+          "alias": "motor",
+          "inputKind": "model",
+          "schemaRef": "frames.motor",
+          "required": true,
+          "position": 7,
+          "description": "电动机设备及静态、动态基础参数模型。"
+        },
+        {
+          "id": "transformer_winding",
+          "alias": "transformer_winding",
+          "inputKind": "model",
+          "schemaRef": "frames.transformer_winding",
+          "required": true,
+          "position": 8,
+          "description": "多绕组变压器绕组身份、连接和分接模型。"
+        },
+        {
+          "id": "transformer_impedance",
+          "alias": "transformer_impedance",
+          "inputKind": "model",
+          "schemaRef": "frames.transformer_impedance",
+          "required": true,
+          "position": 9,
+          "description": "多绕组变压器绕组对短路阻抗关系模型。"
+        },
+        {
+          "id": "current_source",
+          "alias": "current_source",
+          "inputKind": "model",
+          "schemaRef": "frames.current_source",
+          "required": true,
+          "position": 10,
+          "description": "电流源设备模型。"
+        },
+        {
+          "id": "generator",
+          "alias": "generator",
+          "inputKind": "model",
+          "schemaRef": "frames.generator",
+          "required": true,
+          "position": 11,
+          "description": "同步发电机设备、限值和控制模型。"
+        },
+        {
+          "id": "ibr",
+          "alias": "ibr",
+          "inputKind": "model",
+          "schemaRef": "frames.ibr",
+          "required": true,
+          "position": 12,
+          "description": "逆变器资源设备及控制引用模型。"
+        },
+        {
+          "id": "switch",
+          "alias": "switch",
+          "inputKind": "model",
+          "schemaRef": "frames.switch",
+          "required": true,
+          "position": 13,
+          "description": "开关设备、端点和初始状态模型。"
+        },
+        {
+          "id": "shunt",
+          "alias": "shunt",
+          "inputKind": "model",
+          "schemaRef": "frames.shunt",
+          "required": true,
+          "position": 14,
+          "description": "并联导纳设备模型。"
+        },
+        {
+          "id": "capacitor",
+          "alias": "capacitor",
+          "inputKind": "model",
+          "schemaRef": "frames.capacitor",
+          "required": true,
+          "position": 15,
+          "description": "电容器设备、级数和状态模型。"
+        },
+        {
+          "id": "reactor",
+          "alias": "reactor",
+          "inputKind": "model",
+          "schemaRef": "frames.reactor",
+          "required": true,
+          "position": 16,
+          "description": "电抗器设备及连接模型。"
+        },
+        {
+          "id": "spectrum",
+          "alias": "spectrum",
+          "inputKind": "model",
+          "schemaRef": "frames.spectrum",
+          "required": true,
+          "position": 17,
+          "description": "网络设备按名称引用的持久谐波频谱模型。"
+        },
+        {
+          "id": "control_profile",
+          "alias": "control_profile",
+          "inputKind": "model",
+          "schemaRef": "frames.control_profile",
+          "required": true,
+          "position": 18,
+          "description": "IBR 按名称引用的持久控制配置模型。"
+        },
+        {
+          "id": "xy_curve",
+          "alias": "xy_curve",
+          "inputKind": "model",
+          "schemaRef": "frames.xy_curve",
+          "required": true,
+          "position": 19,
+          "description": "网络设备按名称引用的持久 XY 曲线模型。"
+        },
+        {
+          "id": "storage",
+          "alias": "storage",
+          "inputKind": "model",
+          "schemaRef": "frames.storage",
+          "required": true,
+          "position": 20,
+          "description": "储能设备、电气限值和初始能量状态模型。"
+        },
+        {
+          "id": "para",
+          "alias": "para",
+          "inputKind": "struct",
+          "schemaRef": "frames.para",
+          "required": true,
+          "position": 21,
+          "description": "零行或单行潮流求解参数与结果选择配置。"
+        }
+      ],
+      "results": [
+        {
+          "id": "bus_voltage",
+          "name": "bus_voltage",
+          "schemaRef": "result_frames.bus_voltage",
+          "description": "母线复电压列表。",
+          "recommended": true
+        },
+        {
+          "id": "bus_phase",
+          "name": "bus_phase",
+          "schemaRef": "result_frames.bus_phase",
+          "description": "逐母线逐相复电压长表。",
+          "recommended": false
+        },
+        {
+          "id": "load_state",
+          "name": "load_state",
+          "schemaRef": "result_frames.load_state",
+          "description": "负荷请求功率与实际供电状态。",
+          "recommended": false
+        },
+        {
+          "id": "generator_state",
+          "name": "generator_state",
+          "schemaRef": "result_frames.generator_state",
+          "description": "发电机逐相功率、电压、电流和限幅状态。",
+          "recommended": false
+        },
+        {
+          "id": "branch_flow",
+          "name": "branch_flow",
+          "schemaRef": "result_frames.branch_flow",
+          "description": "支路两端复电压、电流、功率和损耗。",
+          "recommended": false
+        },
+        {
+          "id": "source_flow",
+          "name": "source_flow",
+          "schemaRef": "result_frames.source_flow",
+          "description": "电源端口逐相功率流。",
+          "recommended": false
+        },
+        {
+          "id": "transformer_winding_flow",
+          "name": "transformer_winding_flow",
+          "schemaRef": "result_frames.transformer_winding_flow",
+          "description": "变压器各绕组逐相电气量和分接位置。",
+          "recommended": false
+        },
+        {
+          "id": "conductor_flow",
+          "name": "conductor_flow",
+          "schemaRef": "result_frames.conductor_flow",
+          "description": "按物理导体展开的端口电压与电流。",
+          "recommended": false
+        },
+        {
+          "id": "regulator_state",
+          "name": "regulator_state",
+          "schemaRef": "result_frames.regulator_state",
+          "description": "调压器量测、方向和分接终态。",
+          "recommended": false
+        },
+        {
+          "id": "capacitor_state",
+          "name": "capacitor_state",
+          "schemaRef": "result_frames.capacitor_state",
+          "description": "电容器投切、容量和负载状态。",
+          "recommended": false
+        },
+        {
+          "id": "reactor_state",
+          "name": "reactor_state",
+          "schemaRef": "result_frames.reactor_state",
+          "description": "电抗器投运和负载状态。",
+          "recommended": false
+        },
+        {
+          "id": "ibr_state",
+          "name": "ibr_state",
+          "schemaRef": "result_frames.ibr_state",
+          "description": "跟网型 IBR 命令、输出和限幅状态。",
+          "recommended": false
+        },
+        {
+          "id": "gfm_state",
+          "name": "gfm_state",
+          "schemaRef": "result_frames.gfm_state",
+          "description": "构网型 IBR 内电势、功率和限幅状态。",
+          "recommended": false
+        },
+        {
+          "id": "violations",
+          "name": "violations",
+          "schemaRef": "result_frames.violations",
+          "description": "电压、电流或容量越限明细。",
+          "recommended": false
+        },
+        {
+          "id": "summary",
+          "name": "summary",
+          "schemaRef": "result_frames.summary",
+          "description": "收敛、迭代、损耗和越限摘要。",
+          "recommended": false
+        }
+      ],
+      "resultConstraints": [
+        {
+          "type": "ordered_unique_selection",
+          "selector": "para.result",
+          "minimum": 1,
+          "bindingCount": "selected_result_count"
+        },
+        {
+          "type": "default_results",
+          "results": [
+            "bus_voltage"
+          ]
+        }
+      ]
     },
     {
       "id": "static_power_flow_newton",
@@ -351,7 +676,8 @@
       "description": "以 Newton-Raphson 求解通用静态配电网络。",
       "differences": [
         "支持环网、并联支路、多电源和通用控制，但需要可用的稀疏求解后端。",
-        "用户选择该算法时必须保留对应函数名，禁止在目录层改写为另一潮流算法。"
+        "用户选择该算法时必须保留对应函数名，禁止在目录层改写为另一潮流算法。",
+        "固定使用完整 Newton 算法；忽略 para.algorithm，该字段不能切换算法。"
       ],
       "inputs": [
         {
@@ -672,14 +998,16 @@
       }
     },
     {
-      "id": "qsts_radial",
-      "function": "ds_radial_qsts",
+      "id": "qsts",
+      "function": "ds_qsts",
       "family": "qsts",
-      "title": "径向 QSTS",
-      "description": "在 QSTS 时钟上以前推回代执行曲线、控制、保护和计量。",
+      "title": "通用 QSTS",
+      "description": "按 para.algorithm 选择 Normal（current_injection，电流注入法）、辐射状或完整 Newton 的准静态时序仿真。",
       "differences": [
-        "每个时点使用径向潮流，网络必须满足径向边界。",
-        "用户选择该算法时必须保留对应函数名，禁止在目录层改写为另一 QSTS 算法。"
+        "默认 Normal；normal/current_injection/radial/newton 忽略首尾空白和 ASCII 大小写。",
+        "完整 33 参数，可选第 34 张 AOE 策略表；三种算法共用输入、结果投影及故障／轨迹条件。",
+        "para.algorithm 生效，Normal 和 Newton 需要 Native 稀疏后端；显式算法不自动切换。",
+        "启用第 34 个 AOE 策略表时，非空 fault 与 execution_trace 可同时请求；故障候选不可用时保护优先并取消旧解挂起命令。"
       ],
       "inputs": [
         {
@@ -945,7 +1273,7 @@
         },
         {
           "id": "monitor",
-          "alias": "monitor",
+          "alias": "monitor_input",
           "inputKind": "model",
           "schemaRef": "frames.monitor",
           "required": true,
@@ -954,7 +1282,7 @@
         },
         {
           "id": "energy_meter",
-          "alias": "energy_meter",
+          "alias": "energy_meter_input",
           "inputKind": "model",
           "schemaRef": "frames.energy_meter",
           "required": true,
@@ -978,6 +1306,15 @@
           "required": true,
           "position": 33,
           "description": "零行或单行求解参数与结果选择配置。"
+        },
+        {
+          "id": "strategy",
+          "alias": "strategy",
+          "inputKind": "data",
+          "schemaRef": "frames.strategy",
+          "required": true,
+          "position": 34,
+          "description": "第 34 个 AOE 策略目录表；完整 arity 中必须提供，零行或 enabled=false 时走原生 QSTS。"
         }
       ],
       "results": [
@@ -1204,6 +1541,34 @@
           "schemaRef": "qsts_outputs.execution_trace",
           "description": "QSTS execution_trace 结果合同。",
           "recommended": false
+        },
+        {
+          "id": "strategy_summary",
+          "name": "strategy_summary",
+          "schemaRef": "qsts_outputs.strategy_summary",
+          "description": "AOE 策略 strategy_summary 侧车；仅策略启用且显式请求时出现。",
+          "recommended": false
+        },
+        {
+          "id": "strategy_step",
+          "name": "strategy_step",
+          "schemaRef": "qsts_outputs.strategy_step",
+          "description": "AOE 策略 strategy_step 侧车；仅策略启用且显式请求时出现。",
+          "recommended": false
+        },
+        {
+          "id": "strategy_audit",
+          "name": "strategy_audit",
+          "schemaRef": "qsts_outputs.strategy_audit",
+          "description": "AOE 策略命令生命周期审计侧车；仅策略启用且显式请求时出现。",
+          "recommended": false
+        },
+        {
+          "id": "strategy_source",
+          "name": "strategy_source",
+          "schemaRef": "qsts_outputs.strategy_source",
+          "description": "AOE 策略包加载收据；显式请求时出现，无启用策略时为零行表。",
+          "recommended": false
         }
       ],
       "resultConstraints": [
@@ -1225,9 +1590,625 @@
           "when": {
             "input": "fault",
             "nonEmpty": true
+          },
+          "unless": {
+            "input": "strategy",
+            "anyEnabledRow": {
+              "field": "enabled",
+              "default": true
+            }
           }
         }
       ]
+    },
+    {
+      "id": "qsts_radial",
+      "function": "ds_radial_qsts",
+      "family": "qsts",
+      "title": "辐射状 QSTS",
+      "description": "在 QSTS 时钟上以前推回代执行曲线、控制、保护和计量。",
+      "differences": [
+        "每个时点使用辐射状潮流，网络必须满足辐射状边界。",
+        "用户选择该算法时必须保留对应函数名，禁止在目录层改写为另一 QSTS 算法。",
+        "启用第 34 个 AOE 策略表时，非空 fault 与 execution_trace 可同时请求；故障候选不可用时保护优先并取消旧解挂起命令。",
+        "固定使用函数名对应算法；忽略 para.algorithm，该字段不能切换算法。"
+      ],
+      "inputs": [
+        {
+          "id": "bus",
+          "alias": "bus",
+          "inputKind": "model",
+          "schemaRef": "frames.bus",
+          "required": true,
+          "position": 1,
+          "description": "母线、相别和电压约束模型。"
+        },
+        {
+          "id": "line",
+          "alias": "line",
+          "inputKind": "model",
+          "schemaRef": "frames.line",
+          "required": true,
+          "position": 2,
+          "description": "线路端点、导体映射和线路引用模型。"
+        },
+        {
+          "id": "linecode",
+          "alias": "linecode",
+          "inputKind": "model",
+          "schemaRef": "frames.linecode",
+          "required": true,
+          "position": 3,
+          "description": "线路阻抗与并联导纳参数模型。"
+        },
+        {
+          "id": "load",
+          "alias": "load",
+          "inputKind": "model",
+          "schemaRef": "frames.load",
+          "required": true,
+          "position": 4,
+          "description": "负荷设备及其稳态电气模型。"
+        },
+        {
+          "id": "transformer",
+          "alias": "transformer",
+          "inputKind": "model",
+          "schemaRef": "frames.transformer",
+          "required": true,
+          "position": 5,
+          "description": "变压器设备与基本额定参数模型。"
+        },
+        {
+          "id": "voltage_source",
+          "alias": "voltage_source",
+          "inputKind": "model",
+          "schemaRef": "frames.voltage_source",
+          "required": true,
+          "position": 6,
+          "description": "电压源设备及源阻抗模型。"
+        },
+        {
+          "id": "motor",
+          "alias": "motor",
+          "inputKind": "model",
+          "schemaRef": "frames.motor",
+          "required": true,
+          "position": 7,
+          "description": "电动机设备及静态、动态基础参数模型。"
+        },
+        {
+          "id": "transformer_winding",
+          "alias": "transformer_winding",
+          "inputKind": "model",
+          "schemaRef": "frames.transformer_winding",
+          "required": true,
+          "position": 8,
+          "description": "多绕组变压器绕组身份、连接和分接模型。"
+        },
+        {
+          "id": "transformer_impedance",
+          "alias": "transformer_impedance",
+          "inputKind": "model",
+          "schemaRef": "frames.transformer_impedance",
+          "required": true,
+          "position": 9,
+          "description": "多绕组变压器绕组对短路阻抗关系模型。"
+        },
+        {
+          "id": "current_source",
+          "alias": "current_source",
+          "inputKind": "model",
+          "schemaRef": "frames.current_source",
+          "required": true,
+          "position": 10,
+          "description": "电流源设备模型。"
+        },
+        {
+          "id": "generator",
+          "alias": "generator",
+          "inputKind": "model",
+          "schemaRef": "frames.generator",
+          "required": true,
+          "position": 11,
+          "description": "同步发电机设备、限值和控制模型。"
+        },
+        {
+          "id": "ibr",
+          "alias": "ibr",
+          "inputKind": "model",
+          "schemaRef": "frames.ibr",
+          "required": true,
+          "position": 12,
+          "description": "逆变器资源设备及控制引用模型。"
+        },
+        {
+          "id": "switch",
+          "alias": "switch",
+          "inputKind": "model",
+          "schemaRef": "frames.switch",
+          "required": true,
+          "position": 13,
+          "description": "开关设备、端点和初始状态模型。"
+        },
+        {
+          "id": "shunt",
+          "alias": "shunt",
+          "inputKind": "model",
+          "schemaRef": "frames.shunt",
+          "required": true,
+          "position": 14,
+          "description": "并联导纳设备模型。"
+        },
+        {
+          "id": "capacitor",
+          "alias": "capacitor",
+          "inputKind": "model",
+          "schemaRef": "frames.capacitor",
+          "required": true,
+          "position": 15,
+          "description": "电容器设备、级数和状态模型。"
+        },
+        {
+          "id": "reactor",
+          "alias": "reactor",
+          "inputKind": "model",
+          "schemaRef": "frames.reactor",
+          "required": true,
+          "position": 16,
+          "description": "电抗器设备及连接模型。"
+        },
+        {
+          "id": "spectrum",
+          "alias": "spectrum",
+          "inputKind": "model",
+          "schemaRef": "frames.spectrum",
+          "required": true,
+          "position": 17,
+          "description": "网络设备按名称引用的持久谐波频谱模型。"
+        },
+        {
+          "id": "control_profile",
+          "alias": "control_profile",
+          "inputKind": "model",
+          "schemaRef": "frames.control_profile",
+          "required": true,
+          "position": 18,
+          "description": "IBR 按名称引用的持久控制配置模型。"
+        },
+        {
+          "id": "xy_curve",
+          "alias": "xy_curve",
+          "inputKind": "model",
+          "schemaRef": "frames.xy_curve",
+          "required": true,
+          "position": 19,
+          "description": "网络设备按名称引用的持久 XY 曲线模型。"
+        },
+        {
+          "id": "storage",
+          "alias": "storage",
+          "inputKind": "model",
+          "schemaRef": "frames.storage",
+          "required": true,
+          "position": 20,
+          "description": "储能设备、电气限值和初始能量状态模型。"
+        },
+        {
+          "id": "solution",
+          "alias": "solution",
+          "inputKind": "struct",
+          "schemaRef": "frames.solution",
+          "required": true,
+          "position": 21,
+          "description": "单行 QSTS 时钟、模式和采样配置。"
+        },
+        {
+          "id": "load_shape",
+          "alias": "load_shape",
+          "inputKind": "data",
+          "schemaRef": "frames.load_shape",
+          "required": true,
+          "position": 22,
+          "description": "命名 P/Q 曲线的逐采样点行式数据。"
+        },
+        {
+          "id": "shape_assignment",
+          "alias": "shape_assignment",
+          "inputKind": "model",
+          "schemaRef": "frames.shape_assignment",
+          "required": true,
+          "position": 23,
+          "description": "设备身份到命名曲线的持久引用关系。"
+        },
+        {
+          "id": "storage_controller",
+          "alias": "storage_controller",
+          "inputKind": "model",
+          "schemaRef": "frames.storage_controller",
+          "required": true,
+          "position": 24,
+          "description": "具有名称、受控设备引用和运行状态延续的储能控制模型。"
+        },
+        {
+          "id": "switch_control",
+          "alias": "switch_control",
+          "inputKind": "model",
+          "schemaRef": "frames.switch_control",
+          "required": true,
+          "position": 25,
+          "description": "具有名称、动作目标和持久状态的开关控制模型。"
+        },
+        {
+          "id": "tcc_curve",
+          "alias": "tcc_curve",
+          "inputKind": "data",
+          "schemaRef": "frames.tcc_curve",
+          "required": true,
+          "position": 26,
+          "description": "保护曲线的电流与时间采样值；设备通过曲线名引用这些数据。"
+        },
+        {
+          "id": "fuse",
+          "alias": "fuse",
+          "inputKind": "model",
+          "schemaRef": "frames.fuse",
+          "required": true,
+          "position": 27,
+          "description": "熔断器保护装置及其监测、动作目标和曲线引用模型。"
+        },
+        {
+          "id": "recloser",
+          "alias": "recloser",
+          "inputKind": "model",
+          "schemaRef": "frames.recloser",
+          "required": true,
+          "position": 28,
+          "description": "重合器保护装置、动作序列和曲线引用模型。"
+        },
+        {
+          "id": "relay",
+          "alias": "relay",
+          "inputKind": "model",
+          "schemaRef": "frames.relay",
+          "required": true,
+          "position": 29,
+          "description": "继电器保护装置、整定和动作目标模型。"
+        },
+        {
+          "id": "monitor",
+          "alias": "monitor_input",
+          "inputKind": "model",
+          "schemaRef": "frames.monitor",
+          "required": true,
+          "position": 30,
+          "description": "持久 Monitor 定义、被测元件引用和采样模式。"
+        },
+        {
+          "id": "energy_meter",
+          "alias": "energy_meter_input",
+          "inputKind": "model",
+          "schemaRef": "frames.energy_meter",
+          "required": true,
+          "position": 31,
+          "description": "持久 EnergyMeter 定义、区域和寄存器配置。"
+        },
+        {
+          "id": "fault",
+          "alias": "fault",
+          "inputKind": "data",
+          "schemaRef": "frames.fault",
+          "required": true,
+          "position": 32,
+          "description": "可替换的故障工况与投退时刻行式数据。"
+        },
+        {
+          "id": "para",
+          "alias": "para",
+          "inputKind": "struct",
+          "schemaRef": "frames.para",
+          "required": true,
+          "position": 33,
+          "description": "零行或单行求解参数与结果选择配置。"
+        },
+        {
+          "id": "strategy",
+          "alias": "strategy",
+          "inputKind": "data",
+          "schemaRef": "frames.strategy",
+          "required": true,
+          "position": 34,
+          "description": "第 34 个 AOE 策略目录表；完整 arity 中必须提供，零行或 enabled=false 时走原生 QSTS。"
+        }
+      ],
+      "results": [
+        {
+          "id": "bus_voltage",
+          "name": "bus_voltage",
+          "schemaRef": "qsts_outputs.bus_voltage",
+          "description": "QSTS bus_voltage 结果合同。",
+          "recommended": true
+        },
+        {
+          "id": "bus_phase",
+          "name": "bus_phase",
+          "schemaRef": "qsts_outputs.bus_phase",
+          "description": "QSTS bus_phase 结果合同。",
+          "recommended": false
+        },
+        {
+          "id": "load_state",
+          "name": "load_state",
+          "schemaRef": "qsts_outputs.load_state",
+          "description": "QSTS load_state 结果合同。",
+          "recommended": false
+        },
+        {
+          "id": "generator_state",
+          "name": "generator_state",
+          "schemaRef": "qsts_outputs.generator_state",
+          "description": "QSTS generator_state 结果合同。",
+          "recommended": false
+        },
+        {
+          "id": "branch_flow",
+          "name": "branch_flow",
+          "schemaRef": "qsts_outputs.branch_flow",
+          "description": "QSTS branch_flow 结果合同。",
+          "recommended": false
+        },
+        {
+          "id": "source_flow",
+          "name": "source_flow",
+          "schemaRef": "qsts_outputs.source_flow",
+          "description": "QSTS source_flow 结果合同。",
+          "recommended": false
+        },
+        {
+          "id": "transformer_winding_flow",
+          "name": "transformer_winding_flow",
+          "schemaRef": "qsts_outputs.transformer_winding_flow",
+          "description": "QSTS transformer_winding_flow 结果合同。",
+          "recommended": false
+        },
+        {
+          "id": "conductor_flow",
+          "name": "conductor_flow",
+          "schemaRef": "qsts_outputs.conductor_flow",
+          "description": "QSTS conductor_flow 结果合同。",
+          "recommended": false
+        },
+        {
+          "id": "regulator_state",
+          "name": "regulator_state",
+          "schemaRef": "qsts_outputs.regulator_state",
+          "description": "QSTS regulator_state 结果合同。",
+          "recommended": false
+        },
+        {
+          "id": "capacitor_state",
+          "name": "capacitor_state",
+          "schemaRef": "qsts_outputs.capacitor_state",
+          "description": "QSTS capacitor_state 结果合同。",
+          "recommended": false
+        },
+        {
+          "id": "reactor_state",
+          "name": "reactor_state",
+          "schemaRef": "qsts_outputs.reactor_state",
+          "description": "QSTS reactor_state 结果合同。",
+          "recommended": false
+        },
+        {
+          "id": "ibr_state",
+          "name": "ibr_state",
+          "schemaRef": "qsts_outputs.ibr_state",
+          "description": "QSTS ibr_state 结果合同。",
+          "recommended": false
+        },
+        {
+          "id": "gfm_state",
+          "name": "gfm_state",
+          "schemaRef": "qsts_outputs.gfm_state",
+          "description": "QSTS gfm_state 结果合同。",
+          "recommended": false
+        },
+        {
+          "id": "violations",
+          "name": "violations",
+          "schemaRef": "qsts_outputs.violations",
+          "description": "QSTS violations 结果合同。",
+          "recommended": false
+        },
+        {
+          "id": "summary",
+          "name": "summary",
+          "schemaRef": "qsts_outputs.summary",
+          "description": "QSTS summary 结果合同。",
+          "recommended": false
+        },
+        {
+          "id": "storage_state",
+          "name": "storage_state",
+          "schemaRef": "qsts_outputs.storage_state",
+          "description": "QSTS storage_state 结果合同。",
+          "recommended": false
+        },
+        {
+          "id": "storage_controller_state",
+          "name": "storage_controller_state",
+          "schemaRef": "qsts_outputs.storage_controller_state",
+          "description": "QSTS storage_controller_state 结果合同。",
+          "recommended": false
+        },
+        {
+          "id": "switch_control_state",
+          "name": "switch_control_state",
+          "schemaRef": "qsts_outputs.switch_control_state",
+          "description": "QSTS switch_control_state 结果合同。",
+          "recommended": false
+        },
+        {
+          "id": "fuse_state",
+          "name": "fuse_state",
+          "schemaRef": "qsts_outputs.fuse_state",
+          "description": "QSTS fuse_state 结果合同。",
+          "recommended": false
+        },
+        {
+          "id": "recloser_state",
+          "name": "recloser_state",
+          "schemaRef": "qsts_outputs.recloser_state",
+          "description": "QSTS recloser_state 结果合同。",
+          "recommended": false
+        },
+        {
+          "id": "relay_state",
+          "name": "relay_state",
+          "schemaRef": "qsts_outputs.relay_state",
+          "description": "QSTS relay_state 结果合同。",
+          "recommended": false
+        },
+        {
+          "id": "fault_state",
+          "name": "fault_state",
+          "schemaRef": "qsts_outputs.fault_state",
+          "description": "QSTS fault_state 结果合同。",
+          "recommended": false
+        },
+        {
+          "id": "monitor",
+          "name": "monitor",
+          "schemaRef": "qsts_outputs.monitor",
+          "description": "QSTS monitor 结果合同。",
+          "recommended": false
+        },
+        {
+          "id": "monitor_save",
+          "name": "monitor_save",
+          "schemaRef": "qsts_outputs.monitor_save",
+          "description": "QSTS monitor_save 结果合同。",
+          "recommended": false
+        },
+        {
+          "id": "energy_meter",
+          "name": "energy_meter",
+          "schemaRef": "qsts_outputs.energy_meter",
+          "description": "QSTS energy_meter 结果合同。",
+          "recommended": false
+        },
+        {
+          "id": "meter_loss_breakdown",
+          "name": "meter_loss_breakdown",
+          "schemaRef": "qsts_outputs.meter_loss_breakdown",
+          "description": "QSTS meter_loss_breakdown 结果合同。",
+          "recommended": false
+        },
+        {
+          "id": "reliability",
+          "name": "reliability",
+          "schemaRef": "qsts_outputs.reliability",
+          "description": "QSTS reliability 结果合同。",
+          "recommended": false
+        },
+        {
+          "id": "meter_zone",
+          "name": "meter_zone",
+          "schemaRef": "qsts_outputs.meter_zone",
+          "description": "QSTS meter_zone 结果合同。",
+          "recommended": false
+        },
+        {
+          "id": "meter_phase_voltage",
+          "name": "meter_phase_voltage",
+          "schemaRef": "qsts_outputs.meter_phase_voltage",
+          "description": "QSTS meter_phase_voltage 结果合同。",
+          "recommended": false
+        },
+        {
+          "id": "meter_save",
+          "name": "meter_save",
+          "schemaRef": "qsts_outputs.meter_save",
+          "description": "QSTS meter_save 结果合同。",
+          "recommended": false
+        },
+        {
+          "id": "load_duration",
+          "name": "load_duration",
+          "schemaRef": "qsts_outputs.load_duration",
+          "description": "QSTS load_duration 结果合同。",
+          "recommended": false
+        },
+        {
+          "id": "execution_trace",
+          "name": "execution_trace",
+          "schemaRef": "qsts_outputs.execution_trace",
+          "description": "QSTS execution_trace 结果合同。",
+          "recommended": false
+        },
+        {
+          "id": "strategy_summary",
+          "name": "strategy_summary",
+          "schemaRef": "qsts_outputs.strategy_summary",
+          "description": "AOE 策略 strategy_summary 侧车；仅策略启用且显式请求时出现。",
+          "recommended": false
+        },
+        {
+          "id": "strategy_step",
+          "name": "strategy_step",
+          "schemaRef": "qsts_outputs.strategy_step",
+          "description": "AOE 策略 strategy_step 侧车；仅策略启用且显式请求时出现。",
+          "recommended": false
+        },
+        {
+          "id": "strategy_audit",
+          "name": "strategy_audit",
+          "schemaRef": "qsts_outputs.strategy_audit",
+          "description": "AOE 策略命令生命周期审计侧车；仅策略启用且显式请求时出现。",
+          "recommended": false
+        },
+        {
+          "id": "strategy_source",
+          "name": "strategy_source",
+          "schemaRef": "qsts_outputs.strategy_source",
+          "description": "AOE 策略包加载收据；显式请求时出现，无启用策略时为零行表。",
+          "recommended": false
+        }
+      ],
+      "resultConstraints": [
+        {
+          "type": "ordered_unique_selection",
+          "selector": "para.result",
+          "minimum": 1,
+          "bindingCount": "selected_result_count"
+        },
+        {
+          "type": "default_results",
+          "results": [
+            "bus_voltage"
+          ]
+        },
+        {
+          "type": "conditional_unavailable",
+          "result": "execution_trace",
+          "when": {
+            "input": "fault",
+            "nonEmpty": true
+          },
+          "unless": {
+            "input": "strategy",
+            "anyEnabledRow": {
+              "field": "enabled",
+              "default": true
+            }
+          }
+        }
+      ],
+      "ignoredParameters": {
+        "para": [
+          "algorithm"
+        ]
+      }
     },
     {
       "id": "qsts_newton",
@@ -1237,7 +2218,9 @@
       "description": "在 QSTS 时钟上以 Newton-Raphson 执行曲线、控制、保护和计量。",
       "differences": [
         "每个时点使用通用 Newton 潮流并需要稀疏求解后端。",
-        "用户选择该算法时必须保留对应函数名，禁止在目录层改写为另一 QSTS 算法。"
+        "用户选择该算法时必须保留对应函数名，禁止在目录层改写为另一 QSTS 算法。",
+        "启用第 34 个 AOE 策略表时，非空 fault 与 execution_trace 可同时请求；故障候选不可用时保护优先并取消旧解挂起命令。",
+        "固定使用函数名对应算法；忽略 para.algorithm，该字段不能切换算法。"
       ],
       "inputs": [
         {
@@ -1503,7 +2486,7 @@
         },
         {
           "id": "monitor",
-          "alias": "monitor",
+          "alias": "monitor_input",
           "inputKind": "model",
           "schemaRef": "frames.monitor",
           "required": true,
@@ -1512,7 +2495,7 @@
         },
         {
           "id": "energy_meter",
-          "alias": "energy_meter",
+          "alias": "energy_meter_input",
           "inputKind": "model",
           "schemaRef": "frames.energy_meter",
           "required": true,
@@ -1536,6 +2519,15 @@
           "required": true,
           "position": 33,
           "description": "零行或单行求解参数与结果选择配置。"
+        },
+        {
+          "id": "strategy",
+          "alias": "strategy",
+          "inputKind": "data",
+          "schemaRef": "frames.strategy",
+          "required": true,
+          "position": 34,
+          "description": "第 34 个 AOE 策略目录表；完整 arity 中必须提供，零行或 enabled=false 时走原生 QSTS。"
         }
       ],
       "results": [
@@ -1762,6 +2754,34 @@
           "schemaRef": "qsts_outputs.execution_trace",
           "description": "QSTS execution_trace 结果合同。",
           "recommended": false
+        },
+        {
+          "id": "strategy_summary",
+          "name": "strategy_summary",
+          "schemaRef": "qsts_outputs.strategy_summary",
+          "description": "AOE 策略 strategy_summary 侧车；仅策略启用且显式请求时出现。",
+          "recommended": false
+        },
+        {
+          "id": "strategy_step",
+          "name": "strategy_step",
+          "schemaRef": "qsts_outputs.strategy_step",
+          "description": "AOE 策略 strategy_step 侧车；仅策略启用且显式请求时出现。",
+          "recommended": false
+        },
+        {
+          "id": "strategy_audit",
+          "name": "strategy_audit",
+          "schemaRef": "qsts_outputs.strategy_audit",
+          "description": "AOE 策略命令生命周期审计侧车；仅策略启用且显式请求时出现。",
+          "recommended": false
+        },
+        {
+          "id": "strategy_source",
+          "name": "strategy_source",
+          "schemaRef": "qsts_outputs.strategy_source",
+          "description": "AOE 策略包加载收据；显式请求时出现，无启用策略时为零行表。",
+          "recommended": false
         }
       ],
       "resultConstraints": [
@@ -1783,9 +2803,21 @@
           "when": {
             "input": "fault",
             "nonEmpty": true
+          },
+          "unless": {
+            "input": "strategy",
+            "anyEnabledRow": {
+              "field": "enabled",
+              "default": true
+            }
           }
         }
-      ]
+      ],
+      "ignoredParameters": {
+        "para": [
+          "algorithm"
+        ]
+      }
     },
     {
       "id": "harmonic_study",
@@ -1979,10 +3011,10 @@
         },
         {
           "id": "monitor",
-          "alias": "monitor",
+          "alias": "monitor_input",
           "inputKind": "model",
           "schemaRef": "frames.monitor",
-          "required": false,
+          "required": true,
           "position": 21,
           "description": "持久 Monitor 定义和被测元件引用；零行表示不配置。"
         },
@@ -2254,7 +3286,7 @@
         },
         {
           "id": "fault",
-          "alias": "fault",
+          "alias": "fault_input",
           "inputKind": "data",
           "schemaRef": "frames.fault",
           "required": true,
@@ -3907,11 +4939,11 @@
       "id": "network_dynamics",
       "function": "ds_network_dynamics",
       "family": "dynamics",
-      "title": "网络动态 V12",
-      "description": "执行支持 Storage、Generator、PV、电机、故障、保护、控制和 FRT 的完整 RMS/phasor 网络动态研究。",
+      "title": "统一网络动态门面",
+      "description": "执行支持 Storage、Generator、PV、电机、故障、保护、控制、FRT 和 Monitor 的完整 RMS/phasor 网络动态研究；带 Snapshot 交接组时返回有所有者和来源证据的 GFM V14 结果。",
       "differences": [
-        "返回 15 张带 time_s 与 sequence 的 V12 结果并接受独立 fault 生命周期数据。",
-        "与兼容电机入口不同，本门面允许非空 Storage 并提供完整设备与保护审计结果。"
+        "统一入口的规范调用使用 35 个输入并返回 18 类可选结果；运行时继续兼容 V12 的 29 输入/15 结果和 V13 的 30 输入/16 结果调用。",
+        "与兼容电机入口不同，本门面允许非空 Storage，并通过末尾五张交接表锁定精确线路模型、Snapshot 检查点、控制状态和 GFM 来源。"
       ],
       "inputs": [
         {
@@ -4105,7 +5137,7 @@
         },
         {
           "id": "event",
-          "alias": "event",
+          "alias": "event_input",
           "inputKind": "data",
           "schemaRef": "analysis_inputs.dynamic_event",
           "required": true,
@@ -4174,6 +5206,60 @@
           "required": true,
           "position": 29,
           "description": "零行或单行潮流参数、基频和结果选择配置。"
+        },
+        {
+          "id": "monitor",
+          "alias": "monitor_input",
+          "inputKind": "model",
+          "schemaRef": "frames.monitor",
+          "required": true,
+          "position": 30,
+          "description": "Dynamic V13 的 PVSystem/Storage mode 0、1、3 Monitor 定义。"
+        },
+        {
+          "id": "handoff_bus_phase",
+          "alias": "handoff_bus_phase",
+          "inputKind": "data",
+          "schemaRef": "analysis_inputs.dynamic_handoff_bus_phase",
+          "required": true,
+          "position": 31,
+          "description": "最终成功 Snapshot 检查点的逐母线逐相复电压。"
+        },
+        {
+          "id": "handoff_storage_state",
+          "alias": "handoff_storage_state",
+          "inputKind": "data",
+          "schemaRef": "analysis_inputs.dynamic_handoff_storage_state",
+          "required": true,
+          "position": 32,
+          "description": "最终成功 Snapshot 检查点的唯一 GFM Storage 能量与调度状态。"
+        },
+        {
+          "id": "handoff_control_state",
+          "alias": "handoff_control_state",
+          "inputKind": "data",
+          "schemaRef": "analysis_inputs.dynamic_handoff_control_state",
+          "required": true,
+          "position": 33,
+          "description": "最终成功 Snapshot 检查点的开关、调压器和电容器控制状态。"
+        },
+        {
+          "id": "prelude_island_status",
+          "alias": "prelude_island_status",
+          "inputKind": "data",
+          "schemaRef": "analysis_inputs.dynamic_prelude_island_status",
+          "required": true,
+          "position": 34,
+          "description": "Dynamic 前两个 Snapshot 屏障的权威逐孤岛求解状态。"
+        },
+        {
+          "id": "dynamic_handoff",
+          "alias": "dynamic_handoff",
+          "inputKind": "data",
+          "schemaRef": "analysis_inputs.dynamic_handoff",
+          "required": true,
+          "position": 35,
+          "description": "锁定检查点、所有者、精确线路模型、近似模型和源修订版的一行 V14 交接证书。"
         }
       ],
       "results": [
@@ -4280,6 +5366,27 @@
           "name": "device_protection_connection",
           "schemaRef": "result_frames.network_dynamic_v12_device_protection_connection",
           "description": "网络动态 V12 device_protection_connection 长表。",
+          "recommended": false
+        },
+        {
+          "id": "monitor",
+          "name": "monitor",
+          "schemaRef": "result_frames.qsts_monitor",
+          "description": "网络动态 V13 Monitor 长表。",
+          "recommended": false
+        },
+        {
+          "id": "gfm_state",
+          "name": "gfm_state",
+          "schemaRef": "result_frames.network_dynamic_v14_gfm_state",
+          "description": "网络动态 V14 的 GFM 所有者、状态、限幅和来源证据长表。",
+          "recommended": false
+        },
+        {
+          "id": "island_status",
+          "name": "island_status",
+          "schemaRef": "execution_outputs.island_status",
+          "description": "Snapshot 前奏与 Dynamic 期间的权威逐孤岛结果和容量终止证据。",
           "recommended": false
         }
       ],
@@ -4500,7 +5607,7 @@
         },
         {
           "id": "event",
-          "alias": "event",
+          "alias": "event_input",
           "inputKind": "data",
           "schemaRef": "analysis_inputs.dynamic_event",
           "required": true,
@@ -4601,13 +5708,768 @@
       ]
     },
     {
-      "id": "static_power_flow",
-      "function": "ds_pf",
-      "family": "static_power_flow",
-      "title": "通用静态潮流",
-      "description": "默认采用 Normal 电流注入 current_injection，可显式选择完整雅可比算法。",
+      "id": "execution_plan",
+      "function": "ds_execution_plan",
+      "family": "execution_plan",
+      "title": "统一 DSS 执行计划",
+      "description": "从路径无关 DataFrame 重放一个或多个 Solve；para.solver 选择固定 Normal、辐射状或兼容矩阵路由。",
       "differences": [
-        "algorithm 省略时继承源设置，否则使用 Normal；normal 与 current_injection 同义。"
+        "保留 epoch 顺序、typed continuation、运行期 mutation、控制/保护/计量状态和 post-solve 动作。",
+        "solver 可省略；normal/radial 固定算法并拒绝冲突，旧 newton 为 Normal/Newton 兼容矩阵路由。省略 solver 时显式 algorithm=radial 进入辐射状，其余按显式算法、DSS 源设置、Normal 默认值选择。",
+        "island_status 和 solve_attempt 仅由矩阵 authoritative buffered 路径提供；该路径不提供 execution_trace。"
+      ],
+      "inputs": [
+        {
+          "id": "bus",
+          "alias": "bus",
+          "inputKind": "model",
+          "schemaRef": "execution_inputs.bus",
+          "required": true,
+          "position": 1,
+          "description": "按 epoch_index 分组的 bus 投影表。"
+        },
+        {
+          "id": "line",
+          "alias": "line",
+          "inputKind": "model",
+          "schemaRef": "execution_inputs.line",
+          "required": true,
+          "position": 2,
+          "description": "按 epoch_index 分组的 line 投影表。"
+        },
+        {
+          "id": "linecode",
+          "alias": "linecode",
+          "inputKind": "model",
+          "schemaRef": "execution_inputs.linecode",
+          "required": true,
+          "position": 3,
+          "description": "按 epoch_index 分组的 linecode 投影表。"
+        },
+        {
+          "id": "load",
+          "alias": "load",
+          "inputKind": "model",
+          "schemaRef": "execution_inputs.load",
+          "required": true,
+          "position": 4,
+          "description": "按 epoch_index 分组的 load 投影表。"
+        },
+        {
+          "id": "transformer",
+          "alias": "transformer",
+          "inputKind": "model",
+          "schemaRef": "execution_inputs.transformer",
+          "required": true,
+          "position": 5,
+          "description": "按 epoch_index 分组的 transformer 投影表。"
+        },
+        {
+          "id": "voltage_source",
+          "alias": "voltage_source",
+          "inputKind": "model",
+          "schemaRef": "execution_inputs.voltage_source",
+          "required": true,
+          "position": 6,
+          "description": "按 epoch_index 分组的 voltage_source 投影表。"
+        },
+        {
+          "id": "motor",
+          "alias": "motor",
+          "inputKind": "model",
+          "schemaRef": "execution_inputs.motor",
+          "required": true,
+          "position": 7,
+          "description": "按 epoch_index 分组的 motor 投影表。"
+        },
+        {
+          "id": "transformer_winding",
+          "alias": "transformer_winding",
+          "inputKind": "model",
+          "schemaRef": "execution_inputs.transformer_winding",
+          "required": true,
+          "position": 8,
+          "description": "按 epoch_index 分组的 transformer_winding 投影表。"
+        },
+        {
+          "id": "transformer_impedance",
+          "alias": "transformer_impedance",
+          "inputKind": "model",
+          "schemaRef": "execution_inputs.transformer_impedance",
+          "required": true,
+          "position": 9,
+          "description": "按 epoch_index 分组的 transformer_impedance 投影表。"
+        },
+        {
+          "id": "current_source",
+          "alias": "current_source",
+          "inputKind": "model",
+          "schemaRef": "execution_inputs.current_source",
+          "required": true,
+          "position": 10,
+          "description": "按 epoch_index 分组的 current_source 投影表。"
+        },
+        {
+          "id": "generator",
+          "alias": "generator",
+          "inputKind": "model",
+          "schemaRef": "execution_inputs.generator",
+          "required": true,
+          "position": 11,
+          "description": "按 epoch_index 分组的 generator 投影表。"
+        },
+        {
+          "id": "ibr",
+          "alias": "ibr",
+          "inputKind": "model",
+          "schemaRef": "execution_inputs.ibr",
+          "required": true,
+          "position": 12,
+          "description": "按 epoch_index 分组的 ibr 投影表。"
+        },
+        {
+          "id": "switch",
+          "alias": "switch",
+          "inputKind": "model",
+          "schemaRef": "execution_inputs.switch",
+          "required": true,
+          "position": 13,
+          "description": "按 epoch_index 分组的 switch 投影表。"
+        },
+        {
+          "id": "shunt",
+          "alias": "shunt",
+          "inputKind": "model",
+          "schemaRef": "execution_inputs.shunt",
+          "required": true,
+          "position": 14,
+          "description": "按 epoch_index 分组的 shunt 投影表。"
+        },
+        {
+          "id": "capacitor",
+          "alias": "capacitor",
+          "inputKind": "model",
+          "schemaRef": "execution_inputs.capacitor",
+          "required": true,
+          "position": 15,
+          "description": "按 epoch_index 分组的 capacitor 投影表。"
+        },
+        {
+          "id": "reactor",
+          "alias": "reactor",
+          "inputKind": "model",
+          "schemaRef": "execution_inputs.reactor",
+          "required": true,
+          "position": 16,
+          "description": "按 epoch_index 分组的 reactor 投影表。"
+        },
+        {
+          "id": "spectrum",
+          "alias": "spectrum",
+          "inputKind": "model",
+          "schemaRef": "execution_inputs.spectrum",
+          "required": true,
+          "position": 17,
+          "description": "按 epoch_index 分组的 spectrum 投影表。"
+        },
+        {
+          "id": "control_profile",
+          "alias": "control_profile",
+          "inputKind": "model",
+          "schemaRef": "execution_inputs.control_profile",
+          "required": true,
+          "position": 18,
+          "description": "按 epoch_index 分组的 control_profile 投影表。"
+        },
+        {
+          "id": "xy_curve",
+          "alias": "xy_curve",
+          "inputKind": "model",
+          "schemaRef": "execution_inputs.xy_curve",
+          "required": true,
+          "position": 19,
+          "description": "按 epoch_index 分组的 xy_curve 投影表。"
+        },
+        {
+          "id": "storage",
+          "alias": "storage",
+          "inputKind": "model",
+          "schemaRef": "execution_inputs.storage",
+          "required": true,
+          "position": 20,
+          "description": "按 epoch_index 分组的 storage 投影表。"
+        },
+        {
+          "id": "solution",
+          "alias": "solution",
+          "inputKind": "data",
+          "schemaRef": "execution_inputs.solution",
+          "required": true,
+          "position": 21,
+          "description": "按 epoch_index 分组的 solution 投影表。"
+        },
+        {
+          "id": "load_shape",
+          "alias": "load_shape",
+          "inputKind": "data",
+          "schemaRef": "execution_inputs.load_shape",
+          "required": true,
+          "position": 22,
+          "description": "按 epoch_index 分组的 load_shape 投影表。"
+        },
+        {
+          "id": "shape_assignment",
+          "alias": "shape_assignment",
+          "inputKind": "model",
+          "schemaRef": "execution_inputs.shape_assignment",
+          "required": true,
+          "position": 23,
+          "description": "按 epoch_index 分组的 shape_assignment 投影表。"
+        },
+        {
+          "id": "storage_controller",
+          "alias": "storage_controller",
+          "inputKind": "model",
+          "schemaRef": "execution_inputs.storage_controller",
+          "required": true,
+          "position": 24,
+          "description": "按 epoch_index 分组的 storage_controller 投影表。"
+        },
+        {
+          "id": "switch_control",
+          "alias": "switch_control",
+          "inputKind": "model",
+          "schemaRef": "execution_inputs.switch_control",
+          "required": true,
+          "position": 25,
+          "description": "按 epoch_index 分组的 switch_control 投影表。"
+        },
+        {
+          "id": "tcc_curve",
+          "alias": "tcc_curve",
+          "inputKind": "data",
+          "schemaRef": "execution_inputs.tcc_curve",
+          "required": true,
+          "position": 26,
+          "description": "按 epoch_index 分组的 tcc_curve 投影表。"
+        },
+        {
+          "id": "fuse",
+          "alias": "fuse",
+          "inputKind": "model",
+          "schemaRef": "execution_inputs.fuse",
+          "required": true,
+          "position": 27,
+          "description": "按 epoch_index 分组的 fuse 投影表。"
+        },
+        {
+          "id": "recloser",
+          "alias": "recloser",
+          "inputKind": "model",
+          "schemaRef": "execution_inputs.recloser",
+          "required": true,
+          "position": 28,
+          "description": "按 epoch_index 分组的 recloser 投影表。"
+        },
+        {
+          "id": "relay",
+          "alias": "relay",
+          "inputKind": "model",
+          "schemaRef": "execution_inputs.relay",
+          "required": true,
+          "position": 29,
+          "description": "按 epoch_index 分组的 relay 投影表。"
+        },
+        {
+          "id": "monitor",
+          "alias": "monitor_input",
+          "inputKind": "model",
+          "schemaRef": "execution_inputs.monitor",
+          "required": true,
+          "position": 30,
+          "description": "按 epoch_index 分组的 monitor 投影表。"
+        },
+        {
+          "id": "energy_meter",
+          "alias": "energy_meter_input",
+          "inputKind": "model",
+          "schemaRef": "execution_inputs.energy_meter",
+          "required": true,
+          "position": 31,
+          "description": "按 epoch_index 分组的 energy_meter 投影表。"
+        },
+        {
+          "id": "fault",
+          "alias": "fault",
+          "inputKind": "data",
+          "schemaRef": "execution_inputs.fault",
+          "required": true,
+          "position": 32,
+          "description": "按 epoch_index 分组的 fault 投影表。"
+        },
+        {
+          "id": "execution_epoch",
+          "alias": "execution_epoch",
+          "inputKind": "data",
+          "schemaRef": "execution_inputs.execution_epoch",
+          "required": true,
+          "position": 33,
+          "description": "DSS 执行计划的 execution_epoch 有序生命周期数据。"
+        },
+        {
+          "id": "execution_setting",
+          "alias": "execution_setting",
+          "inputKind": "data",
+          "schemaRef": "execution_inputs.execution_setting",
+          "required": true,
+          "position": 34,
+          "description": "DSS 执行计划的 execution_setting 有序生命周期数据。"
+        },
+        {
+          "id": "execution_mutation",
+          "alias": "execution_mutation",
+          "inputKind": "data",
+          "schemaRef": "execution_inputs.execution_mutation",
+          "required": true,
+          "position": 35,
+          "description": "DSS 执行计划的 execution_mutation 有序生命周期数据。"
+        },
+        {
+          "id": "post_solve_action",
+          "alias": "post_solve_action",
+          "inputKind": "data",
+          "schemaRef": "execution_inputs.post_solve_action",
+          "required": true,
+          "position": 36,
+          "description": "DSS 执行计划的 post_solve_action 有序生命周期数据。"
+        },
+        {
+          "id": "execution_reference",
+          "alias": "execution_reference",
+          "inputKind": "data",
+          "schemaRef": "execution_inputs.execution_reference",
+          "required": true,
+          "position": 37,
+          "description": "DSS 执行计划的 execution_reference 有序生命周期数据。"
+        },
+        {
+          "id": "execution_event",
+          "alias": "execution_event",
+          "inputKind": "data",
+          "schemaRef": "execution_inputs.execution_event",
+          "required": true,
+          "position": 38,
+          "description": "DSS 执行计划的 execution_event 有序生命周期数据。"
+        },
+        {
+          "id": "projection_diagnostic",
+          "alias": "projection_diagnostic",
+          "inputKind": "data",
+          "schemaRef": "execution_inputs.projection_diagnostic",
+          "required": true,
+          "position": 39,
+          "description": "DSS 执行计划的 projection_diagnostic 有序生命周期数据。"
+        },
+        {
+          "id": "para",
+          "alias": "para",
+          "inputKind": "struct",
+          "schemaRef": "execution_inputs.para",
+          "required": true,
+          "position": 40,
+          "description": "求解参数和有序结果选择。"
+        }
+      ],
+      "results": [
+        {
+          "id": "bus_voltage",
+          "name": "bus_voltage",
+          "schemaRef": "execution_outputs.bus_voltage",
+          "description": "带 epoch_index 和 solve_event_sequence 的 bus_voltage 结果。",
+          "recommended": false
+        },
+        {
+          "id": "bus_phase",
+          "name": "bus_phase",
+          "schemaRef": "execution_outputs.bus_phase",
+          "description": "带 epoch_index 和 solve_event_sequence 的 bus_phase 结果。",
+          "recommended": true
+        },
+        {
+          "id": "load_state",
+          "name": "load_state",
+          "schemaRef": "execution_outputs.load_state",
+          "description": "带 epoch_index 和 solve_event_sequence 的 load_state 结果。",
+          "recommended": false
+        },
+        {
+          "id": "generator_state",
+          "name": "generator_state",
+          "schemaRef": "execution_outputs.generator_state",
+          "description": "带 epoch_index 和 solve_event_sequence 的 generator_state 结果。",
+          "recommended": false
+        },
+        {
+          "id": "branch_flow",
+          "name": "branch_flow",
+          "schemaRef": "execution_outputs.branch_flow",
+          "description": "带 epoch_index 和 solve_event_sequence 的 branch_flow 结果。",
+          "recommended": false
+        },
+        {
+          "id": "source_flow",
+          "name": "source_flow",
+          "schemaRef": "execution_outputs.source_flow",
+          "description": "带 epoch_index 和 solve_event_sequence 的 source_flow 结果。",
+          "recommended": false
+        },
+        {
+          "id": "transformer_winding_flow",
+          "name": "transformer_winding_flow",
+          "schemaRef": "execution_outputs.transformer_winding_flow",
+          "description": "带 epoch_index 和 solve_event_sequence 的 transformer_winding_flow 结果。",
+          "recommended": false
+        },
+        {
+          "id": "conductor_flow",
+          "name": "conductor_flow",
+          "schemaRef": "execution_outputs.conductor_flow",
+          "description": "带 epoch_index 和 solve_event_sequence 的 conductor_flow 结果。",
+          "recommended": false
+        },
+        {
+          "id": "regulator_state",
+          "name": "regulator_state",
+          "schemaRef": "execution_outputs.regulator_state",
+          "description": "带 epoch_index 和 solve_event_sequence 的 regulator_state 结果。",
+          "recommended": false
+        },
+        {
+          "id": "capacitor_state",
+          "name": "capacitor_state",
+          "schemaRef": "execution_outputs.capacitor_state",
+          "description": "带 epoch_index 和 solve_event_sequence 的 capacitor_state 结果。",
+          "recommended": false
+        },
+        {
+          "id": "reactor_state",
+          "name": "reactor_state",
+          "schemaRef": "execution_outputs.reactor_state",
+          "description": "带 epoch_index 和 solve_event_sequence 的 reactor_state 结果。",
+          "recommended": false
+        },
+        {
+          "id": "ibr_state",
+          "name": "ibr_state",
+          "schemaRef": "execution_outputs.ibr_state",
+          "description": "带 epoch_index 和 solve_event_sequence 的 ibr_state 结果。",
+          "recommended": false
+        },
+        {
+          "id": "gfm_state",
+          "name": "gfm_state",
+          "schemaRef": "execution_outputs.gfm_state",
+          "description": "带 epoch_index 和 solve_event_sequence 的 gfm_state 结果。",
+          "recommended": false
+        },
+        {
+          "id": "violations",
+          "name": "violations",
+          "schemaRef": "execution_outputs.violations",
+          "description": "带 epoch_index 和 solve_event_sequence 的 violations 结果。",
+          "recommended": false
+        },
+        {
+          "id": "summary",
+          "name": "summary",
+          "schemaRef": "execution_outputs.summary",
+          "description": "带 epoch_index 和 solve_event_sequence 的 summary 结果。",
+          "recommended": false
+        },
+        {
+          "id": "storage_state",
+          "name": "storage_state",
+          "schemaRef": "execution_outputs.storage_state",
+          "description": "带 epoch_index 和 solve_event_sequence 的 storage_state 结果。",
+          "recommended": false
+        },
+        {
+          "id": "storage_controller_state",
+          "name": "storage_controller_state",
+          "schemaRef": "execution_outputs.storage_controller_state",
+          "description": "带 epoch_index 和 solve_event_sequence 的 storage_controller_state 结果。",
+          "recommended": false
+        },
+        {
+          "id": "switch_control_state",
+          "name": "switch_control_state",
+          "schemaRef": "execution_outputs.switch_control_state",
+          "description": "带 epoch_index 和 solve_event_sequence 的 switch_control_state 结果。",
+          "recommended": false
+        },
+        {
+          "id": "fuse_state",
+          "name": "fuse_state",
+          "schemaRef": "execution_outputs.fuse_state",
+          "description": "带 epoch_index 和 solve_event_sequence 的 fuse_state 结果。",
+          "recommended": false
+        },
+        {
+          "id": "recloser_state",
+          "name": "recloser_state",
+          "schemaRef": "execution_outputs.recloser_state",
+          "description": "带 epoch_index 和 solve_event_sequence 的 recloser_state 结果。",
+          "recommended": false
+        },
+        {
+          "id": "relay_state",
+          "name": "relay_state",
+          "schemaRef": "execution_outputs.relay_state",
+          "description": "带 epoch_index 和 solve_event_sequence 的 relay_state 结果。",
+          "recommended": false
+        },
+        {
+          "id": "fault_state",
+          "name": "fault_state",
+          "schemaRef": "execution_outputs.fault_state",
+          "description": "带 epoch_index 和 solve_event_sequence 的 fault_state 结果。",
+          "recommended": false
+        },
+        {
+          "id": "monitor",
+          "name": "monitor",
+          "schemaRef": "execution_outputs.monitor",
+          "description": "带 epoch_index 和 solve_event_sequence 的 monitor 结果。",
+          "recommended": false
+        },
+        {
+          "id": "monitor_save",
+          "name": "monitor_save",
+          "schemaRef": "execution_outputs.monitor_save",
+          "description": "带 epoch_index 和 solve_event_sequence 的 monitor_save 结果。",
+          "recommended": false
+        },
+        {
+          "id": "energy_meter",
+          "name": "energy_meter",
+          "schemaRef": "execution_outputs.energy_meter",
+          "description": "带 epoch_index 和 solve_event_sequence 的 energy_meter 结果。",
+          "recommended": false
+        },
+        {
+          "id": "meter_loss_breakdown",
+          "name": "meter_loss_breakdown",
+          "schemaRef": "execution_outputs.meter_loss_breakdown",
+          "description": "带 epoch_index 和 solve_event_sequence 的 meter_loss_breakdown 结果。",
+          "recommended": false
+        },
+        {
+          "id": "reliability",
+          "name": "reliability",
+          "schemaRef": "execution_outputs.reliability",
+          "description": "带 epoch_index 和 solve_event_sequence 的 reliability 结果。",
+          "recommended": false
+        },
+        {
+          "id": "meter_zone",
+          "name": "meter_zone",
+          "schemaRef": "execution_outputs.meter_zone",
+          "description": "带 epoch_index 和 solve_event_sequence 的 meter_zone 结果。",
+          "recommended": false
+        },
+        {
+          "id": "meter_phase_voltage",
+          "name": "meter_phase_voltage",
+          "schemaRef": "execution_outputs.meter_phase_voltage",
+          "description": "带 epoch_index 和 solve_event_sequence 的 meter_phase_voltage 结果。",
+          "recommended": false
+        },
+        {
+          "id": "meter_save",
+          "name": "meter_save",
+          "schemaRef": "execution_outputs.meter_save",
+          "description": "带 epoch_index 和 solve_event_sequence 的 meter_save 结果。",
+          "recommended": false
+        },
+        {
+          "id": "load_duration",
+          "name": "load_duration",
+          "schemaRef": "execution_outputs.load_duration",
+          "description": "带 epoch_index 和 solve_event_sequence 的 load_duration 结果。",
+          "recommended": false
+        },
+        {
+          "id": "execution_trace",
+          "name": "execution_trace",
+          "schemaRef": "execution_outputs.execution_trace",
+          "description": "带 epoch_index 和 solve_event_sequence 的 execution_trace 结果。",
+          "recommended": false
+        },
+        {
+          "id": "diagnostics",
+          "name": "diagnostics",
+          "schemaRef": "execution_outputs.diagnostics",
+          "description": "带 epoch_index 和 solve_event_sequence 的 diagnostics 结果。",
+          "recommended": false
+        },
+        {
+          "id": "events",
+          "name": "events",
+          "schemaRef": "execution_outputs.events",
+          "description": "带 epoch_index 和 solve_event_sequence 的 events 结果。",
+          "recommended": false
+        },
+        {
+          "id": "island_status",
+          "name": "island_status",
+          "schemaRef": "execution_outputs.island_status",
+          "description": "每个 epoch、step 和 island 的权威 Newton 求解状态及 GFM 限幅证据。",
+          "recommended": false
+        },
+        {
+          "id": "solve_attempt",
+          "name": "solve_attempt",
+          "schemaRef": "execution_outputs.solve_attempt",
+          "description": "每个源 Solve 尝试的权威发布状态、恢复方式和 continuation 来源。",
+          "recommended": false
+        }
+      ],
+      "resultConstraints": [
+        {
+          "type": "ordered_unique_selection",
+          "selector": "para.result",
+          "minimum": 1,
+          "bindingCount": "selected_result_count"
+        },
+        {
+          "type": "default_results",
+          "results": [
+            "bus_phase"
+          ]
+        }
+      ],
+      "resultAvailability": {
+        "default": "bus_phase",
+        "solverInput": "para.solver",
+        "island_status": {
+          "solver": [
+            "normal",
+            "newton"
+          ],
+          "mode": [
+            "snapshot",
+            "daily",
+            "yearly",
+            "duty",
+            "peakday",
+            "ld1",
+            "ld2"
+          ],
+          "solveKind": [
+            "SnapshotOrQsts"
+          ],
+          "buffering": "authoritative"
+        },
+        "solve_attempt": {
+          "solver": [
+            "normal",
+            "newton"
+          ],
+          "mode": [
+            "snapshot",
+            "daily",
+            "yearly",
+            "duty",
+            "peakday",
+            "ld1",
+            "ld2"
+          ],
+          "solveKind": [
+            "SnapshotOrQsts"
+          ],
+          "buffering": "authoritative"
+        },
+        "execution_trace": {
+          "buffering": [
+            "streaming"
+          ],
+          "unavailableWhen": [
+            "island_status_requested",
+            "solve_attempt_requested",
+            "plan_requires_island_status_v2"
+          ],
+          "diagnostic": "TENSOREVAL.DSS.EXECUTION.RESULT_UNAVAILABLE"
+        },
+        "ordinary": {
+          "solver": [
+            "normal",
+            "radial",
+            "newton"
+          ],
+          "solveKind": [
+            "SnapshotOrQsts"
+          ],
+          "buffering": "streaming",
+          "excludeResults": [
+            "island_status",
+            "solve_attempt"
+          ]
+        },
+        "authoritativeBuffered": {
+          "triggerAny": [
+            "island_status_requested",
+            "solve_attempt_requested",
+            "plan_requires_island_status_v2"
+          ],
+          "solver": [
+            "normal",
+            "newton"
+          ],
+          "solveKind": [
+            "SnapshotOrQsts"
+          ],
+          "buffering": "authoritative",
+          "unavailableResults": [
+            "execution_trace"
+          ]
+        },
+        "directFault": {
+          "solver": [
+            "normal",
+            "radial",
+            "newton"
+          ],
+          "solveKind": [
+            "DirectFault"
+          ],
+          "results": [
+            "bus_voltage",
+            "bus_phase",
+            "branch_flow",
+            "fault_state",
+            "execution_trace",
+            "diagnostics",
+            "events"
+          ],
+          "diagnostic": "TENSOREVAL.DSS.EXECUTION.RESULT_UNAVAILABLE"
+        },
+        "solverWhenOmitted": {
+          "algorithmInput": "para.algorithm",
+          "algorithmNormalization": "trim_ascii_case_insensitive",
+          "radial": "radial",
+          "otherwise": "newton"
+        }
+      }
+    },
+    {
+      "id": "harmonic_execution_plan",
+      "function": "ds_harmonic_execution_plan",
+      "family": "harmonics",
+      "title": "DSS Harmonic/HarmonicT 执行计划",
+      "description": "从路径无关 DataFrame 执行整数谐波或任意非整数频率扫描。",
+      "differences": [
+        "frequency_axis 逐点保存实际 frequency_order；不会用整数 h_max 近似非整数频扫。",
+        "保留基波初始化、Spectrum、Monitor 和 MonitorSave。"
       ],
       "inputs": [
         {
@@ -4617,7 +6479,7 @@
           "schemaRef": "frames.bus",
           "required": true,
           "position": 1,
-          "description": "母线、相别和电压约束模型。"
+          "description": "bus 网络模型。"
         },
         {
           "id": "line",
@@ -4626,7 +6488,7 @@
           "schemaRef": "frames.line",
           "required": true,
           "position": 2,
-          "description": "线路端点、导体映射和线路引用模型。"
+          "description": "line 网络模型。"
         },
         {
           "id": "linecode",
@@ -4635,7 +6497,7 @@
           "schemaRef": "frames.linecode",
           "required": true,
           "position": 3,
-          "description": "线路阻抗与并联导纳参数模型。"
+          "description": "linecode 网络模型。"
         },
         {
           "id": "load",
@@ -4644,7 +6506,7 @@
           "schemaRef": "frames.load",
           "required": true,
           "position": 4,
-          "description": "负荷设备及其稳态电气模型。"
+          "description": "load 网络模型。"
         },
         {
           "id": "transformer",
@@ -4653,7 +6515,7 @@
           "schemaRef": "frames.transformer",
           "required": true,
           "position": 5,
-          "description": "变压器设备与基本额定参数模型。"
+          "description": "transformer 网络模型。"
         },
         {
           "id": "voltage_source",
@@ -4662,7 +6524,7 @@
           "schemaRef": "frames.voltage_source",
           "required": true,
           "position": 6,
-          "description": "电压源设备及源阻抗模型。"
+          "description": "voltage_source 网络模型。"
         },
         {
           "id": "motor",
@@ -4671,7 +6533,7 @@
           "schemaRef": "frames.motor",
           "required": true,
           "position": 7,
-          "description": "电动机设备及静态、动态基础参数模型。"
+          "description": "motor 网络模型。"
         },
         {
           "id": "transformer_winding",
@@ -4680,7 +6542,7 @@
           "schemaRef": "frames.transformer_winding",
           "required": true,
           "position": 8,
-          "description": "多绕组变压器绕组身份、连接和分接模型。"
+          "description": "transformer_winding 网络模型。"
         },
         {
           "id": "transformer_impedance",
@@ -4689,7 +6551,7 @@
           "schemaRef": "frames.transformer_impedance",
           "required": true,
           "position": 9,
-          "description": "多绕组变压器绕组对短路阻抗关系模型。"
+          "description": "transformer_impedance 网络模型。"
         },
         {
           "id": "current_source",
@@ -4698,7 +6560,7 @@
           "schemaRef": "frames.current_source",
           "required": true,
           "position": 10,
-          "description": "电流源设备模型。"
+          "description": "current_source 网络模型。"
         },
         {
           "id": "generator",
@@ -4707,7 +6569,7 @@
           "schemaRef": "frames.generator",
           "required": true,
           "position": 11,
-          "description": "同步发电机设备、限值和控制模型。"
+          "description": "generator 网络模型。"
         },
         {
           "id": "ibr",
@@ -4716,7 +6578,7 @@
           "schemaRef": "frames.ibr",
           "required": true,
           "position": 12,
-          "description": "逆变器资源设备及控制引用模型。"
+          "description": "ibr 网络模型。"
         },
         {
           "id": "switch",
@@ -4725,7 +6587,7 @@
           "schemaRef": "frames.switch",
           "required": true,
           "position": 13,
-          "description": "开关设备、端点和初始状态模型。"
+          "description": "switch 网络模型。"
         },
         {
           "id": "shunt",
@@ -4734,7 +6596,7 @@
           "schemaRef": "frames.shunt",
           "required": true,
           "position": 14,
-          "description": "并联导纳设备模型。"
+          "description": "shunt 网络模型。"
         },
         {
           "id": "capacitor",
@@ -4743,7 +6605,7 @@
           "schemaRef": "frames.capacitor",
           "required": true,
           "position": 15,
-          "description": "电容器设备、级数和状态模型。"
+          "description": "capacitor 网络模型。"
         },
         {
           "id": "reactor",
@@ -4752,7 +6614,7 @@
           "schemaRef": "frames.reactor",
           "required": true,
           "position": 16,
-          "description": "电抗器设备及连接模型。"
+          "description": "reactor 网络模型。"
         },
         {
           "id": "spectrum",
@@ -4761,7 +6623,7 @@
           "schemaRef": "frames.spectrum",
           "required": true,
           "position": 17,
-          "description": "网络设备按名称引用的持久谐波频谱模型。"
+          "description": "spectrum 网络模型。"
         },
         {
           "id": "control_profile",
@@ -4770,7 +6632,7 @@
           "schemaRef": "frames.control_profile",
           "required": true,
           "position": 18,
-          "description": "IBR 按名称引用的持久控制配置模型。"
+          "description": "control_profile 网络模型。"
         },
         {
           "id": "xy_curve",
@@ -4779,7 +6641,7 @@
           "schemaRef": "frames.xy_curve",
           "required": true,
           "position": 19,
-          "description": "网络设备按名称引用的持久 XY 曲线模型。"
+          "description": "xy_curve 网络模型。"
         },
         {
           "id": "storage",
@@ -4788,7 +6650,340 @@
           "schemaRef": "frames.storage",
           "required": true,
           "position": 20,
-          "description": "储能设备、电气限值和初始能量状态模型。"
+          "description": "storage 网络模型。"
+        },
+        {
+          "id": "solution",
+          "alias": "solution",
+          "inputKind": "struct",
+          "schemaRef": "frames.solution",
+          "required": true,
+          "position": 21,
+          "description": "谐波生命周期的 solution 输入。"
+        },
+        {
+          "id": "load_shape",
+          "alias": "load_shape",
+          "inputKind": "data",
+          "schemaRef": "frames.load_shape",
+          "required": true,
+          "position": 22,
+          "description": "谐波生命周期的 load_shape 输入。"
+        },
+        {
+          "id": "shape_assignment",
+          "alias": "shape_assignment",
+          "inputKind": "model",
+          "schemaRef": "frames.shape_assignment",
+          "required": true,
+          "position": 23,
+          "description": "谐波生命周期的 shape_assignment 输入。"
+        },
+        {
+          "id": "storage_controller",
+          "alias": "storage_controller",
+          "inputKind": "model",
+          "schemaRef": "frames.storage_controller",
+          "required": true,
+          "position": 24,
+          "description": "谐波生命周期的 storage_controller 输入。"
+        },
+        {
+          "id": "switch_control",
+          "alias": "switch_control",
+          "inputKind": "model",
+          "schemaRef": "frames.switch_control",
+          "required": true,
+          "position": 25,
+          "description": "谐波生命周期的 switch_control 输入。"
+        },
+        {
+          "id": "tcc_curve",
+          "alias": "tcc_curve",
+          "inputKind": "data",
+          "schemaRef": "frames.tcc_curve",
+          "required": true,
+          "position": 26,
+          "description": "谐波生命周期的 tcc_curve 输入。"
+        },
+        {
+          "id": "fuse",
+          "alias": "fuse",
+          "inputKind": "model",
+          "schemaRef": "frames.fuse",
+          "required": true,
+          "position": 27,
+          "description": "谐波生命周期的 fuse 输入。"
+        },
+        {
+          "id": "recloser",
+          "alias": "recloser",
+          "inputKind": "model",
+          "schemaRef": "frames.recloser",
+          "required": true,
+          "position": 28,
+          "description": "谐波生命周期的 recloser 输入。"
+        },
+        {
+          "id": "relay",
+          "alias": "relay",
+          "inputKind": "model",
+          "schemaRef": "frames.relay",
+          "required": true,
+          "position": 29,
+          "description": "谐波生命周期的 relay 输入。"
+        },
+        {
+          "id": "monitor",
+          "alias": "monitor_input",
+          "inputKind": "model",
+          "schemaRef": "frames.monitor",
+          "required": true,
+          "position": 30,
+          "description": "谐波生命周期的 monitor 输入。"
+        },
+        {
+          "id": "energy_meter",
+          "alias": "energy_meter",
+          "inputKind": "model",
+          "schemaRef": "frames.energy_meter",
+          "required": true,
+          "position": 31,
+          "description": "谐波生命周期的 energy_meter 输入。"
+        },
+        {
+          "id": "fault",
+          "alias": "fault",
+          "inputKind": "data",
+          "schemaRef": "frames.fault",
+          "required": true,
+          "position": 32,
+          "description": "谐波生命周期的 fault 输入。"
+        },
+        {
+          "id": "frequency_axis",
+          "alias": "frequency_axis",
+          "inputKind": "data",
+          "schemaRef": "harmonic_execution_inputs.frequency_axis",
+          "required": true,
+          "position": 33,
+          "description": "谐波执行计划的 frequency_axis 输入。"
+        },
+        {
+          "id": "frequency_spectrum",
+          "alias": "frequency_spectrum",
+          "inputKind": "data",
+          "schemaRef": "harmonic_execution_inputs.frequency_spectrum",
+          "required": true,
+          "position": 34,
+          "description": "谐波执行计划的 frequency_spectrum 输入。"
+        },
+        {
+          "id": "harmonic_monitor",
+          "alias": "harmonic_monitor",
+          "inputKind": "model",
+          "schemaRef": "harmonic_execution_inputs.monitor",
+          "required": true,
+          "position": 35,
+          "description": "谐波执行计划的 harmonic_monitor 输入。"
+        },
+        {
+          "id": "harmonic_plan",
+          "alias": "harmonic_plan",
+          "inputKind": "struct",
+          "schemaRef": "harmonic_execution_inputs.plan",
+          "required": true,
+          "position": 36,
+          "description": "谐波执行计划的 harmonic_plan 输入。"
+        },
+        {
+          "id": "snapshot_bus",
+          "alias": "snapshot_bus",
+          "inputKind": "model",
+          "schemaRef": "harmonic_snapshot_inputs.bus",
+          "required": true,
+          "position": 37,
+          "description": "按 snapshot_index 分组的 bus 谐波快照模型。"
+        },
+        {
+          "id": "snapshot_line",
+          "alias": "snapshot_line",
+          "inputKind": "model",
+          "schemaRef": "harmonic_snapshot_inputs.line",
+          "required": true,
+          "position": 38,
+          "description": "按 snapshot_index 分组的 line 谐波快照模型。"
+        },
+        {
+          "id": "snapshot_linecode",
+          "alias": "snapshot_linecode",
+          "inputKind": "model",
+          "schemaRef": "harmonic_snapshot_inputs.linecode",
+          "required": true,
+          "position": 39,
+          "description": "按 snapshot_index 分组的 linecode 谐波快照模型。"
+        },
+        {
+          "id": "snapshot_load",
+          "alias": "snapshot_load",
+          "inputKind": "model",
+          "schemaRef": "harmonic_snapshot_inputs.load",
+          "required": true,
+          "position": 40,
+          "description": "按 snapshot_index 分组的 load 谐波快照模型。"
+        },
+        {
+          "id": "snapshot_transformer",
+          "alias": "snapshot_transformer",
+          "inputKind": "model",
+          "schemaRef": "harmonic_snapshot_inputs.transformer",
+          "required": true,
+          "position": 41,
+          "description": "按 snapshot_index 分组的 transformer 谐波快照模型。"
+        },
+        {
+          "id": "snapshot_voltage_source",
+          "alias": "snapshot_voltage_source",
+          "inputKind": "model",
+          "schemaRef": "harmonic_snapshot_inputs.voltage_source",
+          "required": true,
+          "position": 42,
+          "description": "按 snapshot_index 分组的 voltage_source 谐波快照模型。"
+        },
+        {
+          "id": "snapshot_motor",
+          "alias": "snapshot_motor",
+          "inputKind": "model",
+          "schemaRef": "harmonic_snapshot_inputs.motor",
+          "required": true,
+          "position": 43,
+          "description": "按 snapshot_index 分组的 motor 谐波快照模型。"
+        },
+        {
+          "id": "snapshot_transformer_winding",
+          "alias": "snapshot_transformer_winding",
+          "inputKind": "model",
+          "schemaRef": "harmonic_snapshot_inputs.transformer_winding",
+          "required": true,
+          "position": 44,
+          "description": "按 snapshot_index 分组的 transformer_winding 谐波快照模型。"
+        },
+        {
+          "id": "snapshot_transformer_impedance",
+          "alias": "snapshot_transformer_impedance",
+          "inputKind": "model",
+          "schemaRef": "harmonic_snapshot_inputs.transformer_impedance",
+          "required": true,
+          "position": 45,
+          "description": "按 snapshot_index 分组的 transformer_impedance 谐波快照模型。"
+        },
+        {
+          "id": "snapshot_current_source",
+          "alias": "snapshot_current_source",
+          "inputKind": "model",
+          "schemaRef": "harmonic_snapshot_inputs.current_source",
+          "required": true,
+          "position": 46,
+          "description": "按 snapshot_index 分组的 current_source 谐波快照模型。"
+        },
+        {
+          "id": "snapshot_generator",
+          "alias": "snapshot_generator",
+          "inputKind": "model",
+          "schemaRef": "harmonic_snapshot_inputs.generator",
+          "required": true,
+          "position": 47,
+          "description": "按 snapshot_index 分组的 generator 谐波快照模型。"
+        },
+        {
+          "id": "snapshot_ibr",
+          "alias": "snapshot_ibr",
+          "inputKind": "model",
+          "schemaRef": "harmonic_snapshot_inputs.ibr",
+          "required": true,
+          "position": 48,
+          "description": "按 snapshot_index 分组的 ibr 谐波快照模型。"
+        },
+        {
+          "id": "snapshot_switch",
+          "alias": "snapshot_switch",
+          "inputKind": "model",
+          "schemaRef": "harmonic_snapshot_inputs.switch",
+          "required": true,
+          "position": 49,
+          "description": "按 snapshot_index 分组的 switch 谐波快照模型。"
+        },
+        {
+          "id": "snapshot_shunt",
+          "alias": "snapshot_shunt",
+          "inputKind": "model",
+          "schemaRef": "harmonic_snapshot_inputs.shunt",
+          "required": true,
+          "position": 50,
+          "description": "按 snapshot_index 分组的 shunt 谐波快照模型。"
+        },
+        {
+          "id": "snapshot_capacitor",
+          "alias": "snapshot_capacitor",
+          "inputKind": "model",
+          "schemaRef": "harmonic_snapshot_inputs.capacitor",
+          "required": true,
+          "position": 51,
+          "description": "按 snapshot_index 分组的 capacitor 谐波快照模型。"
+        },
+        {
+          "id": "snapshot_reactor",
+          "alias": "snapshot_reactor",
+          "inputKind": "model",
+          "schemaRef": "harmonic_snapshot_inputs.reactor",
+          "required": true,
+          "position": 52,
+          "description": "按 snapshot_index 分组的 reactor 谐波快照模型。"
+        },
+        {
+          "id": "snapshot_spectrum",
+          "alias": "snapshot_spectrum",
+          "inputKind": "model",
+          "schemaRef": "harmonic_snapshot_inputs.spectrum",
+          "required": true,
+          "position": 53,
+          "description": "按 snapshot_index 分组的 spectrum 谐波快照模型。"
+        },
+        {
+          "id": "snapshot_control_profile",
+          "alias": "snapshot_control_profile",
+          "inputKind": "model",
+          "schemaRef": "harmonic_snapshot_inputs.control_profile",
+          "required": true,
+          "position": 54,
+          "description": "按 snapshot_index 分组的 control_profile 谐波快照模型。"
+        },
+        {
+          "id": "snapshot_xy_curve",
+          "alias": "snapshot_xy_curve",
+          "inputKind": "model",
+          "schemaRef": "harmonic_snapshot_inputs.xy_curve",
+          "required": true,
+          "position": 55,
+          "description": "按 snapshot_index 分组的 xy_curve 谐波快照模型。"
+        },
+        {
+          "id": "snapshot_storage",
+          "alias": "snapshot_storage",
+          "inputKind": "model",
+          "schemaRef": "harmonic_snapshot_inputs.storage",
+          "required": true,
+          "position": 56,
+          "description": "按 snapshot_index 分组的 storage 谐波快照模型。"
+        },
+        {
+          "id": "harmonic_snapshot",
+          "alias": "harmonic_snapshot",
+          "inputKind": "data",
+          "schemaRef": "harmonic_snapshot_inputs.snapshot",
+          "required": true,
+          "position": 57,
+          "description": "多个 Harmonic/HarmonicT Solve 的快照顺序和连续时钟。"
         },
         {
           "id": "para",
@@ -4796,114 +6991,58 @@
           "inputKind": "struct",
           "schemaRef": "frames.para",
           "required": true,
-          "position": 21,
-          "description": "零行或单行潮流求解参数与结果选择配置。"
+          "position": 58,
+          "description": "求解参数和有序结果选择。"
         }
       ],
       "results": [
         {
           "id": "bus_voltage",
           "name": "bus_voltage",
-          "schemaRef": "result_frames.bus_voltage",
-          "description": "母线复电压列表。",
+          "schemaRef": "result_frames.harmonic_execution_bus_voltage",
+          "description": "逐母线逐相谐波电压和 THD。",
           "recommended": true
-        },
-        {
-          "id": "bus_phase",
-          "name": "bus_phase",
-          "schemaRef": "result_frames.bus_phase",
-          "description": "逐母线逐相复电压长表。",
-          "recommended": false
-        },
-        {
-          "id": "load_state",
-          "name": "load_state",
-          "schemaRef": "result_frames.load_state",
-          "description": "负荷请求功率与实际供电状态。",
-          "recommended": false
-        },
-        {
-          "id": "generator_state",
-          "name": "generator_state",
-          "schemaRef": "result_frames.generator_state",
-          "description": "发电机逐相功率、电压、电流和限幅状态。",
-          "recommended": false
         },
         {
           "id": "branch_flow",
           "name": "branch_flow",
-          "schemaRef": "result_frames.branch_flow",
-          "description": "支路两端复电压、电流、功率和损耗。",
-          "recommended": false
-        },
-        {
-          "id": "source_flow",
-          "name": "source_flow",
-          "schemaRef": "result_frames.source_flow",
-          "description": "电源端口逐相功率流。",
-          "recommended": false
-        },
-        {
-          "id": "transformer_winding_flow",
-          "name": "transformer_winding_flow",
-          "schemaRef": "result_frames.transformer_winding_flow",
-          "description": "变压器各绕组逐相电气量和分接位置。",
+          "schemaRef": "result_frames.harmonic_execution_branch_flow",
+          "description": "逐支路端口谐波电压、电流和功率。",
           "recommended": false
         },
         {
           "id": "conductor_flow",
           "name": "conductor_flow",
-          "schemaRef": "result_frames.conductor_flow",
-          "description": "按物理导体展开的端口电压与电流。",
+          "schemaRef": "result_frames.harmonic_execution_conductor_flow",
+          "description": "按物理导体展开的谐波电压与电流。",
           "recommended": false
         },
         {
-          "id": "regulator_state",
-          "name": "regulator_state",
-          "schemaRef": "result_frames.regulator_state",
-          "description": "调压器量测、方向和分接终态。",
+          "id": "bus_sequence",
+          "name": "bus_sequence",
+          "schemaRef": "result_frames.harmonic_execution_bus_sequence",
+          "description": "母线零、正、负序谐波电压。",
           "recommended": false
         },
         {
-          "id": "capacitor_state",
-          "name": "capacitor_state",
-          "schemaRef": "result_frames.capacitor_state",
-          "description": "电容器投切、容量和负载状态。",
+          "id": "branch_sequence",
+          "name": "branch_sequence",
+          "schemaRef": "result_frames.harmonic_execution_branch_sequence",
+          "description": "支路零、正、负序谐波电气量。",
           "recommended": false
         },
         {
-          "id": "reactor_state",
-          "name": "reactor_state",
-          "schemaRef": "result_frames.reactor_state",
-          "description": "电抗器投运和负载状态。",
+          "id": "monitor",
+          "name": "monitor",
+          "schemaRef": "result_frames.harmonic_execution_monitor",
+          "description": "谐波 Monitor 通道长表。",
           "recommended": false
         },
         {
-          "id": "ibr_state",
-          "name": "ibr_state",
-          "schemaRef": "result_frames.ibr_state",
-          "description": "跟网型 IBR 命令、输出和限幅状态。",
-          "recommended": false
-        },
-        {
-          "id": "gfm_state",
-          "name": "gfm_state",
-          "schemaRef": "result_frames.gfm_state",
-          "description": "构网型 IBR 内电势、功率和限幅状态。",
-          "recommended": false
-        },
-        {
-          "id": "violations",
-          "name": "violations",
-          "schemaRef": "result_frames.violations",
-          "description": "电压、电流或容量越限明细。",
-          "recommended": false
-        },
-        {
-          "id": "summary",
-          "name": "summary",
-          "schemaRef": "result_frames.summary",
-          "description": "收敛、迭代、损耗和越限摘要。",
+          "id": "monitor_save",
+          "name": "monitor_save",
+          "schemaRef": "result_frames.harmonic_execution_monitor_save",
+          "description": "谐波 Monitor 保存快照。",
           "recommended": false
         }
       ],
@@ -4921,6 +7060,881 @@
           ]
         }
       ]
+    },
+    {
+      "id": "study_sequence",
+      "function": "ds_study_sequence",
+      "family": "multi_study",
+      "title": "Ordered DSS study sequence v1",
+      "description": "Execute the fixed 48-frame path-independent continuation ABI.",
+      "differences": [
+        "Selectors are <index>.<result>; family-qualified catalog names only disambiguate schemas.",
+        "study_status is returned only when explicitly requested; any stage error returns no frames.",
+        "solver 接受 normal/radial/newton；normal/radial 固定算法并拒绝冲突，旧 newton 保持矩阵路由。省略 solver 时允许 algorithm=radial；其余按显式算法、源设置、Normal 默认值选择。"
+      ],
+      "inputs": [
+        {
+          "id": "sequence_plan",
+          "alias": "sequence_plan",
+          "inputKind": "data",
+          "schemaRef": "sequence_inputs.sequence_plan",
+          "required": true,
+          "position": 1,
+          "description": "Fixed v1 sequence_plan frame, including typed empty rows."
+        },
+        {
+          "id": "sequence_transition",
+          "alias": "sequence_transition",
+          "inputKind": "data",
+          "schemaRef": "sequence_inputs.sequence_transition",
+          "required": true,
+          "position": 2,
+          "description": "Fixed v1 sequence_transition frame, including typed empty rows."
+        },
+        {
+          "id": "bus",
+          "alias": "bus",
+          "inputKind": "model",
+          "schemaRef": "sequence_inputs.bus",
+          "required": true,
+          "position": 3,
+          "description": "Fixed v1 bus frame, including typed empty rows."
+        },
+        {
+          "id": "line",
+          "alias": "line",
+          "inputKind": "model",
+          "schemaRef": "sequence_inputs.line",
+          "required": true,
+          "position": 4,
+          "description": "Fixed v1 line frame, including typed empty rows."
+        },
+        {
+          "id": "linecode",
+          "alias": "linecode",
+          "inputKind": "model",
+          "schemaRef": "sequence_inputs.linecode",
+          "required": true,
+          "position": 5,
+          "description": "Fixed v1 linecode frame, including typed empty rows."
+        },
+        {
+          "id": "load",
+          "alias": "load",
+          "inputKind": "model",
+          "schemaRef": "sequence_inputs.load",
+          "required": true,
+          "position": 6,
+          "description": "Fixed v1 load frame, including typed empty rows."
+        },
+        {
+          "id": "transformer",
+          "alias": "transformer",
+          "inputKind": "model",
+          "schemaRef": "sequence_inputs.transformer",
+          "required": true,
+          "position": 7,
+          "description": "Fixed v1 transformer frame, including typed empty rows."
+        },
+        {
+          "id": "voltage_source",
+          "alias": "voltage_source",
+          "inputKind": "model",
+          "schemaRef": "sequence_inputs.voltage_source",
+          "required": true,
+          "position": 8,
+          "description": "Fixed v1 voltage_source frame, including typed empty rows."
+        },
+        {
+          "id": "motor",
+          "alias": "motor",
+          "inputKind": "model",
+          "schemaRef": "sequence_inputs.motor",
+          "required": true,
+          "position": 9,
+          "description": "Fixed v1 motor frame, including typed empty rows."
+        },
+        {
+          "id": "transformer_winding",
+          "alias": "transformer_winding",
+          "inputKind": "model",
+          "schemaRef": "sequence_inputs.transformer_winding",
+          "required": true,
+          "position": 10,
+          "description": "Fixed v1 transformer_winding frame, including typed empty rows."
+        },
+        {
+          "id": "transformer_impedance",
+          "alias": "transformer_impedance",
+          "inputKind": "model",
+          "schemaRef": "sequence_inputs.transformer_impedance",
+          "required": true,
+          "position": 11,
+          "description": "Fixed v1 transformer_impedance frame, including typed empty rows."
+        },
+        {
+          "id": "current_source",
+          "alias": "current_source",
+          "inputKind": "model",
+          "schemaRef": "sequence_inputs.current_source",
+          "required": true,
+          "position": 12,
+          "description": "Fixed v1 current_source frame, including typed empty rows."
+        },
+        {
+          "id": "generator",
+          "alias": "generator",
+          "inputKind": "model",
+          "schemaRef": "sequence_inputs.generator",
+          "required": true,
+          "position": 13,
+          "description": "Fixed v1 generator frame, including typed empty rows."
+        },
+        {
+          "id": "ibr",
+          "alias": "ibr",
+          "inputKind": "model",
+          "schemaRef": "sequence_inputs.ibr",
+          "required": true,
+          "position": 14,
+          "description": "Fixed v1 ibr frame, including typed empty rows."
+        },
+        {
+          "id": "switch",
+          "alias": "switch",
+          "inputKind": "model",
+          "schemaRef": "sequence_inputs.switch",
+          "required": true,
+          "position": 15,
+          "description": "Fixed v1 switch frame, including typed empty rows."
+        },
+        {
+          "id": "shunt",
+          "alias": "shunt",
+          "inputKind": "model",
+          "schemaRef": "sequence_inputs.shunt",
+          "required": true,
+          "position": 16,
+          "description": "Fixed v1 shunt frame, including typed empty rows."
+        },
+        {
+          "id": "capacitor",
+          "alias": "capacitor",
+          "inputKind": "model",
+          "schemaRef": "sequence_inputs.capacitor",
+          "required": true,
+          "position": 17,
+          "description": "Fixed v1 capacitor frame, including typed empty rows."
+        },
+        {
+          "id": "reactor",
+          "alias": "reactor",
+          "inputKind": "model",
+          "schemaRef": "sequence_inputs.reactor",
+          "required": true,
+          "position": 18,
+          "description": "Fixed v1 reactor frame, including typed empty rows."
+        },
+        {
+          "id": "spectrum",
+          "alias": "spectrum",
+          "inputKind": "model",
+          "schemaRef": "sequence_inputs.spectrum",
+          "required": true,
+          "position": 19,
+          "description": "Fixed v1 spectrum frame, including typed empty rows."
+        },
+        {
+          "id": "control_profile",
+          "alias": "control_profile",
+          "inputKind": "model",
+          "schemaRef": "sequence_inputs.control_profile",
+          "required": true,
+          "position": 20,
+          "description": "Fixed v1 control_profile frame, including typed empty rows."
+        },
+        {
+          "id": "xy_curve",
+          "alias": "xy_curve",
+          "inputKind": "model",
+          "schemaRef": "sequence_inputs.xy_curve",
+          "required": true,
+          "position": 21,
+          "description": "Fixed v1 xy_curve frame, including typed empty rows."
+        },
+        {
+          "id": "storage",
+          "alias": "storage",
+          "inputKind": "model",
+          "schemaRef": "sequence_inputs.storage",
+          "required": true,
+          "position": 22,
+          "description": "Fixed v1 storage frame, including typed empty rows."
+        },
+        {
+          "id": "solution",
+          "alias": "solution",
+          "inputKind": "data",
+          "schemaRef": "sequence_inputs.solution",
+          "required": true,
+          "position": 23,
+          "description": "Fixed v1 solution frame, including typed empty rows."
+        },
+        {
+          "id": "load_shape",
+          "alias": "load_shape",
+          "inputKind": "data",
+          "schemaRef": "sequence_inputs.load_shape",
+          "required": true,
+          "position": 24,
+          "description": "Fixed v1 load_shape frame, including typed empty rows."
+        },
+        {
+          "id": "shape_assignment",
+          "alias": "shape_assignment",
+          "inputKind": "model",
+          "schemaRef": "sequence_inputs.shape_assignment",
+          "required": true,
+          "position": 25,
+          "description": "Fixed v1 shape_assignment frame, including typed empty rows."
+        },
+        {
+          "id": "storage_controller",
+          "alias": "storage_controller",
+          "inputKind": "model",
+          "schemaRef": "sequence_inputs.storage_controller",
+          "required": true,
+          "position": 26,
+          "description": "Fixed v1 storage_controller frame, including typed empty rows."
+        },
+        {
+          "id": "switch_control",
+          "alias": "switch_control",
+          "inputKind": "model",
+          "schemaRef": "sequence_inputs.switch_control",
+          "required": true,
+          "position": 27,
+          "description": "Fixed v1 switch_control frame, including typed empty rows."
+        },
+        {
+          "id": "tcc_curve",
+          "alias": "tcc_curve",
+          "inputKind": "data",
+          "schemaRef": "sequence_inputs.tcc_curve",
+          "required": true,
+          "position": 28,
+          "description": "Fixed v1 tcc_curve frame, including typed empty rows."
+        },
+        {
+          "id": "fuse",
+          "alias": "fuse",
+          "inputKind": "model",
+          "schemaRef": "sequence_inputs.fuse",
+          "required": true,
+          "position": 29,
+          "description": "Fixed v1 fuse frame, including typed empty rows."
+        },
+        {
+          "id": "recloser",
+          "alias": "recloser",
+          "inputKind": "model",
+          "schemaRef": "sequence_inputs.recloser",
+          "required": true,
+          "position": 30,
+          "description": "Fixed v1 recloser frame, including typed empty rows."
+        },
+        {
+          "id": "relay",
+          "alias": "relay",
+          "inputKind": "model",
+          "schemaRef": "sequence_inputs.relay",
+          "required": true,
+          "position": 31,
+          "description": "Fixed v1 relay frame, including typed empty rows."
+        },
+        {
+          "id": "monitor",
+          "alias": "monitor_input",
+          "inputKind": "model",
+          "schemaRef": "sequence_inputs.monitor",
+          "required": true,
+          "position": 32,
+          "description": "Fixed v1 monitor frame, including typed empty rows."
+        },
+        {
+          "id": "energy_meter",
+          "alias": "energy_meter_input",
+          "inputKind": "model",
+          "schemaRef": "sequence_inputs.energy_meter",
+          "required": true,
+          "position": 33,
+          "description": "Fixed v1 energy_meter frame, including typed empty rows."
+        },
+        {
+          "id": "fault",
+          "alias": "fault",
+          "inputKind": "data",
+          "schemaRef": "sequence_inputs.fault",
+          "required": true,
+          "position": 34,
+          "description": "Fixed v1 fault frame, including typed empty rows."
+        },
+        {
+          "id": "execution_epoch",
+          "alias": "execution_epoch",
+          "inputKind": "data",
+          "schemaRef": "sequence_inputs.execution_epoch",
+          "required": true,
+          "position": 35,
+          "description": "Fixed v1 execution_epoch frame, including typed empty rows."
+        },
+        {
+          "id": "execution_setting",
+          "alias": "execution_setting",
+          "inputKind": "data",
+          "schemaRef": "sequence_inputs.execution_setting",
+          "required": true,
+          "position": 36,
+          "description": "Fixed v1 execution_setting frame, including typed empty rows."
+        },
+        {
+          "id": "execution_mutation",
+          "alias": "execution_mutation",
+          "inputKind": "data",
+          "schemaRef": "sequence_inputs.execution_mutation",
+          "required": true,
+          "position": 37,
+          "description": "Fixed v1 execution_mutation frame, including typed empty rows."
+        },
+        {
+          "id": "post_solve_action",
+          "alias": "post_solve_action",
+          "inputKind": "data",
+          "schemaRef": "sequence_inputs.post_solve_action",
+          "required": true,
+          "position": 38,
+          "description": "Fixed v1 post_solve_action frame, including typed empty rows."
+        },
+        {
+          "id": "execution_reference",
+          "alias": "execution_reference",
+          "inputKind": "data",
+          "schemaRef": "sequence_inputs.execution_reference",
+          "required": true,
+          "position": 39,
+          "description": "Fixed v1 execution_reference frame, including typed empty rows."
+        },
+        {
+          "id": "execution_event",
+          "alias": "execution_event",
+          "inputKind": "data",
+          "schemaRef": "sequence_inputs.execution_event",
+          "required": true,
+          "position": 40,
+          "description": "Fixed v1 execution_event frame, including typed empty rows."
+        },
+        {
+          "id": "harmonic_plan",
+          "alias": "harmonic_plan",
+          "inputKind": "data",
+          "schemaRef": "sequence_inputs.harmonic_plan",
+          "required": true,
+          "position": 41,
+          "description": "Fixed v1 harmonic_plan frame, including typed empty rows."
+        },
+        {
+          "id": "frequency_axis",
+          "alias": "frequency_axis",
+          "inputKind": "data",
+          "schemaRef": "sequence_inputs.frequency_axis",
+          "required": true,
+          "position": 42,
+          "description": "Fixed v1 frequency_axis frame, including typed empty rows."
+        },
+        {
+          "id": "frequency_spectrum",
+          "alias": "frequency_spectrum",
+          "inputKind": "data",
+          "schemaRef": "sequence_inputs.frequency_spectrum",
+          "required": true,
+          "position": 43,
+          "description": "Fixed v1 frequency_spectrum frame, including typed empty rows."
+        },
+        {
+          "id": "harmonic_monitor",
+          "alias": "harmonic_monitor",
+          "inputKind": "data",
+          "schemaRef": "sequence_inputs.harmonic_monitor",
+          "required": true,
+          "position": 44,
+          "description": "Fixed v1 harmonic_monitor frame, including typed empty rows."
+        },
+        {
+          "id": "harmonic_snapshot",
+          "alias": "harmonic_snapshot",
+          "inputKind": "data",
+          "schemaRef": "sequence_inputs.harmonic_snapshot",
+          "required": true,
+          "position": 45,
+          "description": "Fixed v1 harmonic_snapshot frame, including typed empty rows."
+        },
+        {
+          "id": "sequence_request",
+          "alias": "sequence_request",
+          "inputKind": "data",
+          "schemaRef": "sequence_inputs.sequence_request",
+          "required": true,
+          "position": 46,
+          "description": "Fixed v1 sequence_request frame, including typed empty rows."
+        },
+        {
+          "id": "para",
+          "alias": "para",
+          "inputKind": "struct",
+          "schemaRef": "sequence_inputs.para",
+          "required": true,
+          "position": 47,
+          "description": "Fixed v1 para frame, including typed empty rows."
+        },
+        {
+          "id": "sequence_diagnostic",
+          "alias": "sequence_diagnostic",
+          "inputKind": "data",
+          "schemaRef": "sequence_inputs.sequence_diagnostic",
+          "required": true,
+          "position": 48,
+          "description": "Fixed v1 sequence_diagnostic frame, including typed empty rows."
+        }
+      ],
+      "results": [
+        {
+          "id": "execution_bus_voltage",
+          "name": "execution.bus_voltage",
+          "schemaRef": "execution_outputs.bus_voltage",
+          "description": "带 epoch_index 和 solve_event_sequence 的 bus_voltage 结果。",
+          "recommended": true,
+          "publicName": "bus_voltage",
+          "selectorTemplate": "<index>.bus_voltage",
+          "stageFamily": "execution"
+        },
+        {
+          "id": "execution_bus_phase",
+          "name": "execution.bus_phase",
+          "schemaRef": "execution_outputs.bus_phase",
+          "description": "带 epoch_index 和 solve_event_sequence 的 bus_phase 结果。",
+          "recommended": false,
+          "publicName": "bus_phase",
+          "selectorTemplate": "<index>.bus_phase",
+          "stageFamily": "execution"
+        },
+        {
+          "id": "execution_load_state",
+          "name": "execution.load_state",
+          "schemaRef": "execution_outputs.load_state",
+          "description": "带 epoch_index 和 solve_event_sequence 的 load_state 结果。",
+          "recommended": false,
+          "publicName": "load_state",
+          "selectorTemplate": "<index>.load_state",
+          "stageFamily": "execution"
+        },
+        {
+          "id": "execution_generator_state",
+          "name": "execution.generator_state",
+          "schemaRef": "execution_outputs.generator_state",
+          "description": "带 epoch_index 和 solve_event_sequence 的 generator_state 结果。",
+          "recommended": false,
+          "publicName": "generator_state",
+          "selectorTemplate": "<index>.generator_state",
+          "stageFamily": "execution"
+        },
+        {
+          "id": "execution_branch_flow",
+          "name": "execution.branch_flow",
+          "schemaRef": "execution_outputs.branch_flow",
+          "description": "带 epoch_index 和 solve_event_sequence 的 branch_flow 结果。",
+          "recommended": false,
+          "publicName": "branch_flow",
+          "selectorTemplate": "<index>.branch_flow",
+          "stageFamily": "execution"
+        },
+        {
+          "id": "execution_source_flow",
+          "name": "execution.source_flow",
+          "schemaRef": "execution_outputs.source_flow",
+          "description": "带 epoch_index 和 solve_event_sequence 的 source_flow 结果。",
+          "recommended": false,
+          "publicName": "source_flow",
+          "selectorTemplate": "<index>.source_flow",
+          "stageFamily": "execution"
+        },
+        {
+          "id": "execution_transformer_winding_flow",
+          "name": "execution.transformer_winding_flow",
+          "schemaRef": "execution_outputs.transformer_winding_flow",
+          "description": "带 epoch_index 和 solve_event_sequence 的 transformer_winding_flow 结果。",
+          "recommended": false,
+          "publicName": "transformer_winding_flow",
+          "selectorTemplate": "<index>.transformer_winding_flow",
+          "stageFamily": "execution"
+        },
+        {
+          "id": "execution_conductor_flow",
+          "name": "execution.conductor_flow",
+          "schemaRef": "execution_outputs.conductor_flow",
+          "description": "带 epoch_index 和 solve_event_sequence 的 conductor_flow 结果。",
+          "recommended": false,
+          "publicName": "conductor_flow",
+          "selectorTemplate": "<index>.conductor_flow",
+          "stageFamily": "execution"
+        },
+        {
+          "id": "execution_regulator_state",
+          "name": "execution.regulator_state",
+          "schemaRef": "execution_outputs.regulator_state",
+          "description": "带 epoch_index 和 solve_event_sequence 的 regulator_state 结果。",
+          "recommended": false,
+          "publicName": "regulator_state",
+          "selectorTemplate": "<index>.regulator_state",
+          "stageFamily": "execution"
+        },
+        {
+          "id": "execution_capacitor_state",
+          "name": "execution.capacitor_state",
+          "schemaRef": "execution_outputs.capacitor_state",
+          "description": "带 epoch_index 和 solve_event_sequence 的 capacitor_state 结果。",
+          "recommended": false,
+          "publicName": "capacitor_state",
+          "selectorTemplate": "<index>.capacitor_state",
+          "stageFamily": "execution"
+        },
+        {
+          "id": "execution_reactor_state",
+          "name": "execution.reactor_state",
+          "schemaRef": "execution_outputs.reactor_state",
+          "description": "带 epoch_index 和 solve_event_sequence 的 reactor_state 结果。",
+          "recommended": false,
+          "publicName": "reactor_state",
+          "selectorTemplate": "<index>.reactor_state",
+          "stageFamily": "execution"
+        },
+        {
+          "id": "execution_ibr_state",
+          "name": "execution.ibr_state",
+          "schemaRef": "execution_outputs.ibr_state",
+          "description": "带 epoch_index 和 solve_event_sequence 的 ibr_state 结果。",
+          "recommended": false,
+          "publicName": "ibr_state",
+          "selectorTemplate": "<index>.ibr_state",
+          "stageFamily": "execution"
+        },
+        {
+          "id": "execution_gfm_state",
+          "name": "execution.gfm_state",
+          "schemaRef": "execution_outputs.gfm_state",
+          "description": "带 epoch_index 和 solve_event_sequence 的 gfm_state 结果。",
+          "recommended": false,
+          "publicName": "gfm_state",
+          "selectorTemplate": "<index>.gfm_state",
+          "stageFamily": "execution"
+        },
+        {
+          "id": "execution_violations",
+          "name": "execution.violations",
+          "schemaRef": "execution_outputs.violations",
+          "description": "带 epoch_index 和 solve_event_sequence 的 violations 结果。",
+          "recommended": false,
+          "publicName": "violations",
+          "selectorTemplate": "<index>.violations",
+          "stageFamily": "execution"
+        },
+        {
+          "id": "execution_summary",
+          "name": "execution.summary",
+          "schemaRef": "execution_outputs.summary",
+          "description": "带 epoch_index 和 solve_event_sequence 的 summary 结果。",
+          "recommended": false,
+          "publicName": "summary",
+          "selectorTemplate": "<index>.summary",
+          "stageFamily": "execution"
+        },
+        {
+          "id": "execution_storage_state",
+          "name": "execution.storage_state",
+          "schemaRef": "execution_outputs.storage_state",
+          "description": "带 epoch_index 和 solve_event_sequence 的 storage_state 结果。",
+          "recommended": false,
+          "publicName": "storage_state",
+          "selectorTemplate": "<index>.storage_state",
+          "stageFamily": "execution"
+        },
+        {
+          "id": "execution_storage_controller_state",
+          "name": "execution.storage_controller_state",
+          "schemaRef": "execution_outputs.storage_controller_state",
+          "description": "带 epoch_index 和 solve_event_sequence 的 storage_controller_state 结果。",
+          "recommended": false,
+          "publicName": "storage_controller_state",
+          "selectorTemplate": "<index>.storage_controller_state",
+          "stageFamily": "execution"
+        },
+        {
+          "id": "execution_switch_control_state",
+          "name": "execution.switch_control_state",
+          "schemaRef": "execution_outputs.switch_control_state",
+          "description": "带 epoch_index 和 solve_event_sequence 的 switch_control_state 结果。",
+          "recommended": false,
+          "publicName": "switch_control_state",
+          "selectorTemplate": "<index>.switch_control_state",
+          "stageFamily": "execution"
+        },
+        {
+          "id": "execution_fuse_state",
+          "name": "execution.fuse_state",
+          "schemaRef": "execution_outputs.fuse_state",
+          "description": "带 epoch_index 和 solve_event_sequence 的 fuse_state 结果。",
+          "recommended": false,
+          "publicName": "fuse_state",
+          "selectorTemplate": "<index>.fuse_state",
+          "stageFamily": "execution"
+        },
+        {
+          "id": "execution_recloser_state",
+          "name": "execution.recloser_state",
+          "schemaRef": "execution_outputs.recloser_state",
+          "description": "带 epoch_index 和 solve_event_sequence 的 recloser_state 结果。",
+          "recommended": false,
+          "publicName": "recloser_state",
+          "selectorTemplate": "<index>.recloser_state",
+          "stageFamily": "execution"
+        },
+        {
+          "id": "execution_relay_state",
+          "name": "execution.relay_state",
+          "schemaRef": "execution_outputs.relay_state",
+          "description": "带 epoch_index 和 solve_event_sequence 的 relay_state 结果。",
+          "recommended": false,
+          "publicName": "relay_state",
+          "selectorTemplate": "<index>.relay_state",
+          "stageFamily": "execution"
+        },
+        {
+          "id": "execution_fault_state",
+          "name": "execution.fault_state",
+          "schemaRef": "execution_outputs.fault_state",
+          "description": "带 epoch_index 和 solve_event_sequence 的 fault_state 结果。",
+          "recommended": false,
+          "publicName": "fault_state",
+          "selectorTemplate": "<index>.fault_state",
+          "stageFamily": "execution"
+        },
+        {
+          "id": "execution_monitor",
+          "name": "execution.monitor",
+          "schemaRef": "execution_outputs.monitor",
+          "description": "带 epoch_index 和 solve_event_sequence 的 monitor 结果。",
+          "recommended": false,
+          "publicName": "monitor",
+          "selectorTemplate": "<index>.monitor",
+          "stageFamily": "execution"
+        },
+        {
+          "id": "execution_monitor_save",
+          "name": "execution.monitor_save",
+          "schemaRef": "execution_outputs.monitor_save",
+          "description": "带 epoch_index 和 solve_event_sequence 的 monitor_save 结果。",
+          "recommended": false,
+          "publicName": "monitor_save",
+          "selectorTemplate": "<index>.monitor_save",
+          "stageFamily": "execution"
+        },
+        {
+          "id": "execution_energy_meter",
+          "name": "execution.energy_meter",
+          "schemaRef": "execution_outputs.energy_meter",
+          "description": "带 epoch_index 和 solve_event_sequence 的 energy_meter 结果。",
+          "recommended": false,
+          "publicName": "energy_meter",
+          "selectorTemplate": "<index>.energy_meter",
+          "stageFamily": "execution"
+        },
+        {
+          "id": "execution_meter_loss_breakdown",
+          "name": "execution.meter_loss_breakdown",
+          "schemaRef": "execution_outputs.meter_loss_breakdown",
+          "description": "带 epoch_index 和 solve_event_sequence 的 meter_loss_breakdown 结果。",
+          "recommended": false,
+          "publicName": "meter_loss_breakdown",
+          "selectorTemplate": "<index>.meter_loss_breakdown",
+          "stageFamily": "execution"
+        },
+        {
+          "id": "execution_reliability",
+          "name": "execution.reliability",
+          "schemaRef": "execution_outputs.reliability",
+          "description": "带 epoch_index 和 solve_event_sequence 的 reliability 结果。",
+          "recommended": false,
+          "publicName": "reliability",
+          "selectorTemplate": "<index>.reliability",
+          "stageFamily": "execution"
+        },
+        {
+          "id": "execution_meter_zone",
+          "name": "execution.meter_zone",
+          "schemaRef": "execution_outputs.meter_zone",
+          "description": "带 epoch_index 和 solve_event_sequence 的 meter_zone 结果。",
+          "recommended": false,
+          "publicName": "meter_zone",
+          "selectorTemplate": "<index>.meter_zone",
+          "stageFamily": "execution"
+        },
+        {
+          "id": "execution_meter_phase_voltage",
+          "name": "execution.meter_phase_voltage",
+          "schemaRef": "execution_outputs.meter_phase_voltage",
+          "description": "带 epoch_index 和 solve_event_sequence 的 meter_phase_voltage 结果。",
+          "recommended": false,
+          "publicName": "meter_phase_voltage",
+          "selectorTemplate": "<index>.meter_phase_voltage",
+          "stageFamily": "execution"
+        },
+        {
+          "id": "execution_meter_save",
+          "name": "execution.meter_save",
+          "schemaRef": "execution_outputs.meter_save",
+          "description": "带 epoch_index 和 solve_event_sequence 的 meter_save 结果。",
+          "recommended": false,
+          "publicName": "meter_save",
+          "selectorTemplate": "<index>.meter_save",
+          "stageFamily": "execution"
+        },
+        {
+          "id": "execution_load_duration",
+          "name": "execution.load_duration",
+          "schemaRef": "execution_outputs.load_duration",
+          "description": "带 epoch_index 和 solve_event_sequence 的 load_duration 结果。",
+          "recommended": false,
+          "publicName": "load_duration",
+          "selectorTemplate": "<index>.load_duration",
+          "stageFamily": "execution"
+        },
+        {
+          "id": "fault_study_fault_result",
+          "name": "fault_study.fault_result",
+          "publicName": "fault_result",
+          "selectorTemplate": "<index>.fault_result",
+          "stageFamily": "fault_study",
+          "schemaRef": "result_frames.fault",
+          "description": "FaultStudy from the carried fundamental state.",
+          "recommended": true
+        },
+        {
+          "id": "harmonic_bus_voltage",
+          "name": "harmonic.bus_voltage",
+          "schemaRef": "result_frames.harmonic_execution_bus_voltage",
+          "description": "逐母线逐相谐波电压和 THD。",
+          "recommended": true,
+          "publicName": "bus_voltage",
+          "selectorTemplate": "<index>.bus_voltage",
+          "stageFamily": "harmonic"
+        },
+        {
+          "id": "harmonic_branch_flow",
+          "name": "harmonic.branch_flow",
+          "schemaRef": "result_frames.harmonic_execution_branch_flow",
+          "description": "逐支路端口谐波电压、电流和功率。",
+          "recommended": false,
+          "publicName": "branch_flow",
+          "selectorTemplate": "<index>.branch_flow",
+          "stageFamily": "harmonic"
+        },
+        {
+          "id": "harmonic_conductor_flow",
+          "name": "harmonic.conductor_flow",
+          "schemaRef": "result_frames.harmonic_execution_conductor_flow",
+          "description": "按物理导体展开的谐波电压与电流。",
+          "recommended": false,
+          "publicName": "conductor_flow",
+          "selectorTemplate": "<index>.conductor_flow",
+          "stageFamily": "harmonic"
+        },
+        {
+          "id": "harmonic_bus_sequence",
+          "name": "harmonic.bus_sequence",
+          "schemaRef": "result_frames.harmonic_execution_bus_sequence",
+          "description": "母线零、正、负序谐波电压。",
+          "recommended": false,
+          "publicName": "bus_sequence",
+          "selectorTemplate": "<index>.bus_sequence",
+          "stageFamily": "harmonic"
+        },
+        {
+          "id": "harmonic_branch_sequence",
+          "name": "harmonic.branch_sequence",
+          "schemaRef": "result_frames.harmonic_execution_branch_sequence",
+          "description": "支路零、正、负序谐波电气量。",
+          "recommended": false,
+          "publicName": "branch_sequence",
+          "selectorTemplate": "<index>.branch_sequence",
+          "stageFamily": "harmonic"
+        },
+        {
+          "id": "harmonic_monitor",
+          "name": "harmonic.monitor",
+          "schemaRef": "result_frames.harmonic_execution_monitor",
+          "description": "谐波 Monitor 通道长表。",
+          "recommended": false,
+          "publicName": "monitor",
+          "selectorTemplate": "<index>.monitor",
+          "stageFamily": "harmonic"
+        },
+        {
+          "id": "harmonic_monitor_save",
+          "name": "harmonic.monitor_save",
+          "schemaRef": "result_frames.harmonic_execution_monitor_save",
+          "description": "谐波 Monitor 保存快照。",
+          "recommended": false,
+          "publicName": "monitor_save",
+          "selectorTemplate": "<index>.monitor_save",
+          "stageFamily": "harmonic"
+        },
+        {
+          "id": "study_status",
+          "name": "study_status",
+          "publicName": "study_status",
+          "selectorTemplate": "study_status",
+          "schemaRef": "result_frames.sequence_status",
+          "description": "Successful stage identities, including initialization; explicitly selected only.",
+          "recommended": false
+        }
+      ],
+      "resultConstraints": [
+        {
+          "type": "ordered_stage_selection",
+          "selector": "sequence_request.result",
+          "minimum": 1,
+          "bindingCount": "selected_result_count",
+          "stageField": "study_index"
+        },
+        {
+          "type": "default_results",
+          "results": [
+            "execution.bus_voltage",
+            "fault_study.fault_result",
+            "harmonic.bus_voltage"
+          ],
+          "stageScope": "result_bearing",
+          "statusIncluded": false
+        }
+      ],
+      "selectorContract": {
+        "grammar": "<index>.<result>",
+        "statusSelector": "study_status",
+        "stageOrder": "nondecreasing",
+        "unique": true,
+        "unqualified": "forbidden",
+        "defaults": "one default result per result-bearing stage in source order",
+        "request": "Each row has a valid study_index and unqualified result; a stage_id selects the stage default. study_status is explicit and uses any valid study_index. para has only line_model=exact."
+      }
     }
   ]
 }

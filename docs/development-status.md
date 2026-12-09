@@ -316,11 +316,33 @@ V4 已直接替换未上线的旧版本。当前产品合同是模型版本、�
 - 使用显式关闭默认 features、启用 DSA/MUMPS/AOE 的新构建真实 CLI，核对通用默认/normal/current_injection/Newton、
   两个固定门面忽略冲突算法参数、DSS settings 继承与显式 Normal 覆盖的八组实际方法；Parquet 输出和错误方法负对照均通过。
 
+## 2026-12-09 Normal 三算法门面配置审计与修复
+
+- 审计时发现的机器目录缺口已修复：`functions.json` 登记 `ds_qsts` 的 33/34 参数，`study_facades.json`
+  登记 `id=qsts`、`family=qsts`，复用固定 QSTS 的完整输入、结果、投影及故障/轨迹/策略条件。
+  固定静态与固定 QSTS 均通过 `ignoredParameters` 声明忽略 `para.algorithm`。
+- 通用 PF/QSTS 与 execution/sequence 的算法卡已同步 `normal|current_injection|radial|newton`、
+  `caseInsensitive=true`；算法去除首尾空白并忽略 ASCII 大小写，通用入口缺省 Normal，实际
+  `summary.method` 为 `current_injection`。Normal/Newton 需要 Native 稀疏后端。
+- DSS solver 卡已同步 `normal|radial|newton`，忽略 ASCII 大小写但不去除首尾空白，默认保持省略。
+  normal/radial 固定算法并拒绝冲突，旧 newton 为兼容矩阵路由；无 solver 且显式 algorithm=radial 时
+  走辐射状，其余按显式算法、DSS 源设置、Normal 默认值依次选择，不能默认补 newton。
+- 当前 Agent bundle 为 `v5.2.0`，研究规划与 AOE 策略 skill 分别为 `1.7.0`、`1.2.0`；哈希链已同步。
+- 消费端本轮同步目录 fixture、算法枚举验证的空白归一化、固定 QSTS 参数隐藏、通用 QSTS 策略绑定、
+  冻结输入与轨迹处理，以及 Agent v5 技能/manifest 和前端运行标题。详见[引擎算法与产品配置对照](engine-solver-configuration.md)。
+- 引擎机器目录验证为 33 个 DSA 函数、20 个门面、202 个 bundle、0 个完整性诊断，96 项 Python 测试通过。
+  该结果不代替消费端全量测试、真实服务和发布验证；具体新增消费端验证以本轮实际命令报告为准。
+- 本轮验证：Agent／投影兼容／目录／配置／外部进程／工作区六个后端目标共 115 项复验通过，Clippy 通过；前端 61 个文件、345 项测试及生产构建通过，功能追溯通过。
+  后端全量首轮为 669 项通过、15 项失败，失败的五个目标均已完成最新复验。旧测试夹具假设与人工列名冲突已修正并保留失效检查；外部进程的临时 `Text file busy` 通过串行复验排除。
+- 运行中的旧 snapshot 不热更新，需以匹配 binary 和资源树重启服务、完成 probe 与目录校验后发布新 snapshot；
+  既有配置/运行继续保存冻结合同。未运行的服务重启、真实 LLM/引擎发布 lane 或全量回归均不记为通过。
+  上方 2026-12-04 三值合同结论保留为历史验证记录。
+
 ## Runtime contracts
 
 - 后端 Cargo package 与 library crate 均为 `zjudss`；`backend/` 只是仓库目录名，Rust 调用点使用
   `zjudss::`。
-- Agent bundle：`v5.1.0`，目录 `backend/resources/agent/v5`；研究规划 skill 为 `study-planning@1.6.0`，结果分析 skill 为 `result-analysis@1.3.0`，比较 skill 为 `comparison@1.2.0`，AOE 策略 skill 为 `aoe-strategy@1.1.0`。
+- Agent bundle：`v5.2.0`，目录 `backend/resources/agent/v5`；研究规划 skill 为 `study-planning@1.7.0`，结果分析 skill 为 `result-analysis@1.3.0`，比较 skill 为 `comparison@1.2.0`，AOE 策略 skill 为 `aoe-strategy@1.2.0`。
 - LLM provider：缺省为 DeepSeek；也可通过 `LLM_PROVIDER=bailian`、显式模型、同地域 API Key 和 OpenAI-compatible endpoint 使用百炼。两者共用同一 Agent、工具和 ScriptAuthor 合同。
 - HELICS engine contract：`psa-helics-parquet-v1`。配置 `PSA_HELICS_BIN` 时启动预检
   `capabilities --json` 与 `cosim contract --json`，对已发布 QSTS 案例执行 project + 全部命名 Parquet validate + 实际 run，再加载

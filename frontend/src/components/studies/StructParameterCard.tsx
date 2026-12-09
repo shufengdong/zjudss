@@ -106,13 +106,17 @@ export default function StructParameterCard({ input, busy, onSave }: {
         const name = typeName(field)
         const enumValues = field.card?.enum.values ?? []
         const value = values[field.name] ?? ''
+        const comparable = field.name === 'algorithm' ? String(value).trim() : String(value)
+        const selectedEnum = enumValues.find((option) => String(option) === String(value)
+          || (field.card?.enum.caseInsensitive && String(option).toLowerCase() === comparable.toLowerCase()))
+        const displayedValue = selectedEnum === undefined ? String(value) : String(selectedEnum)
         const unit = fieldUnit(field)
         const disabled = busy || field.card?.enabledWhen.state === 'never'
         const label = `${field.name}${unit ? ` (${unit})` : ''}${field.required ? ' *' : ''}`
         return <label key={field.name} className="grid min-w-0 gap-1">
           <span>{label}</span>
           {enumValues.length > 0
-            ? <select value={String(value)} disabled={disabled} onChange={(event) => set(field.name, event.target.value === '' ? undefined : event.target.value)} className="min-w-0 rounded border px-2 py-1.5">
+            ? <select value={displayedValue} disabled={disabled} onChange={(event) => set(field.name, event.target.value === '' ? undefined : event.target.value)} className="min-w-0 rounded border px-2 py-1.5">
               <option value="">{field.required ? '请选择' : '未指定（由引擎决定）'}</option>
               {enumValues.map((option) => <option key={String(option)} value={String(option)}>{String(option)}</option>)}
             </select>

@@ -365,7 +365,7 @@ async fn data_resource_tools_list_read_rename_and_promote_owned_session_resource
 
 #[test]
 fn manifest_allowed_tools_equal_runtime_registry() {
-    let knowledge = AgentKnowledge::load_embedded("v5.1.0").unwrap();
+    let knowledge = AgentKnowledge::load_embedded("v5.2.0").unwrap();
     let mut manifest = knowledge.manifest.allowed_tools.clone();
     let mut runtime = tools::tool_implementation_names()
         .iter()
@@ -397,7 +397,7 @@ fn manifest_allowed_tools_equal_runtime_registry() {
 
 #[test]
 fn tool_catalog_rejects_a_manifest_tool_without_an_implementation() {
-    let mut knowledge = AgentKnowledge::load_embedded("v5.1.0").unwrap();
+    let mut knowledge = AgentKnowledge::load_embedded("v5.2.0").unwrap();
     knowledge
         .manifest
         .allowed_tools

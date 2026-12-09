@@ -49,6 +49,9 @@ impl Fixture {
             .iter_mut()
             .find(|f| f["function"] == "ds_network_dynamics")
             .unwrap();
+        // 从当前合同提取旧前缀，再构造本测试专用扩展，避免重复加入运行时已有的 monitor/handoff。
+        facade["inputs"].as_array_mut().unwrap().truncate(29);
+        facade["results"].as_array_mut().unwrap().truncate(15);
         facade["inputs"].as_array_mut().unwrap().push(json!({
             "id":"monitor", "alias":"monitor_input", "inputKind":"model", "schemaRef":"frames.monitor", "required":true, "position":30
         }));
@@ -68,8 +71,7 @@ impl Fixture {
         .iter()
         .enumerate()
         {
-            // These parser fixtures use an existing small Data schema. The real-tree
-            // acceptance test separately checks the actual handoff schema identities.
+            // 解析器夹具复用现有的小型 Data schema；真实资源树验收另行验证实际交接 schema 的身份。
             facade["inputs"].as_array_mut().unwrap().push(json!({
                 "id":name, "alias":name, "inputKind":"data", "schemaRef":"analysis_inputs.dynamic_fault", "required":true, "position":31+offset
             }));

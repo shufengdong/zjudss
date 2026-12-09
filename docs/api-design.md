@@ -250,11 +250,20 @@ ECharts option，不执行后端 formatter、JavaScript 或任意 option。默�
 
 门面选择、配置创建/切换和旧研究规划都保留显式算法；只有旧规划的 `solverPreference=auto` 可依据拓扑推荐。
 显式偏好的门面不可用时返回澄清；即使只剩其他算法的一个门面，也不能替换。
-拓扑不适用时由后续引擎物理校验报错，不换成另一门面。通用 `ds_pf` 的 `para.algorithm` 大小写敏感，合法值仅
-`normal|current_injection|newton`；前两者均为 Normal 电流注入，省略且无源设置时采用 Normal。绑定模板时保留源值；
+拓扑不适用时由后续引擎物理校验报错，不换成另一门面。**产品配置以本次启动加载的 catalog 为准**。本轮同步的
+通用 `ds_pf` / `ds_qsts` 参数卡接受 `normal|current_injection|radial|newton`，去除首尾空白并忽略 ASCII 大小写；
+前两者均为 Normal 电流注入，通用静态与 QSTS 入口省略时采用 Normal。绑定模板时保留源值；
 普通字段的完整 `values` 更新中删除 `algorithm` 表示本次有效参数省略它，并冻结 `userOverrides.algorithm=null`
 删除覆盖，不修改源模板；静态 `ds_pf` 因此使用 Normal。保留模板已有 `algorithm` 是显式传值，清空不恢复模板值；
 DSS 执行入口在参数省略时另可继承其 DSS settings，不改变此处静态门面语义。
+
+DSS execution/sequence 的 `para.solver` 接受 `normal|radial|newton`，忽略 ASCII 大小写但不去除首尾空白，
+缺省保留省略字段。显式 `normal`、`radial` 路由强制对应算法并拒绝冲突；旧 `newton` 是可配合 Normal/Newton
+的兼容矩阵路由。无 `solver` 且显式 `algorithm=radial` 时走辐射状，其余按显式算法、DSS 源设置、Normal
+默认值依次选择。参数卡不能默认填 `newton`，以免覆盖无 solver 的辐射状自动路由。
+本轮目录已登记通用 `qsts` 的完整输入、结果及策略条件，消费端同步其策略绑定、冻结与轨迹处理；
+实际运行服务仍须重启加载匹配 binary 与新 snapshot，并以真实方法结果验收。详见
+[引擎算法与产品配置对照](engine-solver-configuration.md)。
 
 `FacadeContract` 新增可选 `ignoredParameters:Record<string,string[]>`，键为本门面输入 **ID**，值为该 Struct schema
 已存在且不重复的字段名。旧快照缺省为空，空对象序列化时省略；非空元数据计入门面合同 hash。未知输入、非 Struct、

@@ -40,7 +40,7 @@ const message = (value: StudyConfigurationView): StudyConfigMessage => ({
 
 const algorithmField = (overrides: Partial<SchemaFieldContract> = {}): SchemaFieldContract => card({
   name: 'algorithm',
-  card: { ...card({}).card!, enum: { state: 'values', values: ['normal', 'current_injection', 'newton'], caseInsensitive: false } },
+  card: { ...card({}).card!, enum: { state: 'values', values: ['normal', 'current_injection', 'radial', 'newton'], caseInsensitive: true } },
   ...overrides,
 })
 const algorithmInput = (overrides: Partial<StudyInputCard> = {}): StudyInputCard => ({
@@ -54,6 +54,18 @@ describe('StudyConfigurationCard', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     window.sessionStorage.clear()
+  })
+
+  it.each(['Normal', ' CURRENT_INJECTION ', 'radial', 'NEWTON'])('显示算法枚举 %s 且保存时保留源字符串', async (algorithm) => {
+    const input = algorithmInput({ structCard: { schemaRef: 'frames.para', fields: [algorithmField()], values: { algorithm } } })
+    const current = configuration({ status: 'collecting_inputs', inputs: [input] })
+    vi.mocked(updateStudyStruct).mockResolvedValue({ ...current, revision: 8 })
+    render(<StudyConfigurationCard message={message(current)} notify={vi.fn()} />)
+    expect(screen.getByLabelText('algorithm')).toHaveValue(algorithm.trim().toLowerCase())
+    fireEvent.click(screen.getByRole('button', { name: '应用参数' }))
+    await waitFor(() => expect(updateStudyStruct).toHaveBeenCalledWith('41', 'para', {
+      expectedRevision: 7, values: { algorithm },
+    }))
   })
 
   it('starts expanded and can collapse and restore the current confirmation controls', () => {

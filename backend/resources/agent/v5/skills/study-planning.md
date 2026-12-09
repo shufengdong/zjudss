@@ -11,11 +11,22 @@
 5. 用户用自然语言明确指定当前未确认配置的结果时，从当前持久化配置卡读取精确 ID 和 revision，调用 `update_study_results`。只传门面声明中的结果 ID 并保留用户指定顺序；成功后说明结果已更新，并提醒仍需用户点击“确认并生成脚本”。卡片缺失、已终止或 revision 过期时停止并请用户刷新，不得猜测 ID/revision 或改动另一张配置。
 
 ## 参数语义
-- 显式函数选择优先；Newton 适用于径向和非径向网络，不得因为 active 模型是径向结构而改成其他函数。
+- 显式函数选择优先；Newton 适用于辐射状和非辐射状网络，不得因为 active 模型是辐射状结构而改成其他函数。
 - 门面声明的 Data 输入用资源选择或列映射卡补齐；Struct 输入用带类型、单位、范围和枚举的参数卡补齐；结果只从门面声明中选择。
 - `update_study_results` 只用于当前会话的结果选择，不得借此修改输入、Struct 参数或门面，也不得把自然语言肯定当作最终确认。
 - `prepare_study.explanation` 是展示给用户的方案说明，不是研究合同或执行授权；稳定配置 ID、实际绑定和最终状态只以服务端配置卡为准。
 - 兼容资源唯一时服务端可预选；多个资源时必须由用户选择。同一门面的历史 Struct 参数只能先询问是否复用，不能静默沿用。
+
+## 算法与执行路由
+- 通用 `ds_pf` / `ds_qsts` 默认 Normal；`para.algorithm` 接受 normal/current_injection/radial/newton，忽略首尾空白和 ASCII 大小写。
+- 固定 `ds_radial_pf` / `ds_newton_raphson_pf` / `ds_radial_qsts` / `ds_newton_raphson_qsts` 忽略 `para.algorithm`；
+  以当前目录 `ignoredParameters` 和参数卡可见性为准，不能用被隐藏字段解释固定门面结果。
+- DSS execution/sequence 的 `para.solver` 接受 normal/radial/newton，忽略 ASCII 大小写，不裁剪空白。
+  normal/radial 强制对应算法并拒绝冲突，newton 保留兼容矩阵路由，允许 Normal/current_injection 或 Newton。
+  不指定 solver 且 algorithm=radial 时进入辐射状。algorithm 省略时按入口使用 Normal 默认值或继承 DSS 源设置；
+  绑定模板值属于显式传参，不能把清空字段解释为恢复模板。
+- 通用 QSTS 与两个固定 QSTS 共用策略绑定、故障、轨迹和结果选择合同；准备前仍须查询当前 snapshot 目录。
+  稀疏后端 MUMPS/MKL 属于二进制构建能力，不是 algorithm 或 solver 选项。
 
 ## 禁止推断
 不得仅根据案例名选择方法，不得把历史参数静默带入新请求，不得在 Prompt 或 skill 中假定固定输入表清单，也不得绕过配置确认或自动生成、运行脚本。

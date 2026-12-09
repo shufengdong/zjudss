@@ -2,18 +2,18 @@
 
 ## Bundle
 
-生产 bundle 位于 `backend/resources/agent/v5/`，版本 `v5.1.0`；`backend/resources/agent/v4/` 保留为历史 bundle。manifest 固定 system prompt、skill index、
+生产 bundle 位于 `backend/resources/agent/v5/`，版本 `v5.2.0`；`backend/resources/agent/v4/` 保留为历史 bundle。manifest 固定 system prompt、skill index、
 engine contract、允许工具和文件 SHA-256；启动时完整验证。Agent prompt 只常驻策略，不常驻整套引擎文档。
 
 ## Skills
 
-按需 skill 为 `model-intake@1.1.0`、`study-planning@1.6.0`、`aoe-strategy@1.1.0`、`result-analysis@1.3.0`、
+按需 skill 为 `model-intake@1.1.0`、`study-planning@1.7.0`、`aoe-strategy@1.2.0`、`result-analysis@1.3.0`、
 `comparison@1.2.0` 和 `troubleshooting@1.0.0`。AOE 策略的创建、读取和 QSTS 绑定工具受 `aoe-strategy` skill gate 约束。
 读取和绑定还校验当前会话，同用户其他会话的 ID 统一返回 `not_found`；绑定/解绑后持久化并发送最新 revision 的研究配置卡。
 结果分析和比较要求先加载对应 skill；实际引用保存在资源/运行/
 分析快照中。
 
-`aoe-strategy@1.1.0` 使用当前统一包 schema/schema_version，case 可选、非 command delay 必须留空，
+`aoe-strategy@1.2.0` 使用当前统一包 schema/schema_version，case 可选、非 command delay 必须留空，
 TIME/STATIC/EVENT、策略故障与轨迹组合、audit/source 区别均按当前文档执行。应用只绑定稳定资源 ID 的本地 ZIP；
 引擎多来源/远程/显式根及 Rust-only stream/continuation 能力不授予对话 Agent 额外权限。
 
@@ -148,12 +148,18 @@ V4 动态目录基础已经实现：`functions.json=2`、`study_facades.json=2`�
 `catalogSchemaVersions` 和门面启用/禁用数量，不注入完整目录。
 
 `StudyPlanningService::search/get` 与 `StudyConfigurationService` 直接查询当前 snapshot 的门面注册表。显式函数选择、配置创建/切换及旧 `plan` 中显式 Newton/辐射状偏好均保留原算法；只有旧 `auto` 可按拓扑推荐。
-候选较多时向用户展示目录中的 `differences`。通用 `ds_pf` 可用 Normal/current_injection 检索；`para.algorithm`
-仅接受大小写敏感的 `normal|current_injection|newton`，省略且无源设置时使用 Normal，绑定模板则先保留源设置。
+候选较多时向用户展示目录中的 `differences`。通用 `ds_pf` / `ds_qsts` 可用 Normal/current_injection 检索；
+**产品能力以当前 snapshot 目录为准**。本轮机器目录与 fixture 已同步 `normal|current_injection|radial|newton`，
+服务端去除算法值首尾空白并忽略 ASCII 大小写，通用静态与 QSTS 入口省略时使用 Normal，绑定模板则先保留源值。
 完整参数更新可删除该字段，以 `userOverrides.algorithm=null` 冻结删除状态，静态 `ds_pf` 因此使用 Normal；
 保留模板值属于显式传参，清空不恢复模板值。DSS 执行入口的省略值另可继承 DSS settings。
-`algorithm` 选择数值算法；execution/sequence 的 `para.solver` 选择 `radial|newton` 执行路径；
-Native MUMPS/MKL 等稀疏后端属于二进制构建能力，三者语义不同。
+DSS execution/sequence 的 `para.solver` 已同步 `normal|radial|newton`，忽略 ASCII 大小写但不去除首尾空白，
+缺省保持省略；normal/radial 强制对应算法并拒绝冲突，旧 newton 是可配合 Normal 或 Newton 的兼容矩阵路由。
+无 solver 且显式 algorithm=radial 时走辐射状；其余按显式参数、DSS 源设置、Normal 默认值依次选择。
+通用 QSTS 已登记完整输入、结果和条件；本轮同步 Agent v5 技能与 manifest，明确通用 QSTS 的策略绑定、冻结、
+投影、轨迹与保护合同，固定 QSTS 的 algorithm 参数由 ignoredParameters 隐藏。新增函数不自动新增工具或授权。
+运行服务仍须重启加载匹配 binary 与新 snapshot；对话 Agent 不能绕过实际加载的目录。同步状态与验收见[引擎算法与产品配置对照](engine-solver-configuration.md)。
+`algorithm` 选择算法，`solver` 选择 DSS 执行路由；Native MUMPS/MKL 等稀疏后端属于二进制构建能力，三者语义不同。
 
 门面目录可声明 `ignoredParameters`（输入 ID → Struct 字段数组）；固定潮流函数通过目录忽略 `para.algorithm`，
 通用函数保留其参数选择能力。服务校验字段存在、唯一、属于 Struct 且不与结果 selector 冲突，将非空声明计入门面 hash。

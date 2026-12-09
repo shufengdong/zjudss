@@ -1133,13 +1133,13 @@ async fn generic_algorithm_enum_and_freezing_preserve_explicit_values_and_omissi
         PrepareStudyRequest { facade_id:"static_power_flow".into(), intent:json!({}), derived_from_workflow_id:None })
         .await.unwrap();
     let baseline = configuration.inputs.iter().find(|input| input.input_id == "para").unwrap().struct_card.as_ref().unwrap().values.clone();
-    for invalid in ["Normal", "NEWTON", "radial", ""] {
+    for invalid in ["", "unknown", " nor mal "] {
         let mut values = baseline.clone(); values["algorithm"] = json!(invalid);
         let error = app.state.study_configuration_service.update_struct(&user, configuration.id, "para",
             UpdateStudyStructRequest { expected_revision:configuration.revision, values }).await.unwrap_err();
         assert_eq!(error.code(), "struct_values_invalid");
     }
-    for algorithm in [Some("normal"), Some("current_injection"), Some("newton"), None] {
+    for algorithm in [Some("normal"), Some("Normal"), Some("current_injection"), Some(" CURRENT_INJECTION "), Some("radial"), Some("NEWTON"), Some(" newton "), None] {
         let mut values = baseline.clone();
         if let Some(value) = algorithm { values["algorithm"] = json!(value); }
         configuration = app.state.study_configuration_service.update_struct(&user, configuration.id, "para",
@@ -1188,4 +1188,216 @@ async fn generic_algorithm_inherits_source_and_freezes_private_override_or_remov
     }
     let unchanged = app.state.data_resource_service.get(&user, &template.id).await.unwrap();
     assert_eq!(unchanged.content_hash, template.content_hash);
+}
+
+
+fn arrow_type(dtype: &zjudss::catalog::DataTypeContract) -> arrow_schema::DataType {
+    use arrow_schema::{DataType, Field};
+    use zjudss::catalog::DataTypeContract;
+    match dtype {
+        DataTypeContract::Constructor { name, element } if name == "list" || name == "matrix" =>
+            DataType::List(std::sync::Arc::new(Field::new("item", arrow_type(element), true))),
+        DataTypeContract::Primitive { name } | DataTypeContract::Semantic { name } => match name.as_str() {
+            "str" | "string" => DataType::Utf8,
+            "bool" => DataType::Boolean,
+            name if name.starts_with('u') => DataType::UInt32,
+            name if name.starts_with('i') => DataType::Int64,
+            _ => DataType::Float64,
+        },
+        other => panic!("未覆盖的测试数据类型：{other:?}"),
+    }
+}
+
+async fn complete_qsts_data_inputs(app: &TestApp, user: &zjudss::auth::CurrentUser,
+    mut configuration: zjudss::application::StudyConfigurationView) -> zjudss::application::StudyConfigurationView {
+    // 按真实 schema 上传零行保护、计量和曲线表，再通过服务绑定；不用测试专属门面代替生产合同。
+    let missing_models = configuration.inputs.iter().filter(|input| input.kind == "model"
+        && input.binding.model_table_name.is_none()).cloned().collect::<Vec<_>>();
+    if !missing_models.is_empty() {
+        let mut files = Vec::new();
+        for input in &missing_models {
+            let contract = app.state.engine_snapshot.schemas.resolve(&input.schema_ref).unwrap();
+            let schema = std::sync::Arc::new(arrow_schema::Schema::new(contract.fields.iter().map(|field|
+                arrow_schema::Field::new(&field.name, arrow_type(&field.dtype), field.nullable)).collect::<Vec<_>>()));
+            let mut bytes = Vec::new();
+            let mut writer = parquet::arrow::ArrowWriter::try_new(&mut bytes, schema.clone(), None).unwrap();
+            writer.write(&arrow_array::RecordBatch::new_empty(schema)).unwrap(); writer.close().unwrap();
+            let staged = app.state.artifact_service.store().stage(Cursor::new(bytes), StageLimits::default()).unwrap();
+            files.push(UploadFile { client_file_id:input.input_id.clone(), file_name:format!("{}.parquet", input.input_id),
+                relative_path:None, media_type:Some("application/vnd.apache.parquet".into()), staged });
+        }
+        let client_id = format!("qsts-model-{}", configuration.id);
+        let batch = app.state.upload_batch_service.accept(user, configuration.session_id, client_id.clone(), UploadSourceKind::Upload, files).await.unwrap();
+        let decisions = batch.candidates.iter().zip(&missing_models).map(|(candidate, input)| CandidateDecision {
+            candidate_id:candidate.id.clone(), purpose:CandidatePurpose::ModelTable, selected:true,
+            table_name:Some(input.alias.clone()), display_name:None, alias:None }).collect();
+        app.state.upload_confirmation_service.confirm(user, batch.id.parse().unwrap(), decisions, None, None, &client_id).await.unwrap();
+        let draft = app.state.version_service.workspace(user, configuration.session_id).await.unwrap().draft.unwrap();
+        let published = app.state.version_service.publish(user, configuration.session_id, zjudss::application::PublishDraftRequest {
+            expected_draft_id:draft.draft.id, expected_draft_revision:draft.draft.revision, client_publish_id:client_id,
+            description:Some("补齐 QSTS 空保护与计量模型".into()) }).await.unwrap();
+        app.state.version_service.activate(user, published.version.version.id, zjudss::application::ActivateVersionRequest {
+            discard_draft:false, expected_draft:None }).await.unwrap();
+        configuration = app.state.study_configuration_service.select_facade(user, configuration.id,
+            zjudss::application::SelectFacadeRequest { expected_revision:configuration.revision, facade_id:configuration.facade.id.clone() }).await.unwrap();
+    }
+    let missing = configuration.inputs.iter().filter(|input| input.kind == "data" && input.input_id != "strategy"
+        && input.binding.resource_id.is_none()).cloned().collect::<Vec<_>>();
+    for input in missing {
+        let contract = app.state.engine_snapshot.schemas.resolve(&input.schema_ref).unwrap();
+        let schema = std::sync::Arc::new(arrow_schema::Schema::new(contract.fields.iter().map(|field|
+            arrow_schema::Field::new(&field.name, arrow_type(&field.dtype), field.nullable)).collect::<Vec<_>>()));
+        let batch = arrow_array::RecordBatch::new_empty(schema.clone());
+        let mut bytes = Vec::new();
+        let mut writer = parquet::arrow::ArrowWriter::try_new(&mut bytes, schema, None).unwrap();
+        writer.write(&batch).unwrap(); writer.close().unwrap();
+        let staged = app.state.artifact_service.store().stage(Cursor::new(bytes), StageLimits::default()).unwrap();
+        let batch = app.state.upload_batch_service.accept(user, configuration.session_id, format!("qsts-{}", input.input_id),
+            UploadSourceKind::Upload, vec![UploadFile { client_file_id:input.input_id.clone(), file_name:format!("{}.parquet", input.input_id),
+                relative_path:None, media_type:Some("application/vnd.apache.parquet".into()), staged }]).await.unwrap();
+        let published = app.state.upload_confirmation_service.publish_candidates(user, batch.id.parse().unwrap(), vec![CandidateDecision {
+            candidate_id:batch.candidates[0].id.clone(), purpose:CandidatePurpose::DataResource, selected:true, table_name:None,
+            display_name:None, alias:Some(format!("qsts_{}", input.input_id)),
+        }]).await.unwrap();
+        configuration = app.state.study_configuration_service.bind_resource(user, configuration.id, &input.input_id,
+            zjudss::application::BindStudyResourceRequest { expected_revision:configuration.revision,
+                resource_id:Some(published.resources[0].id.clone()) }).await.unwrap();
+    }
+    let solution = configuration.inputs.iter().find(|input| input.input_id == "solution").unwrap().struct_card.as_ref().unwrap();
+    let mut values = solution.values.clone();
+    values["mode"] = json!("daily"); values["number"] = json!(1); values["step_size_s"] = json!(60.0);
+    app.state.study_configuration_service.update_struct(user, configuration.id, "solution",
+        UpdateStudyStructRequest { expected_revision:configuration.revision, values }).await.unwrap()
+}
+
+#[tokio::test]
+async fn generic_qsts_preparation_exposes_algorithm_strategy_and_result_conditions() {
+    let app = TestApp::spawn().await;
+    let (user, session_id) = session(&app, "generic-qsts").await;
+    import_case(&app, &user, session_id, "generic-qsts-case").await;
+    let matches = app.state.study_planning_service.search("", Some("ds_qsts"));
+    assert_eq!(matches.enabled.len(), 1);
+    assert_eq!(matches.enabled[0].id, "qsts");
+    let mut configuration = app.state.study_configuration_service.prepare(&user, session_id,
+        PrepareStudyRequest { facade_id:"qsts".into(), intent:json!({"request":"Normal 时序潮流"}), derived_from_workflow_id:None })
+        .await.unwrap();
+    assert_eq!(configuration.facade.function, "ds_qsts");
+    assert_eq!(configuration.inputs.len(), 34);
+    let para = configuration.inputs.iter().find(|input| input.input_id == "para").unwrap().struct_card.as_ref().unwrap();
+    assert_eq!(para.result_selector_fields, vec!["result"]);
+    assert_eq!(para.fields.iter().find(|field| field.name == "algorithm").unwrap().card.as_ref().unwrap().visible_when.state, "always");
+    let baseline = para.values.clone();
+    configuration = complete_qsts_data_inputs(&app, &user, configuration).await;
+    for algorithm in [Some("Normal"), Some(" CURRENT_INJECTION "), Some("radial"), Some("NEWTON"), None] {
+        let mut values = baseline.clone();
+        if let Some(value) = algorithm { values["algorithm"] = json!(value); }
+        configuration = app.state.study_configuration_service.update_struct(&user, configuration.id, "para",
+            UpdateStudyStructRequest { expected_revision:configuration.revision, values }).await.unwrap();
+        let values = &configuration.inputs.iter().find(|input| input.input_id == "para").unwrap().struct_card.as_ref().unwrap().values;
+        assert_eq!(values.get("algorithm"), algorithm.map(|value| json!(value)).as_ref());
+        assert_eq!(configuration.status, StudyConfigurationState::ReadyToConfirm, "{:?}", configuration.inputs.iter().map(|input|
+            (&input.input_id, &input.binding, input.struct_card.as_ref().map(|card| &card.values))).collect::<Vec<_>>());
+        let prepared = app.state.study_configuration_service.prepare_confirmation(&user, configuration.id, configuration.revision).await.unwrap();
+        assert_eq!(prepared.locked.function, "ds_qsts");
+        assert_eq!(prepared.locked.input_aliases.len(), 33);
+        let para = prepared.locked.structs.iter().find(|value| value.input_id == "para").unwrap();
+        assert_eq!(para.fields.get("algorithm"), algorithm.map(|value| json!(value)).as_ref());
+    }
+    for result in ["strategy_summary", "strategy_step", "strategy_audit"] {
+        let error = app.state.study_configuration_service.select_results(&user, configuration.id,
+            SelectStudyResultsRequest { expected_revision:configuration.revision, results:vec![result.into()] }).await.unwrap_err();
+        assert_eq!(error.code(), "strategy_not_enabled");
+    }
+    configuration = app.state.study_configuration_service.select_results(&user, configuration.id,
+        SelectStudyResultsRequest { expected_revision:configuration.revision, results:vec!["strategy_source".into()] }).await.unwrap();
+    let fault = publish_data_resource(&app, &user, session_id, "qsts-nonempty-fault", b"bus,kind\nload,lg\n").await;
+    configuration = app.state.study_configuration_service.bind_resource(&user, configuration.id, "fault",
+        zjudss::application::BindStudyResourceRequest { expected_revision:configuration.revision, resource_id:Some(fault) }).await.unwrap();
+    let error = app.state.study_configuration_service.select_results(&user, configuration.id,
+        SelectStudyResultsRequest { expected_revision:configuration.revision, results:vec!["execution_trace".into()] }).await.unwrap_err();
+    assert_eq!(error.code(), "result_selection_invalid");
+    let solution = configuration.inputs.iter().find(|input| input.input_id == "solution").unwrap().struct_card.as_ref().unwrap();
+    let mut values = solution.values.clone(); values["control_mode"] = json!("TIME");
+    configuration = app.state.study_configuration_service.update_struct(&user, configuration.id, "solution",
+        UpdateStudyStructRequest { expected_revision:configuration.revision, values }).await.unwrap();
+    let strategy = app.state.data_resource_service.publish_strategy_bundle_from_parts(&user, session_id,
+        "通用 QSTS 策略".into(), "generic_qsts_strategy".into(), vec![("model.csv".into(),
+            "AOE ID,Enabled,AOE name,Trigger Type,Trigger Parameter,Variable Definition,\n70001,TRUE,cap,Event_Drive,,,\n,,,,,,\nAOE ID,event ID,Name,Type,Timeout(ms),Expression,\n70001,1,low,Condition,0,load_v < 228,\n70001,2,done,Condition,0,1,\n,,,,,,\nAOE ID,Source and Target Node,Name,Fail Mode,Type,Action Parameters1,Action Parameters2\n70001,1;2,close,DEFAULT,SET_POINTS,cap:1,\n".into())],
+        "alias,kind,element,phase,command,delay_s\ncap,capacitor_states,Capacitor.cap,,true,60\nload_v,bus_vmag,load,avg,false,\n".into(), None).await.unwrap();
+    configuration = app.state.study_configuration_service.bind_resource(&user, configuration.id, "strategy",
+        zjudss::application::BindStudyResourceRequest { expected_revision:configuration.revision, resource_id:Some(strategy.id.clone()) }).await.unwrap();
+    assert_eq!(configuration.inputs.iter().find(|input| input.input_id == "strategy").unwrap().binding.resource_id.as_deref(), Some(strategy.id.as_str()));
+    configuration = app.state.study_configuration_service.select_results(&user, configuration.id,
+        SelectStudyResultsRequest { expected_revision:configuration.revision,
+            results:vec!["execution_trace".into(), "strategy_summary".into(), "strategy_step".into(), "strategy_audit".into(), "strategy_source".into()] }).await.unwrap();
+    assert_eq!(configuration.results.selected.len(), 5);
+    let prepared = app.state.study_configuration_service.prepare_confirmation(&user, configuration.id, configuration.revision).await.unwrap();
+    assert_eq!(prepared.locked.function, "ds_qsts");
+    assert_eq!(prepared.locked.input_aliases.len(), 34);
+    assert_eq!(prepared.locked.structs.iter().find(|value| value.input_id == "para").unwrap().fields["result"], configuration.results.selected.join(","));
+    configuration = app.state.study_configuration_service.bind_resource(&user, configuration.id, "strategy",
+        zjudss::application::BindStudyResourceRequest { expected_revision:configuration.revision, resource_id:None }).await.unwrap();
+    assert_eq!(configuration.results.selected, vec!["execution_trace", "strategy_source"]);
+}
+
+#[tokio::test]
+async fn fixed_qsts_ignores_algorithm_edits_and_preserves_template_values() {
+    let app = TestApp::spawn().await;
+    let (user, session_id) = session(&app, "fixed-qsts-algorithm").await;
+    import_case(&app, &user, session_id, "fixed-qsts-case").await;
+    let source = app.state.data_resource_service.list(&user, session_id, None, 100).await.unwrap()
+        .resources.into_iter().find(|resource| resource.alias == "para").unwrap();
+    let preview = app.state.data_resource_service.preview_structured_replacement(&user, &source.id,
+        &source.content_hash, "frames.para", json!({"base_frequency_hz":50,"algorithm":"normal"})).await.unwrap();
+    app.state.data_resource_service.confirm_structured_replacement(&user, &preview.preview_token,
+        zjudss::application::ReplacementAction::Replace).await.unwrap();
+    for facade_id in ["qsts_radial", "qsts_newton"] {
+        let mut configuration = app.state.study_configuration_service.prepare(&user, session_id,
+            PrepareStudyRequest { facade_id:facade_id.into(), intent:json!({}), derived_from_workflow_id:None }).await.unwrap();
+        let baseline = configuration.inputs.iter().find(|input| input.input_id == "para").unwrap().struct_card.as_ref().unwrap().values.clone();
+        configuration = complete_qsts_data_inputs(&app, &user, configuration).await;
+        let mut values = baseline.clone(); values["algorithm"] = json!("not-an-algorithm");
+        configuration = app.state.study_configuration_service.update_struct(&user, configuration.id, "para",
+            UpdateStudyStructRequest { expected_revision:configuration.revision, values }).await.unwrap();
+        let card = configuration.inputs.iter().find(|input| input.input_id == "para").unwrap().struct_card.as_ref().unwrap();
+        let algorithm = card.fields.iter().find(|field| field.name == "algorithm").unwrap().card.as_ref().unwrap();
+        assert_eq!(algorithm.visible_when.state, "never");
+        assert_eq!(algorithm.enabled_when.state, "never");
+        assert_eq!(card.values.get("algorithm"), baseline.get("algorithm"));
+        let prepared = app.state.study_configuration_service.prepare_confirmation(&user, configuration.id, configuration.revision).await.unwrap();
+        assert_eq!(prepared.locked.structs.iter().find(|value| value.input_id == "para").unwrap().fields.get("algorithm"), baseline.get("algorithm"));
+    }
+}
+
+#[tokio::test]
+async fn dss_execution_and_sequence_solver_cards_preserve_omission_and_reject_whitespace() {
+    let app = TestApp::spawn().await;
+    let (user, session_id) = session(&app, "dss-solvers").await;
+    for (facade_id, function) in [("execution_plan", "ds_execution_plan"), ("study_sequence", "ds_study_sequence")] {
+        let facade = app.state.study_planning_service.search("", Some(function)).enabled.into_iter().next()
+            .unwrap_or_else(|| panic!("缺少 {facade_id} 门面"));
+        let mut configuration = app.state.study_configuration_service.prepare(&user, session_id,
+            PrepareStudyRequest { facade_id:facade.id, intent:json!({}), derived_from_workflow_id:None }).await.unwrap();
+        let mut baseline = configuration.inputs.iter().find(|input| input.input_id == "para").unwrap().struct_card.as_ref().unwrap().values.clone();
+        assert!(baseline.get("solver").is_none());
+        baseline["line_model"] = json!("exact");
+        for solver in ["normal", "RADIAL", "newton"] {
+            let mut values = baseline.clone(); values["solver"] = json!(solver);
+            configuration = app.state.study_configuration_service.update_struct(&user, configuration.id, "para",
+                UpdateStudyStructRequest { expected_revision:configuration.revision, values }).await.unwrap();
+            assert_eq!(configuration.inputs.iter().find(|input| input.input_id == "para").unwrap().struct_card.as_ref().unwrap().values["solver"], solver);
+        }
+        for solver in [" normal ", "", "invalid"] {
+            let mut values = baseline.clone(); values["solver"] = json!(solver);
+            let error = app.state.study_configuration_service.update_struct(&user, configuration.id, "para",
+                UpdateStudyStructRequest { expected_revision:configuration.revision, values }).await.unwrap_err();
+            assert_eq!(error.code(), "struct_values_invalid");
+        }
+        let mut values = baseline.clone(); values["algorithm"] = json!(" radial ");
+        configuration = app.state.study_configuration_service.update_struct(&user, configuration.id, "para",
+            UpdateStudyStructRequest { expected_revision:configuration.revision, values }).await.unwrap();
+        let values = &configuration.inputs.iter().find(|input| input.input_id == "para").unwrap().struct_card.as_ref().unwrap().values;
+        assert_eq!(values["algorithm"], " radial ");
+        assert!(values.get("solver").is_none());
+    }
 }

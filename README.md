@@ -25,6 +25,8 @@ TypeScript、Vite 和 ECharts。仿真及派生分析结果统一保存为 Snapp
 - 固定用户登录、侧栏用户菜单、会话历史、全文搜索、可恢复 SSE、身份隔离、存储配额和并发调度。
 - 功能目录驱动的 Rust、Vitest、Playwright 和真实 LLM provider/tensoreval 发布验收。
 
+引擎与机器目录现已提供 Normal、辐射状、Newton 三种算法的通用 `ds_pf` / `ds_qsts` 入口；本轮已同步目录 fixture、四值算法参数卡、DSS solver 三值、固定门面参数隐藏与通用 QSTS 消费链路。产品的研究发现与参数卡仍以启动时加载的 snapshot 为准，运行服务需用匹配 binary 和资源树重启后生效。入口、默认值、参数优先级与部署验收边界见[引擎算法与产品配置对照](docs/engine-solver-configuration.md)。
+
 ## 目录结构
 
 ```text
@@ -52,8 +54,14 @@ zjudss/
 
 - Rust 工具链（`cargo`）与 Node.js（`npm`）。
 - 相邻仓库 `eig-rs`：已构建的 `tensoreval` 可执行文件，以及只读资源树 `eig-rs/sparrowzz`。
-  `tensoreval` 的构建方式以 eig-rs 自身 README 为准，通常是在 eig-rs 目录执行 `cargo build --release`
-  得到 `target/release/tensoreval`。
+  `tensoreval` 的构建方式以 eig-rs 自身约束为准；必须关闭默认 features 并显式启用发布所需能力。例如在 eig-rs 目录执行：
+
+  ```bash
+  cargo build -p mems --release --no-default-features \
+    --features tensoreval-cli,with_tsa,with_dsa,with_dsa_mumps,aoe-strategy --bin tensoreval
+  ```
+
+  得到 `target/release/tensoreval`。Native 稀疏后端是二进制能力，与研究参数 `algorithm` / `solver` 分开配置。
 
 ### 后端
 
@@ -135,6 +143,7 @@ eig-rs 当前默认分支验证外部依赖。测试分层、覆盖率定义和�
 - [前端设计](docs/frontend-design.md)：自然语言交互、状态恢复和可视化。
 - [模型工作区设计](docs/model-workspace-design.md)：摄取、版本、分析、比较和历史。
 - [Agent Prompt 与领域技能](docs/agent-prompt-skills-design.md)：知识快照、技能门控和资源版本。
+- [引擎算法与产品配置对照](docs/engine-solver-configuration.md)：通用/固定入口、DSS 路由、机器目录同步状态与部署验收。
 - [部署与发布验收](docs/v4-deployment.md)：空库切换、必需配置、固定用户 seed、动态引擎资源和发布门禁。
 - [自动化集成测试设计](docs/integration-testing-design.md)：功能目录和各测试层职责。
 - [V4 测试人员须知](docs/v4-tester-guide.md)：已部署环境的人工冒烟、完整业务验收、案例提示词和错误归类。

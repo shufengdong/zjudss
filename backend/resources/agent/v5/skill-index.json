@@ -1,5 +1,5 @@
 {
-  "bundleVersion": "v5.1.0",
+  "bundleVersion": "v5.2.0",
   "skills": [
     {
       "id": "model-intake",
@@ -26,7 +26,7 @@
     },
     {
       "id": "study-planning",
-      "version": "1.6.0",
+      "version": "1.7.0",
       "description": "结合 active 模型规划潮流、QSTS、短路、谐波与暂态研究",
       "triggers": [
         "simulate",
@@ -55,11 +55,11 @@
         "docs/dsa_function_reference.md"
       ],
       "path": "skills/study-planning.md",
-      "sha256": "73602c8d5213b91c17f4b55f0d5880bdda022acc627dc28ba2b4f797116f53e8"
+      "sha256": "f6e612d8ac17d3484272bea73721048ccd33d57dfc194392d221b48a574ff450"
     },
     {
       "id": "aoe-strategy",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "description": "编写、发布并绑定 AOE 自定义控制策略包",
       "triggers": [
         "aoe",
@@ -84,7 +84,7 @@
         "docs/dataframe_schema_reference.md"
       ],
       "path": "skills/aoe-strategy.md",
-      "sha256": "6a67210bf3b628ce4c6920a8bfc1327d9b14ed9107c7bed2395593c9f112158f"
+      "sha256": "3aa2f838200f12b883e461cf92c94e5d667e1c8d56930ba862acba1830f0119e"
     },
     {
       "id": "result-analysis",

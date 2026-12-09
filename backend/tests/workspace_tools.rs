@@ -952,7 +952,7 @@ async fn read_model_dataframe_reads_active_and_exact_draft_without_paths() {
         session.id,
         "read-active",
         "bus.csv",
-        b"id,enabled,p\nb1,true,10\nb2,false,20\n",
+        b"id,custom_enabled,p\nb1,true,10\nb2,false,20\n",
         None,
     )
     .await;
@@ -993,7 +993,7 @@ async fn read_model_dataframe_reads_active_and_exact_draft_without_paths() {
             tools::read_model_dataframe::Args {
                 scope: zjudss::application::ModelReadScope::Active,
                 table_name: "bus".into(),
-                columns: vec!["id".into(), "enabled".into(), "p".into()],
+                columns: vec!["id".into(), "custom_enabled".into(), "p".into()],
                 equals: BTreeMap::new(),
                 limit: Some(20),
                 expected_draft: None,
@@ -1010,7 +1010,7 @@ async fn read_model_dataframe_reads_active_and_exact_draft_without_paths() {
         session.id,
         "read-draft",
         "bus.csv",
-        b"id,enabled,p\nb1,true,11\n",
+        b"id,custom_enabled,p\nb1,true,11\n",
         None,
     )
     .await;
@@ -1073,7 +1073,7 @@ async fn read_model_dataframe_reports_exact_match_count_beyond_return_limit() {
         session.id,
         "exact-count",
         "bus.csv",
-        b"id,enabled\na,true\nb,true\nc,true\n",
+        b"id,custom_enabled\na,true\nb,true\nc,true\n",
         None,
     )
     .await;
@@ -1085,7 +1085,7 @@ async fn read_model_dataframe_reports_exact_match_count_beyond_return_limit() {
                 scope: zjudss::application::ModelReadScope::Draft,
                 table_name: "bus".into(),
                 columns: vec!["id".into()],
-                equals: BTreeMap::from([("enabled".into(), serde_json::json!("true"))]),
+                equals: BTreeMap::from([("custom_enabled".into(), serde_json::json!("true"))]),
                 limit: Some(1),
                 expected_draft: Some(draft),
             },

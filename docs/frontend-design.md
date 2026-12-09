@@ -30,7 +30,8 @@ Data 资源绑定、Struct 参数、受控列映射和结果集合。输入按�
 snapshot 目录的 bool/number/enum/string/date、单位、默认值和范围合同，`para` 与其他 Struct 一样可引用普通数据资源作为
 只读参数模板。普通 Struct 参数卡在 `collecting_inputs` 与 `ready_to_confirm` 均保持可编辑；待确认状态不重复显示已处理的模型和普通 Data 资源卡，仍保留策略选择及最终确认摘要。
 可选 enum 明确提供“未指定（由引擎决定）”，选择后从请求中删除该字段，不提交空字符串；`values` 是本次有效参数的完整替换，因此未指定会移除该字段，不会恢复参数模板值。参数卡说明引擎按门面默认值或源模型设置处理；必填 enum 为空时显示“请选择”并禁用应用参数。
-`algorithm` 按目录提供区分大小写的 `normal`、`current_injection`、`newton`。静态 `ds_pf` 省略时采用 Normal；`execution` 省略 `para.algorithm` 时仍可继承 DSS 源模型的 settings，不能把源模型设置与 Struct 参数模板混为一谈。
+`algorithm` 由本次启动的目录合同提供。本轮目录已同步 `normal`、`current_injection`、`radial`、`newton` 四值；服务端去除首尾空白并忽略 ASCII 大小写。通用 `ds_pf` / `ds_qsts` 省略时采用 Normal，结果 `summary.method` 写作 `current_injection`。`execution` 的省略行为同时取决于 `para.solver` 和 DSS 源 settings，不能把源模型设置与 Struct 参数模板混为一谈。
+DSS solver 参数卡已同步 `normal|radial|newton`，忽略 ASCII 大小写但不去除首尾空白，默认保持“未指定”；不能自动选 `newton`，以保留无 solver 且显式 radial 的路由。通用 QSTS 已登记为 `id=qsts`，固定 QSTS 的 algorithm 字段与固定静态入口一样由服务端隐藏。前端按服务端 snapshot 渲染可选项；运行服务需重启加载新合同，部署与实际 `summary.method` 验收边界见[引擎算法与产品配置对照](engine-solver-configuration.md)。
 门面 `ignoredParameters` 由服务端解释为字段的 `visibleWhen/enabledWhen=never`，前端只遵循字段标记，不按函数名推断固定算法；隐藏字段不参与编辑、必填检查、差异提示、恢复默认或提交，模板源值由服务端保留。
 所有可编辑字段只覆盖本次研究，不显示覆盖/另存选择，也不会修改或发布长期资源。按钮为“应用参数”。
 `resultSelectorFields` 标记的字段不显示控件、不参与必填/变化/恢复默认计算，参数卡显示“结果字段由结果选择自动写入”；

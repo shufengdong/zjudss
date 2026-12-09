@@ -8,8 +8,10 @@ import type {
 } from '../../types'
 
 const STUDY_TITLES = new Map<string, string>([
+  ['ds_pf', '静态潮流'],
   ['ds_radial_pf', '静态潮流'],
   ['ds_newton_raphson_pf', '静态潮流'],
+  ['ds_qsts', '时序潮流'],
   ['ds_radial_qsts', '时序潮流'],
   ['ds_newton_raphson_qsts', '时序潮流'],
   ['ds_fault_study', '短路计算'],

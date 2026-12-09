@@ -1,10 +1,14 @@
 # AOE 自定义控制策略
 
-用于 QSTS（`ds_radial_qsts` / `ds_newton_raphson_qsts`）的第 34 个 AOE `strategy` 输入。策略包是不可变资源：
+用于 QSTS（`ds_qsts` / `ds_radial_qsts` / `ds_newton_raphson_qsts`）的第 34 个 AOE `strategy` 输入。策略包是不可变资源：
 创建后只能通过新资源更新，不能原地修改。先使用 `search_engine_docs` 和 `read_engine_doc_section` 读取当前
 引擎的 `aoe_custom_strategy` 与 `dataframe_schema_reference` 策略章节；本 skill 不能替代当前引擎文档。
 eig-rs 的 RSDss 文档还提供两个可运行案例：`aoe_low_voltage_cap_qsts.rss`（只读咨询）和
 `aoe_switch_control_qsts.rss`（开关写控制、延迟与重求解）。
+
+`ds_qsts` 默认 Normal，`para.algorithm` 可选 normal/current_injection/radial/newton，忽略首尾空白和 ASCII 大小写。
+固定 QSTS 门面忽略该字段；按当前目录的 `ignoredParameters` 隐藏参数，不用它切换固定门面的算法。
+三个 QSTS 门面都支持省略策略的 33 输入和绑定策略的 34 输入，结果选择、故障与轨迹约束相同。
 
 ## 策略包结构
 

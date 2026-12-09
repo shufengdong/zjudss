@@ -36,8 +36,8 @@ fn skill(id: &str, path: &str, tool: &str, content: &str) -> Value {
 
 #[test]
 fn embedded_bundle_is_hash_verified_and_contains_only_compact_policy() {
-    let knowledge = AgentKnowledge::load_embedded("v5.1.0").expect("embedded knowledge");
-    assert_eq!(knowledge.manifest.agent_bundle_version, "v5.1.0");
+    let knowledge = AgentKnowledge::load_embedded("v5.2.0").expect("embedded knowledge");
+    assert_eq!(knowledge.manifest.agent_bundle_version, "v5.2.0");
     assert_eq!(
         knowledge.manifest.engine_contract_version,
         "tensoreval-parquet-v3"
@@ -61,6 +61,9 @@ fn embedded_bundle_is_hash_verified_and_contains_only_compact_policy() {
     assert_eq!(knowledge.skill_index().count(), 6);
     assert!(knowledge.skill("result-analysis").is_some());
     let aoe = knowledge.skill("aoe-strategy").unwrap();
+    assert_eq!(aoe.metadata.version, "1.2.0");
+    assert!(aoe.content.contains("ds_qsts"));
+    assert!(aoe.content.contains("默认 Normal"));
     assert!(
         aoe.metadata
             .required_tools
@@ -68,7 +71,7 @@ fn embedded_bundle_is_hash_verified_and_contains_only_compact_policy() {
             .any(|tool| tool == "create_strategy_bundle")
     );
     let study_skill = knowledge.skill("study-planning").unwrap();
-    assert_eq!(study_skill.metadata.version, "1.6.0");
+    assert_eq!(study_skill.metadata.version, "1.7.0");
     assert!(
         study_skill
             .metadata
@@ -78,6 +81,10 @@ fn embedded_bundle_is_hash_verified_and_contains_only_compact_policy() {
     );
     let study_planning = &study_skill.content;
     assert!(study_planning.contains("search_study_facades"));
+    assert!(study_planning.contains("ds_qsts"));
+    assert!(study_planning.contains("current_injection"));
+    assert!(study_planning.contains("忽略首尾空白"));
+    assert!(study_planning.contains("newton 保留兼容矩阵路由"));
     assert!(study_planning.contains("只有用户原文包含目录中的完整函数标识"));
     assert!(study_planning.contains("算法名称（如 Newton/牛顿法）"));
     let result_skill = knowledge.skill("result-analysis").unwrap();
@@ -162,7 +169,7 @@ fn embedded_bundle_is_hash_verified_and_contains_only_compact_policy() {
     assert!(study_planning.contains("精确 ID 和 revision"));
     assert!(study_planning.contains("explicitFunction"));
     assert!(study_planning.contains("多个资源时必须由用户选择"));
-    assert!(study_planning.contains("Newton 适用于径向和非径向网络"));
+    assert!(study_planning.contains("Newton 适用于辐射状和非辐射状网络"));
     assert!(!study_planning.contains("plan_study"));
     assert!(knowledge.skill("rss-generation").is_none());
     assert!(!study_planning.contains("bus, line, linecode"));

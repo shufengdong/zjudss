@@ -237,7 +237,7 @@ fn accepts_paired_presence_as_an_executable_dataframe_rule() {
         snapshot.facades.enabled_count(),
         snapshot.facades.catalog_entry_count()
     );
-    assert!(snapshot.facades.diagnostics().is_empty());
+    assert!(snapshot.facades.diagnostics().is_empty(), "{:?}", snapshot.facades.diagnostics());
 }
 
 #[test]
@@ -396,15 +396,15 @@ fn accepts_contiguous_zero_based_as_an_executable_dataframe_rule() {
             .as_array_mut()
             .unwrap()
             .push(json!({
-                "name":"snapshot_index", "dtype":"u32", "required":true,
+                "name":"contiguous_index", "dtype":"u32", "required":true,
                 "nullable":false, "unit":"not_applicable"
             }));
         root["frames"]["bus"]["contract"]["rules"] = json!([
-            {"type":"contiguous_zero_based", "field":"snapshot_index"}
+            {"type":"contiguous_zero_based", "field":"contiguous_index"}
         ]);
     });
     let snapshot = fixture.load();
-    assert!(snapshot.facades.diagnostics().is_empty());
+    assert!(snapshot.facades.diagnostics().is_empty(), "{:?}", snapshot.facades.diagnostics());
 }
 
 #[test]
@@ -441,14 +441,14 @@ fn snapshot_hash_includes_case_projection_catalog() {
 #[test]
 fn publishes_every_valid_dataframe_facade() {
     let snapshot = fixture().load();
-    assert_eq!(snapshot.facades.catalog_entry_count(), 16);
+    assert_eq!(snapshot.facades.catalog_entry_count(), 20);
     assert_eq!(
         snapshot.facades.enabled_count(),
-        16,
+        20,
         "{:?}",
         snapshot.facades.diagnostics()
     );
-    assert!(snapshot.facades.diagnostics().is_empty());
+    assert!(snapshot.facades.diagnostics().is_empty(), "{:?}", snapshot.facades.diagnostics());
     assert!(
         snapshot
             .facades
@@ -517,8 +517,8 @@ fn excludes_path_url_and_import_facades() {
         root["facades"].as_array_mut().unwrap().push(facade);
     });
     let snapshot = fixture.load();
-    assert_eq!(snapshot.facades.catalog_entry_count(), 17);
-    assert_eq!(snapshot.facades.enabled_count(), 16);
+    assert_eq!(snapshot.facades.catalog_entry_count(), 21);
+    assert_eq!(snapshot.facades.enabled_count(), 20);
     assert!(snapshot.facades.get_enabled("unsafe_import").is_none());
     assert_eq!(
         snapshot.facades.diagnostic("unsafe_import").unwrap().code,
@@ -536,7 +536,7 @@ fn invalid_facade_is_disabled_without_disabling_neighbors() {
             .remove("inputKind");
     });
     let snapshot = fixture.load();
-    assert_eq!(snapshot.facades.enabled_count(), 15);
+    assert_eq!(snapshot.facades.enabled_count(), 19);
     assert!(
         snapshot
             .facades
@@ -1254,7 +1254,7 @@ fn current_eig_rs_tree_is_accepted_without_commit_hash_or_exact_example_count() 
             snapshot.facades.enabled_count(),
             snapshot.facades.catalog_entry_count()
         );
-        assert!(snapshot.facades.diagnostics().is_empty());
+        assert!(snapshot.facades.diagnostics().is_empty(), "{:?}", snapshot.facades.diagnostics());
         assert!(snapshot.case_projections.enabled_count() > 0);
         assert_eq!(
             snapshot.case_projections.enabled_count()
@@ -1333,8 +1333,9 @@ fn normal_and_current_injection_search_load_the_generic_facade() {
     let snapshot = fixture().load();
     for query in ["normal", "current_injection"] {
         let matches = snapshot.facades.search(query, None);
-        assert_eq!(matches.enabled.len(), 1, "{query}");
-        assert_eq!(matches.enabled[0].function, "ds_pf");
+        for function in ["ds_pf", "ds_qsts"] {
+            assert!(matches.enabled.iter().any(|facade| facade.function == function), "{query}: {function}");
+        }
     }
     assert_eq!(snapshot.facades.search("", Some("ds_pf")).enabled[0].inputs.len(), 21);
 }

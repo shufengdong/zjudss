@@ -17,7 +17,7 @@ V4 不迁移或兼容任何旧数据库。切换前停止服务，备份后同�
 
 ## Required configuration
 
-当前 Agent bundle 为 `v5.1.0`（`aoe-strategy@1.1.0`）；显式设置 `AGENT_BUNDLE_VERSION` 时须匹配。
+当前 Agent bundle 为 `v5.2.0`（`aoe-strategy@1.2.0`）；显式设置 `AGENT_BUNDLE_VERSION` 时须匹配。
 本轮 AOE 文档/catalog 与包合同更新后必须重启以发布新的不可变 engine snapshot。旧 `.v1`/`.v2` 策略包需按
 统一 `psa.aoe.strategy.bundle`、`schema_version=1` 重新发布新资源，不能原地改包或复用旧 hash。
 应用仍不接受远程策略 URL/服务器根；不得因为引擎存在可选 remote feature 就扩大当前产品权限。
@@ -76,7 +76,7 @@ HELICS 报告目录独立限制为 10,000 条目、单文件 2 GiB、合计 8 Gi
 | `DATABASE_URL` | `sqlite://backend.db` |
 | `DATA_DIR` | `data` |
 | `LLM_PROVIDER` / `LLM_MODEL` | `deepseek` / `deepseek-v4-pro` |
-| `AGENT_BUNDLE_VERSION` | `v5.1.0` |
+| `AGENT_BUNDLE_VERSION` | `v5.2.0` |
 | `SESSION_TTL_DAYS` / `SESSION_COOKIE_SECURE` | `30` / `false` |
 | `AGENT_MAX_CONCURRENT_RUNS` / `AGENT_MAX_USER_RUNS` / `AGENT_QUEUE_CAPACITY` | `8` / `2` / `32` |
 | `AGENT_MODEL_RETRY_MAX` | `2` |
