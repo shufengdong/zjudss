@@ -5,11 +5,14 @@ use std::sync::Arc;
 
 use crate::adapters::NamedInput;
 use crate::auth::CurrentUser;
+use crate::catalog::{DataTypeContract, SchemaRegistry};
 use crate::ingestion::{
     ArchiveExtractor, ArchiveLimits, validate_aoe_bundle, write_canonical_aoe_bundle,
 };
 use arrow_array::{
-    ArrayRef, BooleanArray, RecordBatch, RecordBatchReader, StringArray, StringViewArray,
+    Array, ArrayRef, BooleanArray, Float64Array, Int8Array, Int16Array, Int32Array, Int64Array,
+    NullArray, RecordBatch, RecordBatchReader, StringArray, StringViewArray, UInt8Array,
+    UInt16Array, UInt32Array, UInt64Array,
 };
 use arrow_schema::{DataType, Field, Schema};
 use parquet::arrow::ArrowWriter;
@@ -23,6 +26,7 @@ use super::{ArtifactError, ArtifactService};
 pub(crate) struct ExecutionInputArtifact {
     pub alias: String,
     pub artifact_id: i32,
+    pub schema_ref: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -90,6 +94,7 @@ pub(crate) async fn build_execution_input_tree(
     owner_kind: &str,
     owner_id: i32,
     spec: ExecutionInputSpec,
+    schemas: &SchemaRegistry,
 ) -> Result<ExecutionInputTree, ExecutionInputError> {
     if !valid_segment(owner_kind) {
         return Err(ExecutionInputError::Invalid(
@@ -128,7 +133,7 @@ pub(crate) async fn build_execution_input_tree(
         named_inputs: Vec::new(),
         keep: false,
     };
-    populate_tree(user, artifacts, tree, spec).await
+    populate_tree(user, artifacts, tree, spec, schemas).await
 }
 
 async fn populate_tree(
@@ -136,6 +141,7 @@ async fn populate_tree(
     artifacts: &ArtifactService,
     mut tree: ExecutionInputTree,
     spec: ExecutionInputSpec,
+    schemas: &SchemaRegistry,
 ) -> Result<ExecutionInputTree, ExecutionInputError> {
     copy_artifact(
         user,
@@ -144,6 +150,9 @@ async fn populate_tree(
         &tree.input_dir.join(&tree.script_path),
     )
     .await?;
+    let total_inputs = spec.model_frames.len() + spec.resources.len();
+    eprintln!("[populate] START model_frames={} resources={} total={}",
+        spec.model_frames.len(), spec.resources.len(), total_inputs);
     for (directory, input) in spec
         .model_frames
         .into_iter()
@@ -151,15 +160,26 @@ async fn populate_tree(
         .chain(spec.resources.into_iter().map(|value| ("inputs", value)))
     {
         let relative = PathBuf::from(directory).join(format!("{}.parquet", input.alias));
+        let target_path = &tree.input_dir.join(&relative);
         copy_artifact(
             user,
             artifacts,
             input.artifact_id,
-            &tree.input_dir.join(&relative),
+            target_path,
         )
         .await?;
         if input.alias == "para" {
-            enforce_para_line_model_exact(&tree.input_dir.join(&relative))?;
+            enforce_para_line_model_exact(target_path)?;
+        }
+        let effective_schema_ref = input
+            .schema_ref
+            .as_deref()
+            .map(|s| s.to_owned())
+            .or_else(|| schemas.try_resolve_ref_by_alias(&input.alias));
+        eprintln!("[populate] alias={} artifact_id={} schema_ref={:?} effective={:?}",
+            input.alias, input.artifact_id, input.schema_ref, effective_schema_ref);
+        if let Some(ref schema_ref) = effective_schema_ref {
+            fill_struct_defaults(target_path, schema_ref, schemas)?;
         }
         tree.named_inputs.push(NamedInput {
             alias: input.alias,
@@ -310,6 +330,247 @@ fn enforce_para_line_model_exact(path: &Path) -> Result<(), ExecutionInputError>
         .close()
         .map_err(|e| ExecutionInputError::Invalid("para_rewrite_error", e.to_string()))?;
     Ok(())
+}
+
+fn fill_struct_defaults(
+    path: &Path,
+    schema_ref: &str,
+    schemas: &SchemaRegistry,
+) -> Result<(), ExecutionInputError> {
+    let contract = schemas.resolve(schema_ref).map_err(|e| {
+        ExecutionInputError::Invalid(
+            "struct_schema_missing",
+            format!("struct 输入缺少 schema: {e}"),
+        )
+    })?;
+    let file = std::fs::File::open(path).map_err(ExecutionInputError::Io)?;
+    let reader = ParquetRecordBatchReaderBuilder::try_new(file)
+        .map_err(|e| ExecutionInputError::Invalid("struct_read_error", e.to_string()))?
+        .build()
+        .map_err(|e| ExecutionInputError::Invalid("struct_read_error", e.to_string()))?;
+    let ref_schema = reader.schema();
+    let batches: Vec<RecordBatch> = reader
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| ExecutionInputError::Invalid("struct_read_error", e.to_string()))?;
+    eprintln!("[fill] schema_ref={} contract.fields={} original.cols={:?} rows={:?}",
+        schema_ref, contract.fields.len(),
+        ref_schema.fields().iter().map(|f| f.name()).collect::<Vec<_>>(),
+        batches.iter().map(|b| b.num_rows()).collect::<Vec<_>>());
+    let total_rows: usize = batches.iter().map(|b| b.num_rows()).sum();
+    let has_data = total_rows > 0;
+
+    let new_fields: Vec<Field> = contract
+        .fields
+        .iter()
+        .map(|field| -> Result<Field, String> {
+            if has_data {
+                if let Some(existing_idx) = ref_schema.index_of(&field.name).ok() {
+                    eprintln!("[fill] KEEP  col={} original_dt={:?}",
+                        field.name, batches[0].column(existing_idx).data_type());
+                    return Ok(Field::new(
+                        &field.name,
+                        batches[0].column(existing_idx).data_type().clone(),
+                        field.nullable,
+                    ));
+                }
+            }
+            let (arrow_dt, _) = default_array_for_field(field, 0)?;
+            eprintln!("[fill] ADD   col={} arrow_dt={:?} card={:?} explicit_default={:?}",
+                field.name, arrow_dt, field.card.as_ref().map(|c| &c.default), field.explicit_default);
+            Ok(Field::new(&field.name, arrow_dt, field.nullable))
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|msg| ExecutionInputError::Invalid("struct_default_error", msg))?;
+    let new_schema = Arc::new(Schema::new(new_fields));
+
+    let mut new_batches: Vec<RecordBatch> = Vec::with_capacity(batches.len());
+    if has_data {
+        for batch in &batches {
+            let row_count = batch.num_rows();
+            let mut all_arrays: Vec<ArrayRef> = Vec::with_capacity(contract.fields.len());
+            for field in &contract.fields {
+                if let Some(existing_idx) = ref_schema.index_of(&field.name).ok() {
+                    all_arrays.push(batch.column(existing_idx).clone());
+                } else {
+                    let (_, arr) = default_array_for_field(field, row_count).map_err(|msg| {
+                        ExecutionInputError::Invalid("struct_default_error", msg)
+                    })?;
+                    all_arrays.push(arr);
+                }
+            }
+            let new_batch = RecordBatch::try_new(new_schema.clone(), all_arrays).map_err(|e| {
+                ExecutionInputError::Invalid("struct_rewrite_error", e.to_string())
+            })?;
+            new_batches.push(new_batch);
+        }
+    } else {
+        let mut empty_arrays: Vec<ArrayRef> = Vec::with_capacity(contract.fields.len());
+        for field in &contract.fields {
+            let (_, arr) = default_array_for_field(field, 0).map_err(|msg| {
+                ExecutionInputError::Invalid("struct_default_error", msg)
+            })?;
+            empty_arrays.push(arr);
+        }
+        new_batches.push(RecordBatch::try_new(new_schema.clone(), empty_arrays).map_err(|e| {
+            ExecutionInputError::Invalid("struct_rewrite_error", e.to_string())
+        })?);
+    }
+
+    let props = WriterProperties::builder()
+        .set_compression(Compression::SNAPPY)
+        .build();
+    let file = std::fs::File::create(path).map_err(ExecutionInputError::Io)?;
+    let mut writer =
+        ArrowWriter::try_new(file, new_schema, Some(props)).map_err(|e| {
+            ExecutionInputError::Invalid("struct_rewrite_error", e.to_string())
+        })?;
+    for batch in new_batches {
+        writer
+            .write(&batch)
+            .map_err(|e| ExecutionInputError::Invalid("struct_rewrite_error", e.to_string()))?;
+    }
+    writer
+        .close()
+        .map_err(|e| ExecutionInputError::Invalid("struct_rewrite_error", e.to_string()))?;
+    Ok(())
+}
+
+fn default_array_for_field(
+    field: &crate::catalog::SchemaFieldContract,
+    row_count: usize,
+) -> Result<(DataType, ArrayRef), String> {
+    let card_value = field
+        .card
+        .as_ref()
+        .filter(|card| card.default.state == "value")
+        .and_then(|card| card.default.value.clone())
+        .or_else(|| field.explicit_default.clone());
+    let dtype = &field.dtype;
+    match dtype {
+        DataTypeContract::Primitive { name } | DataTypeContract::Semantic { name } => {
+            let arrow_dt = match name.as_str() {
+                n if n.starts_with("f64") => DataType::Float64,
+                n if n.starts_with("bool") => DataType::Boolean,
+                n if n.starts_with("u64") => DataType::UInt64,
+                n if n.starts_with("u32") => DataType::UInt32,
+                n if n.starts_with("u16") => DataType::UInt16,
+                n if n.starts_with("u8") => DataType::UInt8,
+                n if n.starts_with("i64") => DataType::Int64,
+                n if n.starts_with("i32") => DataType::Int32,
+                n if n.starts_with("i16") => DataType::Int16,
+                n if n.starts_with("i8") => DataType::Int8,
+                "str" | "string" => DataType::Utf8View,
+                _ => DataType::Null,
+            };
+            let arr: ArrayRef = match arrow_dt {
+                DataType::Float64 => {
+                    let v = card_value.and_then(|v| v.as_f64());
+                    let arr = if let Some(v) = v {
+                        Float64Array::from(vec![Some(v); row_count])
+                    } else {
+                        Float64Array::from(vec![None; row_count])
+                    };
+                    Arc::new(arr) as ArrayRef
+                }
+                DataType::Boolean => {
+                    let v = card_value.and_then(|v| v.as_bool());
+                    let arr = if let Some(v) = v {
+                        BooleanArray::from(vec![Some(v); row_count])
+                    } else {
+                        BooleanArray::from(vec![None; row_count])
+                    };
+                    Arc::new(arr) as ArrayRef
+                }
+                DataType::UInt64 => {
+                    let v = card_value.and_then(|v| v.as_u64());
+                    let arr = if let Some(v) = v {
+                        UInt64Array::from(vec![Some(v); row_count])
+                    } else {
+                        UInt64Array::from(vec![None; row_count])
+                    };
+                    Arc::new(arr) as ArrayRef
+                }
+                DataType::UInt32 => {
+                    let v = card_value.and_then(|v| v.as_u64().map(|n| n as u32));
+                    let arr = if let Some(v) = v {
+                        UInt32Array::from(vec![Some(v); row_count])
+                    } else {
+                        UInt32Array::from(vec![None; row_count])
+                    };
+                    Arc::new(arr) as ArrayRef
+                }
+                DataType::UInt16 => {
+                    let v = card_value.and_then(|v| v.as_u64().map(|n| n as u16));
+                    let arr = if let Some(v) = v {
+                        UInt16Array::from(vec![Some(v); row_count])
+                    } else {
+                        UInt16Array::from(vec![None; row_count])
+                    };
+                    Arc::new(arr) as ArrayRef
+                }
+                DataType::UInt8 => {
+                    let v = card_value.and_then(|v| v.as_u64().map(|n| n as u8));
+                    let arr = if let Some(v) = v {
+                        UInt8Array::from(vec![Some(v); row_count])
+                    } else {
+                        UInt8Array::from(vec![None; row_count])
+                    };
+                    Arc::new(arr) as ArrayRef
+                }
+                DataType::Int64 => {
+                    let v = card_value.and_then(|v| v.as_i64());
+                    let arr = if let Some(v) = v {
+                        Int64Array::from(vec![Some(v); row_count])
+                    } else {
+                        Int64Array::from(vec![None; row_count])
+                    };
+                    Arc::new(arr) as ArrayRef
+                }
+                DataType::Int32 => {
+                    let v = card_value.and_then(|v| v.as_i64().map(|n| n as i32));
+                    let arr = if let Some(v) = v {
+                        Int32Array::from(vec![Some(v); row_count])
+                    } else {
+                        Int32Array::from(vec![None; row_count])
+                    };
+                    Arc::new(arr) as ArrayRef
+                }
+                DataType::Int16 => {
+                    let v = card_value.and_then(|v| v.as_i64().map(|n| n as i16));
+                    let arr = if let Some(v) = v {
+                        Int16Array::from(vec![Some(v); row_count])
+                    } else {
+                        Int16Array::from(vec![None; row_count])
+                    };
+                    Arc::new(arr) as ArrayRef
+                }
+                DataType::Int8 => {
+                    let v = card_value.and_then(|v| v.as_i64().map(|n| n as i8));
+                    let arr = if let Some(v) = v {
+                        Int8Array::from(vec![Some(v); row_count])
+                    } else {
+                        Int8Array::from(vec![None; row_count])
+                    };
+                    Arc::new(arr) as ArrayRef
+                }
+                DataType::Utf8View => {
+                    let v = card_value.and_then(|v| v.as_str().map(|s| s.to_string()));
+                    let arr = if let Some(v) = v {
+                        StringViewArray::from(vec![Some(v.as_str()); row_count])
+                    } else {
+                        StringViewArray::from(vec![None as Option<&str>; row_count])
+                    };
+                    Arc::new(arr) as ArrayRef
+                }
+                _ => Arc::new(NullArray::new(row_count)) as ArrayRef,
+            };
+            Ok((arrow_dt, arr))
+        }
+        DataTypeContract::Constructor { name: _, element: _ } => {
+            let arr = NullArray::new(row_count);
+            Ok((DataType::Null, Arc::new(arr) as ArrayRef))
+        }
+    }
 }
 
 async fn copy_artifact(

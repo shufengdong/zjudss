@@ -153,6 +153,8 @@ pub struct SchemaFieldContract {
     pub unit: UnitContract,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub card: Option<StructCardContract>,
+    #[serde(skip)]
+    pub explicit_default: Option<Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -301,7 +303,7 @@ impl SchemaRegistry {
                 .map(|(key, value)| (key.clone(), value.clone()))
                 .collect())
         };
-        Ok(Self {
+        let mut registry = Self {
             raw: root.clone(),
             grammar: DtypeGrammar {
                 primitives: map("primitives")?,
@@ -310,7 +312,33 @@ impl SchemaRegistry {
                 conversions: map("upload_conversions")?,
             },
             resolved: BTreeMap::new(),
-        })
+        };
+        let sections = [
+            "frames",
+            "analysis_inputs",
+            "execution_inputs",
+            "result_frames",
+            "qsts_result_frames",
+            "harmonic_snapshot_inputs",
+            "harmonic_execution_inputs",
+            "sequence_inputs",
+            "execution_outputs",
+            "qsts_outputs",
+        ];
+        for section in sections {
+            if let Some(entries) = root.get(section).and_then(Value::as_object) {
+                for (name, _) in entries {
+                    let schema_ref = format!("{section}.{name}");
+                    let _ = registry.resolve_for_facade(&schema_ref);
+                }
+            }
+        }
+        let resolved_count = registry.resolved.len();
+        let has_spec = registry.resolved.contains_key("analysis_inputs.dynamic_spec");
+        let has_timeline = registry.resolved.contains_key("analysis_inputs.dynamic_timeline");
+        let has_para = registry.resolved.contains_key("analysis_inputs.dynamic_para");
+        eprintln!("[schema] preloaded {resolved_count} schemas, dynamic_spec={has_spec}, dynamic_timeline={has_timeline}, dynamic_para={has_para}");
+        Ok(registry)
     }
 
     pub fn resolve(&self, schema_ref: &str) -> Result<&DataFrameSchemaContract, CatalogError> {
@@ -320,6 +348,35 @@ impl SchemaRegistry {
                 format!("schema 未由任何门面引用: {schema_ref}"),
             )
         })
+    }
+
+    pub fn try_resolve_ref_by_alias(&self, alias: &str) -> Option<String> {
+        let candidates: [String; 8] = [
+            format!("frames.{alias}"),
+            format!("analysis_inputs.dynamic_{alias}"),
+            format!("analysis_inputs.{alias}"),
+            format!("execution_inputs.{alias}"),
+            format!("result_frames.{alias}"),
+            format!("qsts_result_frames.{alias}"),
+            format!("harmonic_snapshot_inputs.{alias}"),
+            format!("sequence_inputs.{alias}"),
+        ];
+        candidates
+            .into_iter()
+            .find(|c| {
+                if self.resolved.contains_key(c.as_str()) {
+                    return true;
+                }
+                if let Ok((section, name)) = split_schema_ref(c) {
+                    self.raw
+                        .get(section)
+                        .and_then(Value::as_object)
+                        .and_then(|entries| entries.get(name))
+                        .is_some()
+                } else {
+                    false
+                }
+            })
     }
 
     pub(crate) fn resolve_for_facade(
@@ -406,6 +463,19 @@ impl SchemaRegistry {
             .iter()
             .map(|field| self.parse_field(field, &kind, schema_ref))
             .collect::<Result<Vec<_>, _>>()?;
+        if let Some(defaults) = definition
+            .get("defaults")
+            .and_then(Value::as_object)
+        {
+            for (dname, dvalue) in defaults.iter() {
+                let field = fields
+                    .iter_mut()
+                    .find(|field| field.name == *dname);
+                if let Some(field) = field {
+                    field.explicit_default = Some(dvalue.clone());
+                }
+            }
+        }
         if let Some(required) = definition
             .get("required_for_imported_network")
             .and_then(Value::as_object)
@@ -608,6 +678,7 @@ impl SchemaRegistry {
             nullable,
             unit: UnitContract(unit.to_string()),
             card,
+            explicit_default: None,
         })
     }
 

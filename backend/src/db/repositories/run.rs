@@ -130,6 +130,7 @@ pub struct RunResourceInput {
     pub alias: String,
     pub artifact_id: i32,
     pub content_hash: String,
+    pub schema_ref: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -628,6 +629,7 @@ impl RunRepo {
                 alias: resource.alias,
                 artifact_id: resource.artifact_id,
                 content_hash: resource.content_hash,
+                schema_ref: resource.schema_ref,
             })
             .collect();
         Ok(RunContext {
