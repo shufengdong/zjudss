@@ -213,13 +213,16 @@ schema v3 还由单元与当前资源树测试覆盖 stage 连续性、阶段结
 没有案例引用的 disabled profile 可以保留稳定诊断，但不能被 manifest 使用。历史证据分布见 `docs/v4-deployment.md`；
 数量不是未来 snapshot 的固定接收条件。
 
-2026-12-09上游资源已增至205个bundle，新增CIM及低压网两例。eig-rs的205入口运行时投影审计、
-原生数值与搬移验证是引擎证据；本次文档同步未执行zjudss的205案例ProcessEngine或真实LLM旅程。
+2026-12-09上游资源已增至208个bundle，新增CIM、低压网两例、单PV Watt-Var及Civanlar显式Snapshot。
+Watt-Var沿用静态Newton投影；十三个VARMAX工作点的引擎原生门禁与搬移证据不能替代服务验收。eig-rs的208入口运行时投影审计、
+原生数值与搬移验证是引擎证据；本次文档同步未执行zjudss的208案例ProcessEngine或真实LLM旅程。
 新snapshot仍需本次 `projectedExamples`／`projectionFailures`／`caseProjections` 报告，
-不得把上游审计、既有202案例的zjudss报告或静态manifest计数替代该门禁。新三例可先按
+不得把上游审计、既有202案例的zjudss报告或静态manifest计数替代该门禁。CIM与低压网三例可先按
 [测试手册](v4-tester-guide.md#新增cim与北美低压网案例)完成服务端导入及冻结参数冒烟。
+Civanlar新增专用Snapshot导入profile，仍复用40表执行门面；需在新snapshot中真实投影并验收
+51行相电压与三联络线断开的默认结果，上游原生／搬移证据不计为服务端旅程通过。
 现有人工长测自动套件仍只有六个历史目标，未覆盖 `ds_execution_plan`、`ds_radial_pf`、
-`ds_study_sequence`；发现阶段在筛选前拒绝未知目标。补齐映射前不能把该套件当作当前205案例全量入口。
+`ds_study_sequence`；发现阶段在筛选前拒绝未知目标。补齐映射前不能把该套件当作当前208案例全量入口。
 
 ## Failure policy
 
@@ -280,3 +283,6 @@ Vitest 文件、265/265 用例、生产构建、31/31 Playwright，以及 350/35
 真实引擎的应用组合/发布和案例重放由 release-test 验证，真实 LLM 旅程及正式发布仍需独立验收。
 
 联仿确定性浏览器测试不拦截领域 HTTP，使用生产 Router→application→SQLite/CAS；仅通过 e2e feature 的 `ScenarioCosimEngine` 控制外部引擎成功、失败及等待，结果均实际写入和检查 Snappy Parquet。旅程覆盖模型选择、PCC 保存与组合传递、用户确认、运行、A/B 历史刷新找回、取消、失败重试、结果翻页、下载以及终态运行的删除影响预览与确认。`e2e-routes.ndjson` 每个请求必须标记 `source=http` 才可作为合同证据；浏览器 `route.fulfill` 的响应通过缺失服务器地址识别并排除，历史无来源证据也不接受。真实电气引擎、真实 LLM 与图表视觉截图范围继续独立验收；dataset-pair 比较、Agent 研究/运行发现和联仿运行删除已由后端、消息/DTO 与前端行为测试覆盖，本轮没有将收费/外发 LLM 旅程标记完成。
+
+2026-12-09进一步发布ExpControl原始五段Daily／Static，当前208个bundle。引擎以完整432000时点及原位／改名搬移验证；
+zjudss须在匹配引擎与新snapshot上执行真实ProcessEngine投影及所需研究旅程，文档同步不记为消费端验证。

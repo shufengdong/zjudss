@@ -66,13 +66,13 @@ cargo build -p mems --release --no-default-features \
 算法字段额外按引擎规则去除首尾空白，不对 solver 应用同样处理。前端与 Agent 搜索、`prepare_study`
 均继续使用服务端 snapshot，不能绕过已加载的合同。
 
-机器目录本轮验证为 33 个 DSA 函数、20 个门面、205 个 bundle、0 个完整性诊断，96 项 Python 测试通过。
+机器目录本轮验证为 33 个 DSA 函数、20 个门面、208 个 bundle、0 个完整性诊断，98 项 Python 测试通过。
 这些结果证明资源树机器合同校验通过，不能据此宣称正在运行的服务已加载新目录或真实发布 lane 已通过。
 
 ## 官方案例资源与导入边界
 
-2026-12-09的Sparrowzz资源树包含205个已发布bundle、65个未支持独立入口及578个模型片段。
-本轮新增三例均沿用 `dss_execution` profile，无需新增研究门面；固定参数同时包含
+2026-12-09的Sparrowzz资源树包含208个已发布bundle、64个未支持独立入口及576个模型片段。
+本轮新增的CIM与北美低压网三例沿用 `dss_execution` profile，无需新增研究门面；固定参数同时包含
 `solver=newton`、`algorithm=newton`、`line_model=exact`，不能被通用入口的Normal缺省值覆盖。
 
 | 官方源入口 | 原生数值验证范围 | 默认相电压目标 |
@@ -80,6 +80,16 @@ cargo build -p mems --release --no-default-features \
 | `Examples/CIM/IEEE13_CDPSM.dss` | 两阶段各57节点、24绕组相端口及控制／储能；中性点650.4由消费者恢复 | 最终56行 `bus_phase` |
 | `IEEETestCases/LVTestCaseNorthAmerican/Master.dss` | 1170节点、70台变压器420个物理相端口V/I/PQ、源功率及损耗 | 1170行 `bus_phase` |
 | `IEEETestCases/LVTestCaseNorthAmerican/SecPar.dss` | 同上，独立原生参考 | 1170行 `bus_phase` |
+| `Examples/InverterModels/PVSystem/InvControl/watt-pf_watt-var/dss/SnapShot_wattvar.dss` | 原始点及十二个VARMAX变体，各3节点；静态／执行计划双入口比较V、PV／源功率和损耗 | 3行 `bus_phase` |
+| `Examples/civinlar model/civanlar.dss` | 裸Solve／显式模式反例，各51节点、114线路相端口及16控制；真实Normal使用状态API | 51行 `bus_phase` |
+
+单PV Watt-Var是原始无Solve模型的显式Snapshot，沿用 `dss_static_newton_v1`／
+`ds_newton_raphson_pf` 和 `exact`，不使用执行计划profile。只有唯一三相PV、唯一启用InvControl、
+无Storage的VARMAX子集扩展准入；单成员VARAVAL和新QSTS仍拒绝。
+
+Civanlar原始声明模型在显式Snapshot请求下使用 `project_dss_snapshot_execution_plan`／
+`dss_snapshot_execution`，仍执行40表 `ds_execution_plan`。普通计划导入不默默补Solve；
+调用方裸Solve与显式Mode赋值会产生不同控制终态，不能等价替换。
 
 输出资源名称遵循manifest的 `projection.results[].binding`。上述行数针对各案例冻结的默认最终
 相电压结果；完整阶段及端口由PSA消费者验证，不意味着默认bundle同时导出了这些详细结果。
@@ -92,8 +102,11 @@ LineCode快照保留仅覆盖无单位纯序分量且无复制／几何历史的
 IEEE9500及四个DOCTechNote入口仍未发布，不能因底层对象已有部分支持就推断完整入口可执行。
 
 上游证据位于所配置 `SPARROWZZ_DIR/dss/rssbundle` 下的 `README.md`、
-`cim_ieee13_publication_evidence.md`、`lv_north_american_publication_evidence.md` 及对应JSON。
-本轮引擎运行时投影审计为205启用、0禁用；
+`cim_ieee13_publication_evidence.md`、`lv_north_american_publication_evidence.md`、`wattvar_singleton_publication_evidence.md`、`civanlar_snapshot_publication_evidence.md` 及对应JSON。
+ExpControl完整原始五段已接入，使用 `dss_execution`／`ds_execution_plan`，无新增门面。
+单相动态仅单PV相对中性点、Daily／Static、固定续算步长；PreferQ、电流限幅、零Qmax及其他调度组合拒绝。
+原生对标覆盖432000时点V/I/PQ、25最终节点及五段源／损耗；详见 `expcontrol_publication_evidence.md`。
+本轮引擎运行时投影审计为208启用、0禁用；
 这是上游证据，不能替代zjudss新snapshot的真实ProcessEngine投影或自然语言完整旅程。
 人工长测自动套件的六目标提示词映射尚未覆盖当前统一执行计划等入口，限制和人工提示词见
 [测试手册](v4-tester-guide.md#321-可选的全部案例自然语言长测)。

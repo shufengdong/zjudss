@@ -199,12 +199,17 @@ git diff --check
 schema v3 有序多阶段研究为唯一合同，不保留 schema v1 兼容。目录中的 profile、manifest 和引用数量都由本次资源 snapshot 动态发现；正式接收
 不固定 profile 或案例数量，只要求目录计数自洽、所有 manifest 引用启用 profile 且本次真实 projector 零失败。
 
-2026-12-09当前上游清单已增至205个bundle，新增CIM IEEE13及北美低压网Master／SecPar。
-三例沿用 `dss_execution`，同时冻结Newton算法与精确线路模型。必须配套包含初始开关排序和
-LineCode快照修复的新 `tensoreval`；仅复制新案例并继续使用旧binary不足以证明可执行。
+2026-12-09当前上游清单已增至208个bundle，新增CIM IEEE13及北美低压网Master／SecPar。
+三例沿用 `dss_execution`，同时冻结Newton算法与精确线路模型。
+同日新增单PV Watt-Var显式Snapshot，沿用 `dss_static_newton_v1`／`ds_newton_raphson_pf` 与 `exact`。必须配套包含初始开关排序和
+LineCode快照及单PV WATTVAR／VARMAX Snapshot修复的新 `tensoreval`；仅复制新案例并继续使用旧binary不足以证明可执行。
+同日新增Civanlar的 `project_dss_snapshot_execution_plan`／`dss_snapshot_execution`，
+需要包含显式调用方Snapshot导入与普通线路控制修复的新binary；复用既有40表门面。
+新增ExpControl完整五段要求包含Clear声明作用域和单相动态Static状态修复的binary；
+复用既有 `dss_execution`，不能只复制bundle而继续使用旧引擎。
 重启后由loader从显式 `SPARROWZZ_DIR` 只读加载并发布新snapshot，运行中的旧snapshot不热更新，
 既有运行和配置保留冻结身份；无需为本次文档同步清空数据库或修改历史artifact。
-上游205入口投影审计已通过，zjudss仍须在本次候选逐例执行真实projector并记录实际snapshot／binary
+上游208入口投影审计已通过，zjudss仍须在本次候选逐例执行真实projector并记录实际snapshot／binary
 身份。完整范围与未支持入口见[引擎配置对照](engine-solver-configuration.md#官方案例资源与导入边界)。
 
 2026-10-30 当次已接受的候选证据中有 9 个投影 profile（7 个启用、2 个以稳定诊断禁用）和 144 个
