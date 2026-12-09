@@ -27,6 +27,11 @@ TypeScript、Vite 和 ECharts。仿真及派生分析结果统一保存为 Snapp
 
 引擎与机器目录现已提供 Normal、辐射状、Newton 三种算法的通用 `ds_pf` / `ds_qsts` 入口；本轮已同步目录 fixture、四值算法参数卡、DSS solver 三值、固定门面参数隐藏与通用 QSTS 消费链路。产品的研究发现与参数卡仍以启动时加载的 snapshot 为准，运行服务需用匹配 binary 和资源树重启后生效。入口、默认值、参数优先级与部署验收边界见[引擎算法与产品配置对照](docs/engine-solver-configuration.md)。
 
+2026-12-09 上游资源树新增 CIM IEEE13 和北美低压网 Master／SecPar，官方 bundle 共205个。
+三例的原生数值与搬移门禁已在 eig-rs 通过；zjudss 的可见案例仍取决于已加载 snapshot，
+须使用包含本轮导入修复的匹配引擎重启并验收，不能只更新资源树就宣称服务已接入。
+当前案例范围及验收边界见[引擎配置对照](docs/engine-solver-configuration.md#官方案例资源与导入边界)。
+
 ## 目录结构
 
 ```text

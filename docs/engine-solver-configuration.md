@@ -66,8 +66,37 @@ cargo build -p mems --release --no-default-features \
 算法字段额外按引擎规则去除首尾空白，不对 solver 应用同样处理。前端与 Agent 搜索、`prepare_study`
 均继续使用服务端 snapshot，不能绕过已加载的合同。
 
-机器目录本轮验证为 33 个 DSA 函数、20 个门面、202 个 bundle、0 个完整性诊断，96 项 Python 测试通过。
+机器目录本轮验证为 33 个 DSA 函数、20 个门面、205 个 bundle、0 个完整性诊断，96 项 Python 测试通过。
 这些结果证明资源树机器合同校验通过，不能据此宣称正在运行的服务已加载新目录或真实发布 lane 已通过。
+
+## 官方案例资源与导入边界
+
+2026-12-09的Sparrowzz资源树包含205个已发布bundle、65个未支持独立入口及578个模型片段。
+本轮新增三例均沿用 `dss_execution` profile，无需新增研究门面；固定参数同时包含
+`solver=newton`、`algorithm=newton`、`line_model=exact`，不能被通用入口的Normal缺省值覆盖。
+
+| 官方源入口 | 原生数值验证范围 | 默认相电压目标 |
+|---|---|---|
+| `Examples/CIM/IEEE13_CDPSM.dss` | 两阶段各57节点、24绕组相端口及控制／储能；中性点650.4由消费者恢复 | 最终56行 `bus_phase` |
+| `IEEETestCases/LVTestCaseNorthAmerican/Master.dss` | 1170节点、70台变压器420个物理相端口V/I/PQ、源功率及损耗 | 1170行 `bus_phase` |
+| `IEEETestCases/LVTestCaseNorthAmerican/SecPar.dss` | 同上，独立原生参考 | 1170行 `bus_phase` |
+
+输出资源名称遵循manifest的 `projection.results[].binding`。上述行数针对各案例冻结的默认最终
+相电压结果；完整阶段及端口由PSA消费者验证，不意味着默认bundle同时导出了这些详细结果。
+低压网的物理端口来自 `branch_flow`，不是专用Delta线圈表；不外推保护、网状计量或CIM XML导出。
+
+新引擎允许初始Open/Close后声明无关对象和求解设置，目标必须已声明；同目标布局／Like等
+非enabled后写仍返回 `PSA.DSS.EXECUTION.STATE_REPLAY_ORDER_UNREPRESENTABLE`。
+执行计划按源位置处理启停与后写enabled覆盖，单execution profile仍拒绝独立启停生命周期。
+LineCode快照保留仅覆盖无单位纯序分量且无复制／几何历史的组合；未支持引用不降级为默认值。
+IEEE9500及四个DOCTechNote入口仍未发布，不能因底层对象已有部分支持就推断完整入口可执行。
+
+上游证据位于所配置 `SPARROWZZ_DIR/dss/rssbundle` 下的 `README.md`、
+`cim_ieee13_publication_evidence.md`、`lv_north_american_publication_evidence.md` 及对应JSON。
+本轮引擎运行时投影审计为205启用、0禁用；
+这是上游证据，不能替代zjudss新snapshot的真实ProcessEngine投影或自然语言完整旅程。
+人工长测自动套件的六目标提示词映射尚未覆盖当前统一执行计划等入口，限制和人工提示词见
+[测试手册](v4-tester-guide.md#321-可选的全部案例自然语言长测)。
 
 ## 部署与验收边界
 

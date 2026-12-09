@@ -199,6 +199,14 @@ git diff --check
 schema v3 有序多阶段研究为唯一合同，不保留 schema v1 兼容。目录中的 profile、manifest 和引用数量都由本次资源 snapshot 动态发现；正式接收
 不固定 profile 或案例数量，只要求目录计数自洽、所有 manifest 引用启用 profile 且本次真实 projector 零失败。
 
+2026-12-09当前上游清单已增至205个bundle，新增CIM IEEE13及北美低压网Master／SecPar。
+三例沿用 `dss_execution`，同时冻结Newton算法与精确线路模型。必须配套包含初始开关排序和
+LineCode快照修复的新 `tensoreval`；仅复制新案例并继续使用旧binary不足以证明可执行。
+重启后由loader从显式 `SPARROWZZ_DIR` 只读加载并发布新snapshot，运行中的旧snapshot不热更新，
+既有运行和配置保留冻结身份；无需为本次文档同步清空数据库或修改历史artifact。
+上游205入口投影审计已通过，zjudss仍须在本次候选逐例执行真实projector并记录实际snapshot／binary
+身份。完整范围与未支持入口见[引擎配置对照](engine-solver-configuration.md#官方案例资源与导入边界)。
+
 2026-10-30 当次已接受的候选证据中有 9 个投影 profile（7 个启用、2 个以稳定诊断禁用）和 144 个
 manifest 案例，可导入覆盖为 **144/144**。案例实际引用 6 个 profile；启用但当时没有案例的
 `dss_static_radial_v1` 仍可供后续 bundle 使用。`AutoAdd` 和 `RelCalc` profile 保持禁用，不会被伪装成可执行门面。

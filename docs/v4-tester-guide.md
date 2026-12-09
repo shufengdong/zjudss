@@ -100,20 +100,36 @@ Data/Struct 输入、结果和可用函数均以本次启动加载的 eig-rs 动
 - 确认后模型表进入草稿，Data/Struct 进入“数据文件”，两侧部分失败时可只重试失败侧；
 - 导入完成后，模型表和数据资源均能查看，且案例仍可由用户继续修改后再研究。
 
-2026-11-06 当前发布基线有 150 个可导入案例，自动发布门禁必须逐个执行投影并达到 150/150、零失败。人工测试不要求逐个
-执行 150 个案例，但至少应按当前案例覆盖的每种研究族抽取一个代表：
+2026-11-06历史发布基线曾有150个可导入案例，下面保留当时的覆盖分布。2026-12-09上游资源已增至205个，
+服务可见数量以实际snapshot为准；自动发布门禁必须逐个投影本次全部案例并零失败，人工测试至少按每种研究族抽取代表：
 
-| 研究族 | 当前目标门面 | 当前案例数 |
+| 历史研究族 | 当时目标门面 | 当时案例数 |
 |---|---|---:|
 | Newton 潮流 | `ds_newton_raphson_pf` | 1 |
-| 径向执行计划 | `ds_radial_execution_plan` | 123 |
+| 辐射状执行计划 | `ds_radial_execution_plan` | 123 |
 | Newton 执行计划 | `ds_newton_raphson_execution_plan` | 13 |
 | 短路研究 | `ds_fault_study` | 3 |
 | 谐波执行计划 | `ds_harmonic_execution_plan` | 3 |
 | 网络动态 | `ds_network_dynamics` | 7 |
 
-上述数量是当前 snapshot 的证据，不是永久写死的产品合同。若本轮 snapshot 的数量变化，以发布报告为准。案例覆盖的
+上述数量和门面名仅是历史snapshot的证据；当前普通执行计划统一使用 `ds_execution_plan` 和 `dss_execution`。
+本轮实际数量与可用门面以服务发布报告和已加载目录为准。案例覆盖的
 研究族不等于动态目录中的全部门面；对其他启用门面，应使用与目录 schema 兼容的模型和资源另行抽测。
+
+### 新增CIM与北美低压网案例
+
+先确认服务已用匹配的新binary和Sparrowzz资源树重启，加载包含205案例的新snapshot；更新仓库文件
+不会热更新运行服务。按案例详情中的官方来源搜索CIM `IEEE13_CDPSM`、北美低压网 `Master` 和
+`SecPar`，不要把其他目录的同名Master误认为本例，也不要手写服务器路径或案例ID。
+
+1. 分别使用案例，按 `dss_execution` 的声明确认模型、Data／Struct与diagnostic分类；CIM保留两个epoch。
+2. 核对冻结参数 `solver=newton, algorithm=newton, line_model=exact`；不能被通用Normal缺省值覆盖。
+3. 按自然语言发布／配置／最终确认流程运行默认相电压结果，名称遵循manifest binding；CIM应为56行，
+   两个低压网入口各1170行。完整阶段及端口数值已由PSA消费者验证，不要求默认结果同时包含这些表。
+4. 记录实际snapshot、binary、案例和结果数据集身份。该冒烟不替代本次全案例projector或完整自然语言长测。
+
+CIM的第57个原生节点是消费者恢复的非零中性点，并未新增到公开相表；低压网验证的是变压器物理
+相端口。IEEE9500与四个DOCTechNote入口仍未发布，不能用删减命令的版本作为原始案例通过证据。
 
 ### 3.2.1 可选的全部案例自然语言长测
 
@@ -122,6 +138,11 @@ Data/Struct 输入、结果和可用函数均以本次启动加载的 eig-rs 动
 可用 `CASE_JOURNEY_EXAMPLE_ID`、`CASE_JOURNEY_FACADE` 聚焦，或用 `CASE_JOURNEY_RESUME_REPORT` 只选先前失败/未运行案例；
 报告增量写入 `target/manual-case-journeys/report.json`。续跑要求 engine snapshot、Agent bundle 和案例集合与原报告一致；同路径
 覆盖前会保留原报告副本。测试代码原样使用下文带标记的六条手册提示词。
+
+当前自动套件仍只登记这六个历史目标，尚未覆盖资源树中的 `ds_execution_plan`、`ds_radial_pf` 和
+`ds_study_sequence`。套件在案例筛选前检查全部发现目标，会返回 `unsupported_case_facade`，
+因此不能通过筛选参数绕过，也不能据此执行或宣称205案例完整长测已通过。补齐映射前，新增三例
+按上节人工界面流程和下文统一执行计划提示词验收；六个带标记提示词保留原文供既有测试合同与历史报告复核。
 
 若提示词导致门面不匹配、资源缺失、配置无法完成或 workflow 失败，应保留脱敏报告，由测试人员审阅并修改对应提示词资料和
 本手册，然后筛选重跑；不允许让 LLM 自动改写提示词并静默重试。150/150 projector 成功只证明导入投影，不能据此宣称
@@ -273,7 +294,20 @@ Data/Struct 输入、结果和可用函数均以本次启动加载的 eig-rs 动
     请严格使用 ds_motor_dynamics 对当前 active 模型执行以电机为中心的 RMS/phasor 动态研究，使用已上传且 schema 兼容的 timeline、event 和 tcc_curve 数据资源，spec 与 para 通过参数卡确认，结果选择推荐的 motor_state；不要改用完整网络动态门面。
     ```
 
-#### 路径无关执行计划
+#### 当前统一执行计划
+
+当前 `dss_execution` 案例使用 `ds_execution_plan`；CIM和北美低压网三例可人工输入：
+
+```text
+请先检查当前工作区，再严格使用 ds_execution_plan 重放当前案例。使用案例导入产生、由当前 profile 声明的完整模型和 Data/Struct 输入，保留 epoch、continuation 和 mutation；diagnostic 不作为运行输入。保留案例 para 中已冻结的 solver、algorithm、line_model，通过参数卡确认，不自动改换算法；结果选择案例默认的 bus_phase 目标，发布名称遵循 manifest binding，不重新读取 DSS 路径。
+```
+
+此提示词供当前人工操作使用，尚未登记到自动长测的六目标映射。
+
+#### 历史固定路由执行计划提示词
+
+下面两条固定路由函数及带标记原文属于历史snapshot，不适用于当前统一执行计划案例。
+
 
 16. `ds_radial_execution_plan`
 
@@ -299,10 +333,10 @@ Data/Struct 输入、结果和可用函数均以本次启动加载的 eig-rs 动
     ```
     <!-- CASE_JOURNEY_PROMPT:ds_harmonic_execution_plan:end -->
 
-#### 150 个发布案例对应的提示词
+#### 历史150个发布案例对应的提示词
 
-案例与提示词的对应关系以各案例 `manifest.json` 中的 `projection.target_function` 为准。当前 150 个案例只覆盖
-6 个门面，其余 12 个门面没有发布案例可直接导入：
+案例与提示词的对应关系以实际snapshot的 `manifest.json` 中的 `projection.target_function` 为准。
+以下仅保留2026-11-06历史150案例、6门面的分组和路径，不作为当前205案例的提示词选择表：
 
 | 提示词 | 目标门面 | 案例数 |
 |---:|---|---:|

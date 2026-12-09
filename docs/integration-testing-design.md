@@ -198,8 +198,8 @@ manifest schema v2/v3 案例，要求不可导入案例为零，并对每个案�
 snapshot `ers_7d30a9cba13a8bf2ba4741e4fa2010df` 重新证明 150/150 成功、0 失败。每次候选仍必须以本次
 动态 snapshot 重新生成报告，并以 `projectedExamples`、
 `projectionFailures` 和逐案例 `caseProjections` 固化该门禁，任一案例失败都使候选发布失败。
-当前 2026-11-15 snapshot 发现 193 个 bundle，193 个均可导入，但真实 projector 仅 171 成功、22 失败；
-因此候选保持红灯，不能用历史 150/150 报告或当前 8/8 profile 代表运行替代。
+2026-11-15历史snapshot发现193个bundle，193个均可导入，但真实projector仅171成功、22失败；
+当次候选未通过，不能用历史150/150或8/8 profile代表运行替代该次逐案例门禁。
 直接分析的发布 fixture 从当前 4bus 资源生成 21 张 Parquet，显式写入该案例 12.47/4.16 kV
 对应的相对地基准，并在上传前用 `assert_all` 验证正值。`release-test` 专用规范化器把 bus terminals
 限定为结果合同覆盖的 1/2/3 相；真实旅程反向断言脚本确实以
@@ -212,6 +212,14 @@ schema v3 还由单元与当前资源树测试覆盖 stage 连续性、阶段结
 以及 Data 型 `sequence_request` 不被 release wrapper 当成 Struct selector 覆盖。
 没有案例引用的 disabled profile 可以保留稳定诊断，但不能被 manifest 使用。历史证据分布见 `docs/v4-deployment.md`；
 数量不是未来 snapshot 的固定接收条件。
+
+2026-12-09上游资源已增至205个bundle，新增CIM及低压网两例。eig-rs的205入口运行时投影审计、
+原生数值与搬移验证是引擎证据；本次文档同步未执行zjudss的205案例ProcessEngine或真实LLM旅程。
+新snapshot仍需本次 `projectedExamples`／`projectionFailures`／`caseProjections` 报告，
+不得把上游审计、既有202案例的zjudss报告或静态manifest计数替代该门禁。新三例可先按
+[测试手册](v4-tester-guide.md#新增cim与北美低压网案例)完成服务端导入及冻结参数冒烟。
+现有人工长测自动套件仍只有六个历史目标，未覆盖 `ds_execution_plan`、`ds_radial_pf`、
+`ds_study_sequence`；发现阶段在筛选前拒绝未知目标。补齐映射前不能把该套件当作当前205案例全量入口。
 
 ## Failure policy
 
