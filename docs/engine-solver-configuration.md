@@ -198,3 +198,11 @@ RunVplot包内显式补充同字节官方主文件别名，不表示引擎会替
 复制新资源沿用旧binary仍会拒绝这两个设置。允许范围仅无StorageController／EnergyMeter的单步Snapshot，原生季节过载CSV不生成。
 年度完整轨迹存在储能即时动作与调压延时动作的共同采样／取消顺序缺口，继续拒绝；没有发布年度默认8760或全局季节储能映射。
 见[基础案例与年度停止证据](../../eig-rs/sparrowzz/dss/rssbundle/season_base_publication_evidence.md)。没有新增服务配置或部署验收声明。
+
+## 2026-12-10 Celso仍未发布
+
+上游保持214个发布案例；Celso模型的路径／调用方研究／PV诊断开关小修候选虽可执行，
+完整线路端口的近零PQ在固定门限下仍失败，原生自身端口残差也触及该量级。
+相关候选已撤回，没有新增求解器参数、活动DataPath支持、PV debugtrace准入或发布引擎要求。
+不要把诊断副本、节点电压通过或临时可运行bundle计为新增受支持案例；后续需数值稳定性／参考精度专项。
+见[停止证据](../../eig-rs/sparrowzz/dss/rssbundle/celso_recheck_evidence.md)。本轮无服务配置或部署变更。
