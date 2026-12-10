@@ -157,3 +157,12 @@ eig-rs 当前默认分支验证外部依赖。测试分层、覆盖率定义和�
 和代码为准。
 
 同日新增原样 `Examples/ExpControl/Master.dss`：五段Daily／Static共432000步，复用 `dss_execution`／40表执行门面，冻结Newton／exact。完整原生轨迹及搬移验证已由引擎完成；消费端仍须使用匹配binary重启并验收新snapshot。
+
+## 2026-12-10 上游DOC 1_1案例增量
+
+Sparrowzz新增原始 `Examples/DOCTechNote/1_1.dss`，上游现为209个bundle、63个待支持独立入口和576个片段。
+保留68个Relay、77个EnergyMeter及故障，复用 `dss_execution`／40表执行门面，冻结Newton／exact。
+两阶段完整原生门禁及原位／改名搬移已通过，最终1170节点实际Parquet最大归一化复电压误差约1.12e-6。
+详见[引擎发布证据](../eig-rs/sparrowzz/dss/rssbundle/doc_1_1_publication_evidence.md)。
+本项目已有208/208真实ProcessEngine投影记录保持原口径；新增1_1尚需匹配binary重启、发布新snapshot并单独验收，
+不把上游209案例证据改写成消费端209/209已通过。

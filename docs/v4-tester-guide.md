@@ -674,3 +674,11 @@ Examples/HarmonicsVariableLoad/IEEE_519.rssbundle
 ExpControl新增入口为 `Examples/ExpControl/Master.rssbundle`，原样五段Daily／Static各86400步。
 可请求“导入ExpControl官方案例并按内置完整研究运行，报告电压和原始五段结果”。必须先确认匹配binary及新snapshot，
 不以缩短步数、删除控制器或改零动态参数的副本替代原始案例验收。
+
+## 2026-12-10 DOC 1_1新增案例验收
+
+新入口为 `Examples/DOCTechNote/1_1.rssbundle`。确认匹配binary及新snapshot后，
+可请求“导入DOC 1_1官方原始案例并按内置两阶段研究运行，报告故障后电压与保护状态”。
+上游保留68保护器、77计量器和故障，实际最终Parquet为1170节点，原生门限1e-3。
+不使用删除计量／保护／故障的副本替代原始案例。Snapshot无自动能量样本，不能将空计量输出解读为研究失败。
+此处为新增验收要求，未把此前208案例ProcessEngine记录扩写为209案例或真实LLM长测通过。

@@ -715,3 +715,14 @@ manifest、contract manifest 聚焦测试。完整 `cargo test --features e2e-te
 注册。这是运行证据文件的当前状态，不把此前全量浏览器运行产生的完整结果冒充为聚焦重跑后的现状。
 
 2026-12-01 审查修复：Agent bundle 更新为 `v4.5.1`，移除 Agent 最终确认工具，由用户 REST/UI 冻结；启动工具增加当前消息授权，所有联仿资源工具限制当前会话。工作台补齐旧研究选择及服务端偏移分页。确定性浏览器联仿测试改用真实 HTTP/SQLite/CAS，只替换外部 CosimEngine；原先全拦截 HTTP 的成功记录不能作为实际路由证据。完整 Z8 的真实 LLM、普通比较/图表接入仍 pending，不因这些修复宣称交付。最终验证结果以本轮命令报告为准。
+
+## 2026-12-10 DOC 1_1上游增量与消费端边界
+
+上游eig-rs／Sparrowzz已新增原样 `Examples/DOCTechNote/1_1.dss`，当前209/63/576。
+Normal与Newton均通过两阶段各1170节点、源／损耗、68完整保护绑定／终态、77计量定义、
+1315支路与624负荷归属、231边界相V/I/PQ和81几何矩阵分量；固定门限1e-3、精确线路模型。
+发布冻结Newton／exact，改名搬移Parquet逐字节一致；参考资产现为493个case、839张受管理CSV。
+只提升1_1，其余三个DOC入口未提升。原始Snapshot未采样，不声明积分／容量／EEN／UE或67寄存器映射；
+新区域策略拒绝Take、Save、自动采样及负荷调整。详见[引擎证据](../../eig-rs/sparrowzz/dss/rssbundle/doc_1_1_publication_evidence.md)。
+本次只补文档，未覆盖本文件已有未提交进展。既有208/208真实ProcessEngine投影和8类profile代表运行
+仍是此前snapshot的验证记录；新增案例的服务重启、snapshot和ProcessEngine／LLM旅程尚未执行。

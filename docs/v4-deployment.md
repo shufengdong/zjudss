@@ -340,3 +340,9 @@ checkpoint 和按门面汇总写入 `target/manual-case-journeys/report.json`。
 `engine_contract_mismatch` 表示当前 binary/catalog 不满足应用协议；`engine_resource_hash_mismatch` 表示 bundle
 自校验或已发布 snapshot 损坏。应修复当前 eig-rs/配置或正式更新应用协议与测试，不得放宽校验或退回
 CSV/stub。运行中断会在重启后收敛失败；已发布模型、脚本、结果和分析不回滚。
+
+## 2026-12-10 DOC 1_1资源增量
+
+上游209个bundle包含新增 `Examples/DOCTechNote/1_1.rssbundle`。不能只复制bundle并沿用旧binary；
+须按本章既有流程使用匹配tensoreval重启并生成新资源snapshot，再验收新增案例。
+原有208/208投影及profile代表运行记录不自动覆盖新案例。本轮未部署、重启服务或变更既有不可变资产。

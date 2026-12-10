@@ -134,3 +134,11 @@ ExpControl完整原始五段已接入，使用 `dss_execution`／`ds_execution_p
 
 目录验证结果见上文；消费端新增验证以本轮实际命令报告为准。2026-12-04 的既有验证结果保留在
 [开发状态](development-status.md)，其三值合同是历史记录，不替代本轮新合同的部署与产品验收。
+
+## 2026-12-10 DOC 1_1引擎版本要求
+
+上游资源树增至209个bundle；新增DOC 1_1复用 `dss_execution`／`ds_execution_plan`，无新增门面。
+需包含Relay DebugTrace批量下放、未采样Snapshot完整身份区域、故障工作点和原生ExecutionProfile几何默认修复的binary。
+发布参数固定Newton／exact。可选 `zone_policy=native_snapshot` 仅单步、无计量采样的Snapshot，
+只支持Reset／只读ZoneList；Take、Save、自动采样及负荷调整拒绝。普通静态／纯PSA几何默认保持既有合同。
+已有208/208消费端投影记录不扩写为209/209；新增案例须在匹配引擎和新snapshot上验收。
