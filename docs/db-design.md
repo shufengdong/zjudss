@@ -11,8 +11,10 @@
 
 ## Scope
 
-SQLite 只支持从空库执行 `backend/migrations/00000000000000_initial`。模型和结果正文保存在按用户 storage
-scope 引用的内容寻址 artifact；数据库保存所有权、状态、hash、schema、快照和血缘。
+SQLite 的V4基线由 `backend/migrations/00000000000000_initial` 从空库建立，随后按顺序应用尚未执行的增量迁移；
+`db::run_migrations` 使用嵌入的完整迁移集合，不只执行initial。已有兼容V4库应用待执行迁移；V3或不兼容开发schema
+不提供迁移兼容层。实体、索引和触发器以initial及后续迁移共同为准，`db/schema.rs` 是Diesel的查询声明。
+模型和结果正文保存在按用户storage scope引用的内容寻址artifact；数据库保存所有权、状态、hash、schema、快照和血缘。
 
 ## Entity groups
 
@@ -48,7 +50,9 @@ scope 引用的内容寻址 artifact；数据库保存所有权、状态、hash�
 
 运行必须绑定同一 session 的脚本，模型版本/内容 hash 只在该门面实际需要模型时冻结，
 `(session_id, client_run_id)` 唯一；运行保存冻结输入、脚本 artifact/hash、engine contract、Agent bundle/skills。
-脚本消息锚点只能由服务写入同一 session 的 script 消息且设置后不可更换。结果只能有 run 或 analysis 一个生产者。
+脚本消息锚点只能由服务写入同一 session 的 script 消息且设置后不可更换。
+当前 `result_datasets` 必须在 `run_id`、`analysis_run_id`、`cosim_run_id` 中恰好选择一个生产者；
+`result_dataset_sources` 视图统一提供会话及模型来源，不能把联仿结果归入普通 `simulation_runs`。
 
 删除结果时 `artifact_id` 置空且同时写 `deleted_at_ms/tombstone_json`；存活结果则反之。派生结果的
 `dataset_lineage_snapshots` 保存来源 ID、名称、schema/hash 和生产者摘要。

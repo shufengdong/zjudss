@@ -3,7 +3,10 @@
 ## Bundle
 
 生产 bundle 位于 `backend/resources/agent/v5/`，版本 `v5.2.0`；`backend/resources/agent/v4/` 保留为历史 bundle。manifest 固定 system prompt、skill index、
-engine contract、允许工具和文件 SHA-256；启动时完整验证。Agent prompt 只常驻策略，不常驻整套引擎文档。
+engine contract、允许工具和文件 SHA-256；启动时完整验证。修改包内文件时应按skill正文→skill-index→manifest
+顺序重算哈希：skill-index保存各正文的SHA-256，manifest保存system与skill-index的SHA-256，计算对象均为文件实际字节，
+包含换行。只修改注释或文案也不能跳过校验。可用 `agent_knowledge` 测试验证嵌入包，禁止通过关闭hash校验恢复启动。
+Agent prompt 只常驻策略，不常驻整套引擎文档。
 
 ## Skills
 
@@ -85,7 +88,8 @@ draft、读取运行/结果并创建派生分析或比较。图表不是模型�
 生成当前模型版本时，Agent 才能在加载 `model-intake` 并调用 `inspect_workspace` 后，以精确 `expectedDraft` 调用
 `publish_model_version`；成功会沿用版本服务的去重、描述规则并自动激活。导入完成、模型修改、准备研究以及“生成脚本/结果”
 均不构成发布授权，草稿并发变化时必须重新检查，不能猜测新 revision。Agent 仍不能确认导入、应用案例、激活历史版本、
-删除版本/结果、创建脚本或创建运行。`prepare_study` 要求模型根据当前用户目标和目录结果生成非空、最多 4000 个 Unicode 字符的
+删除版本/结果、创建普通脚本或直接启动普通仿真运行；HELICS的 `run_cosim_study` 是受当前消息仿真授权约束的独立入口，
+仍不能替代用户最终确认。`prepare_study` 要求模型根据当前用户目标和目录结果生成非空、最多 4000 个 Unicode 字符的
 `explanation`，说明选择的方法与原因、输入/参数、计划结果和最终确认动作；服务端只补充实际标题与配置 ID。成功即表示本轮配置准备完成；后续 provider
 收尾失败不会用通用错误覆盖已持久化的配置卡。
 
@@ -158,6 +162,9 @@ DSS execution/sequence 的 `para.solver` 已同步 `normal|radial|newton`，忽�
 无 solver 且显式 algorithm=radial 时走辐射状；其余按显式参数、DSS 源设置、Normal 默认值依次选择。
 通用 QSTS 已登记完整输入、结果和条件；本轮同步 Agent v5 技能与 manifest，明确通用 QSTS 的策略绑定、冻结、
 投影、轨迹与保护合同，固定 QSTS 的 algorithm 参数由 ignoredParameters 隐藏。新增函数不自动新增工具或授权。
+schema顶层defaults的有效值参加内部schema hash，并沿继承/side schema/门面身份传递；公共DTO仍不输出内部defaults字段。
+有序多阶段研究按实际stage实例化选择项并冻结私有Data selector，Agent只提交卡片中精确的阶段结果ID；
+实际RSS绑定使用 `stage_<index>_<publicName>`，不把数字开头或含点的selector直接作为RSS左值。
 运行服务仍须重启加载匹配 binary 与新 snapshot；对话 Agent 不能绕过实际加载的目录。同步状态与验收见[引擎算法与产品配置对照](engine-solver-configuration.md)。
 `algorithm` 选择算法，`solver` 选择 DSS 执行路由；Native MUMPS/MKL 等稀疏后端属于二进制构建能力，三者语义不同。
 

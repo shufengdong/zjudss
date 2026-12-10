@@ -256,6 +256,36 @@
   lanes: [pr]
   tests:
     - runner: vitest
+      file: frontend/src/components/uploads/UploadBatchDecisionCard.test.tsx
+      name: does not confirm or notify after leaving a batch while candidate updates are pending
+    - runner: vitest
+      file: frontend/src/components/uploads/UploadBatchDecisionCard.test.tsx
+      name: preserves edited decisions after a failed update and retries the same alias
+    - runner: vitest
+      file: frontend/src/components/uploads/UploadBatchDecisionCard.test.tsx
+      name: defers newer batch revisions until the pending action finishes
+    - runner: vitest
+      file: frontend/src/hooks/useUploadBatches.test.ts
+      name: ignores %s responses from a previous session
+    - runner: vitest
+      file: frontend/src/hooks/useUploadBatches.test.ts
+      name: does not watch or refresh the new session after an old confirmation completes
+    - runner: vitest
+      file: frontend/src/hooks/useUploadBatches.test.ts
+      name: does not publish an upload or continue uploading files after switching sessions
+    - runner: vitest
+      file: frontend/src/hooks/useUploadBatches.test.ts
+      name: keeps newer candidate choices while allowing independent batches to finish
+    - runner: vitest
+      file: frontend/src/hooks/useUploadBatches.test.ts
+      name: does not let a newly observed durable id cancel an in-flight candidate update
+    - runner: vitest
+      file: frontend/src/hooks/useUploadBatches.test.ts
+      name: recovers a server-confirmed batch by polling after a confirmation response is lost
+    - runner: vitest
+      file: frontend/src/hooks/useUploadBatches.test.ts
+      name: does not restart polling when a confirmation fails after its session was replaced
+    - runner: vitest
       file: frontend/src/hooks/useUploadBatches.test.ts
       name: uploads all supported non-RSS files in one unified batch
     - runner: vitest
@@ -375,6 +405,33 @@
   layers: [api, application, agent, database, browser]
   lanes: [pr]
   tests:
+    - runner: vitest
+      file: frontend/src/components/resources/DataResourcePanel.test.tsx
+      name: continues publishing a batch after its candidate revision refreshes
+    - runner: rust
+      file: backend/tests/data_resources.rs
+      name: structured_replacement_metadata_and_differences_follow_actual_encoded_columns
+    - runner: rust
+      file: backend/tests/data_resources.rs
+      name: empty_struct_replacement_publishes_its_actual_zero_row_metadata
+    - runner: rust
+      file: backend/src/application/data_resource_parquet.rs
+      name: omitted_optional_scalar_columns_stay_absent_even_with_catalog_defaults
+    - runner: rust
+      file: backend/src/application/data_resource_parquet.rs
+      name: explicitly_requested_nullable_scalar_is_preserved_as_null
+    - runner: rust
+      file: backend/src/application/data_resource_parquet.rs
+      name: effective_struct_omission_does_not_reinsert_a_default
+    - runner: rust
+      file: backend/src/application/data_resource_parquet.rs
+      name: effective_struct_missing_required_field_is_not_replaced_with_a_zero_value
+    - runner: rust
+      file: backend/src/application/data_resource_parquet.rs
+      name: empty_optional_struct_encodes_zero_rows_only_when_the_contract_allows_it
+    - runner: rust
+      file: backend/src/application/data_resource_parquet.rs
+      name: effective_explicit_null_keeps_a_real_nullable_column_and_one_row
     - runner: vitest
       file: frontend/src/hooks/useDataResources.test.ts
       name: isolates resources by session and ignores a late previous response
@@ -705,6 +762,15 @@
   layers: [api, application, agent, browser]
   lanes: [pr]
   tests:
+    - runner: vitest
+      file: frontend/src/components/workspace/WorkspacePanel.test.tsx
+      name: continues confirming a case after its candidate revision refreshes
+    - runner: vitest
+      file: frontend/tests/release/manual-case-journeys.test.ts
+      name: keeps current and historical published-case facade prompts equal to the tester guide
+    - runner: vitest
+      file: frontend/tests/release/manual-case-journeys.test.ts
+      name: rejects a case target function without a tester-guide prompt
     - runner: playwright
       file: integration-tests/e2e/bundle-examples.spec.ts
       name: case application atomically activates a model version and replaces case resources
@@ -841,6 +907,63 @@
   layers: [database, application, api, agent, browser]
   lanes: [pr, release]
   tests:
+    - runner: release
+      file: scripts/test-release-engine
+      name: real_sequence_selector_artifacts_match_process_engine_outputs
+    - runner: release
+      file: scripts/test-release-engine
+      name: real_sequence_rejects_unregistered_harmonic_to_snapshot_transition
+    - runner: vitest
+      file: frontend/src/components/messages/StudyConfigurationCard.test.tsx
+      name: shows mutation errors without reporting success from the previous render
+    - runner: vitest
+      file: frontend/src/components/messages/StudyConfigurationCard.test.tsx
+      name: does not replace a new configuration or notify when an older mutation finishes
+    - runner: vitest
+      file: frontend/src/components/messages/StudyConfigurationCard.test.tsx
+      name: does not announce a workflow after its confirmation card unmounts
+    - runner: rust
+      file: backend/src/db/repositories/workflow_input.rs
+      name: private_data_selector_requires_the_exact_schema_and_server_overlay_metadata
+    - runner: rust
+      file: backend/src/application/struct_overlays.rs
+      name: frozen_overlay_does_not_restore_omitted_catalog_defaults
+    - runner: rust
+      file: backend/tests/sequence_study_configurations.rs
+      name: sequence_results_expand_actual_stages_and_preserve_explicit_request_order
+    - runner: rust
+      file: backend/tests/sequence_study_configurations.rs
+      name: sequence_results_default_to_each_result_bearing_stage_and_validate_stage_identity
+    - runner: rust
+      file: backend/tests/sequence_study_configurations.rs
+      name: sequence_confirmation_freezes_selected_rows_without_changing_source_resource
+    - runner: rust
+      file: backend/tests/sequence_study_configurations.rs
+      name: sequence_retry_and_rerun_preserve_private_selector_artifact
+    - runner: rust
+      file: backend/tests/sequence_study_configurations.rs
+      name: sequence_retry_and_rerun_reapply_selection_to_lineage_successor
+    - runner: rust
+      file: backend/tests/sequence_study_configurations.rs
+      name: empty_sequence_request_selects_one_catalog_default_per_result_bearing_stage
+    - runner: rust
+      file: backend/tests/sequence_study_configurations.rs
+      name: sequence_metadata_row_budget_rejects_before_opening_the_artifact
+    - runner: rust
+      file: backend/tests/sequence_study_configurations.rs
+      name: sequence_physical_rows_cannot_bypass_a_low_declared_row_count
+    - runner: rust
+      file: backend/tests/sequence_study_configurations.rs
+      name: sequence_stage_text_and_expanded_result_options_have_separate_byte_budgets
+    - runner: rust
+      file: backend/tests/sequence_study_configurations.rs
+      name: sequence_metadata_budget_only_reads_fields_needed_for_result_selection
+    - runner: rust
+      file: backend/tests/sequence_study_configurations.rs
+      name: sequence_raw_result_metadata_rejects_invalid_symbols_and_inconsistent_mappings
+    - runner: rust
+      file: backend/tests/sequence_study_configurations.rs
+      name: sequence_request_json_budget_counts_repeated_dictionary_encoded_text
     - runner: vitest
       file: frontend/src/components/messages/StudyConfigurationCard.test.tsx
       name: 在 %s 保留普通参数编辑并按最新 revision 保存算法
@@ -1199,6 +1322,45 @@
   layers: [database, application, agent]
   lanes: [pr, release]
   tests:
+    - runner: rust
+      file: backend/tests/schema_default_identity.rs
+      name: changed_explicit_default_changes_schema_identity
+    - runner: rust
+      file: backend/tests/schema_default_identity.rs
+      name: schemas_without_effective_defaults_keep_historical_hash
+    - runner: rust
+      file: backend/tests/schema_default_identity.rs
+      name: inherited_default_changes_derived_and_facade_identity
+    - runner: rust
+      file: backend/tests/schema_default_identity.rs
+      name: changed_side_schema_default_changes_parent_identity
+    - runner: rust
+      file: backend/tests/schema_default_identity.rs
+      name: explicit_null_default_has_identity_distinct_from_no_default
+    - runner: rust
+      file: backend/tests/schema_default_identity.rs
+      name: defaults_remain_private_and_historical_contracts_deserialize
+    - runner: rust
+      file: backend/tests/schema_default_identity.rs
+      name: defaults_do_not_apply_to_unknown_or_inherited_only_fields
+    - runner: rust
+      file: backend/tests/schema_default_identity.rs
+      name: alias_skips_unresolvable_candidate_for_later_valid_candidate
+    - runner: rust
+      file: backend/tests/schema_default_identity.rs
+      name: alias_returns_none_for_only_invalid_or_unknown_candidate
+    - runner: rust
+      file: backend/tests/schema_default_identity.rs
+      name: alias_preserves_partition_and_suffix_priority
+    - runner: rust
+      file: backend/tests/schema_default_identity.rs
+      name: alias_partitions_are_preloaded_and_follow_existing_priority
+    - runner: rust
+      file: backend/tests/schema_default_identity.rs
+      name: explicit_invalid_reference_does_not_fall_back_to_valid_alias
+    - runner: rust
+      file: backend/tests/schema_default_identity.rs
+      name: arbitrary_partitions_are_resolved_only_when_referenced
     - runner: release
       file: scripts/test-release-engine
       name: real_engine_projects_all_examples_and_runs_representative_studies
@@ -1784,6 +1946,15 @@
   lanes: [pr, release]
   tests:
     - runner: rust
+      file: backend/src/application/execution_input_tree.rs
+      name: frozen_para_preserves_explicit_line_model_and_optional_columns
+    - runner: rust
+      file: backend/src/application/execution_input_tree.rs
+      name: frozen_para_with_omitted_line_model_is_staged_unchanged
+    - runner: rust
+      file: backend/src/application/execution_input_tree.rs
+      name: frozen_model_does_not_drop_unknown_columns_or_invent_required_values
+    - runner: rust
       file: backend/tests/process_engine_v4.rs
       name: four_commands_use_private_cwd_parquet_results_and_safe_named_inputs
     - runner: rust
@@ -1964,7 +2135,7 @@
     - runner: vitest
       file: frontend/src/components/resources/DataResourceWorkbench.test.tsx
       name: shows a strategy download failure in the workbench
-  assertions: [AOE ZIP uploads use the single psa.aoe.strategy.bundle schema and schema_version1 with optional case and ordered safe relative models then publish immutable data_resources with frames.strategy, points accept optional alias/phase/terminal/winding with documented command and delay rules and reject read-only commands or any explicit readonly delay including zero or non-zero event timeouts, bundle rows stay out of Parquet reads and downloads return the canonical ZIP, QSTS binding freezes the bundle artifact and stages a one-row strategy input under strategies/<alias>, unbound QSTS keeps the native call without the strategy alias, TIME STATIC and EVENT modes and summary step audit gating are enforced while source receipts remain selectable as typed empty output without an enabled strategy and enabled strategy permits fault plus trace via the typed catalog unless condition, multiple result names publish independent datasets, real tensoreval aoe-strategy runs the read-only and switch-control QSTS examples with the documented loadbus voltages, scan counts and strategy_step action rows, strategy tools require the aoe-strategy skill and never expose server paths or case.json, managed strategy reruns unpack canonical ZIP bytes and stage the strategy table while ordinary scripts ignore ZIP resources, strategy read and bind reject other sessions without side effects and binding updates the durable card revision, strategy ZIP preview downloads save the Blob and expose failures]
+  assertions: [AOE ZIP uploads use the single psa.aoe.strategy.bundle schema and schema_version1 with optional case and ordered safe relative models then publish immutable data_resources with frames.strategy, points accept optional alias/phase/terminal/winding with documented command and delay rules and reject read-only commands or any explicit readonly delay including zero or non-zero event timeouts, bundle rows stay out of Parquet reads and downloads return the canonical ZIP, QSTS binding freezes the bundle artifact and stages a one-row strategy input under strategies/<alias>, unbound QSTS keeps the native call without the strategy alias, TIME STATIC and EVENT modes and summary step audit gating are enforced while source receipts remain selectable as typed empty output without an enabled strategy and enabled strategy permits fault plus trace via the typed catalog unless condition, multiple result names publish independent datasets, real tensoreval aoe-strategy checks exact final-time bus voltages and complete strategy step timelines with unchanged scan counts and action audit semantics, strategy tools require the aoe-strategy skill and never expose server paths or case.json, managed strategy reruns unpack canonical ZIP bytes and stage the strategy table while ordinary scripts ignore ZIP resources, strategy read and bind reject other sessions without side effects and binding updates the durable card revision, strategy ZIP preview downloads save the Blob and expose failures]
   fixtures: [minimal strategy engine snapshot, uploaded AOE ZIP, agent-authored AOE CSV parts]
   contracts:
     - "skill:aoe-strategy"
@@ -2016,6 +2187,24 @@
   layers: [database, api, frontend]
   lanes: [pr, release]
   tests:
+    - runner: vitest
+      file: frontend/src/components/studies/CosimStudyWorkbench.test.tsx
+      name: keeps the newest history selection when earlier study responses arrive last
+    - runner: vitest
+      file: frontend/src/components/studies/CosimStudyWorkbench.test.tsx
+      name: ignores a save from an old session including notifications and busy cleanup
+    - runner: vitest
+      file: frontend/src/components/studies/CosimStudyWorkbench.test.tsx
+      name: does not reopen a closed preview when an older page finishes
+    - runner: vitest
+      file: frontend/src/components/studies/CosimStudyWorkbench.test.tsx
+      name: keeps slow run polling requests alive until their results can be displayed
+    - runner: vitest
+      file: frontend/src/components/studies/CosimStudyWorkbench.test.tsx
+      name: does not restore a deleted run from an earlier polling response
+    - runner: vitest
+      file: frontend/src/components/studies/CosimStudyWorkbench.test.tsx
+      name: stops the previous run panel from notifying as soon as another study is selected
     - runner: rust
       file: backend/tests/cosim_studies.rs
       name: create_update_confirm_and_isolation

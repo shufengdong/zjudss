@@ -53,12 +53,12 @@ struct CaseSpec {
     script: &'static str,
     model_dir: &'static str,
     strategy_dir: &'static str,
-    expected_qsts: (u64, usize),
+    expected_final_qsts: (u64, usize),
     expected_summary: (u64, u64, u64),
     expected_step_rows: u64,
     expected_step_kinds: (usize, usize, usize),
     expected_times: &'static [f64],
-    expected_loadbus_voltage: &'static [f64],
+    expected_final_loadbus_voltage: f64,
 }
 
 const CASES: &[CaseSpec] = &[
@@ -67,24 +67,24 @@ const CASES: &[CaseSpec] = &[
         script: "aoe_low_voltage_cap_qsts.rss",
         model_dir: "models/aoe_low_voltage_cap",
         strategy_dir: "strategies/low_voltage_cap",
-        expected_qsts: (8, 9),
+        expected_final_qsts: (2, 9),
         expected_summary: (1, 4, 0),
         expected_step_rows: 16,
         expected_step_kinds: (4, 8, 4),
         expected_times: &[30.0, 60.0, 90.0, 120.0],
-        expected_loadbus_voltage: &[226.209936, 226.209936, 226.209936, 226.209936],
+        expected_final_loadbus_voltage: 226.209936,
     },
     CaseSpec {
         id: "aoe_switch_control_qsts",
         script: "aoe_switch_control_qsts.rss",
         model_dir: "models/aoe_switch_control",
         strategy_dir: "strategies/switch_control",
-        expected_qsts: (12, 9),
+        expected_final_qsts: (3, 9),
         expected_summary: (1, 5, 0),
         expected_step_rows: 10,
         expected_step_kinds: (4, 5, 1),
         expected_times: &[30.0, 60.0, 90.0, 120.0],
-        expected_loadbus_voltage: &[228.941772, 224.650188, 224.650188, 224.650188],
+        expected_final_loadbus_voltage: 224.650188,
     },
 ];
 
@@ -467,6 +467,16 @@ fn verify_audit(output: &zjudss::adapters::EngineDatasetOutput, spec: &CaseSpec,
                 "canceled" => {
                     canceled.push(id);
                     assert_eq!(string(&batch, "reason").value(row), "fault");
+                    assert_eq!(
+                        uint(&batch, "step_index").value(row),
+                        1,
+                        "fault cancellation is observed on the 60-second planned step"
+                    );
+                    assert!(
+                        float(&batch, "due_time_s").is_null(row),
+                        "cancellation audit carries the command identity rather than the pending deadline"
+                    );
+                    assert!(float(&batch, "applied_time_s").is_null(row));
                 }
                 other => panic!("unexpected switch command state {other}"),
             }
@@ -500,35 +510,105 @@ fn verify_audit(output: &zjudss::adapters::EngineDatasetOutput, spec: &CaseSpec,
     }
 }
 
-fn verify_documented_case(output: &zjudss::adapters::EngineRunOutput, spec: &CaseSpec) {
+// Authority: upstream mems/.../qsts_output.rs::qsts_result_projection and
+// QstsOutputAccumulator::push_frame, backed by psa/.../result_projection.rs.
+// Ordinary electrical snapshots report the final execution position; strategy
+// sidecars and the opt-in execution trace retain history. bus_phase is not a
+// four-point voltage log, including when all four solves executed successfully.
+fn final_loadbus_voltage(output: &zjudss::adapters::EngineRunOutput, spec: &CaseSpec) -> f64 {
     let qsts = dataset(&output.datasets, "qsts_voltage");
-    let loadbus = qsts_loadbus_voltage(qsts);
-    assert_eq!(
-        loadbus.len(),
-        spec.expected_times.len(),
-        "{} loadbus rows",
-        spec.id
-    );
-    for (index, (time, voltage)) in loadbus.iter().enumerate() {
-        assert!(
-            (time - spec.expected_times[index]).abs() < 1e-6,
-            "{} time {}",
-            spec.id,
-            time
-        );
-        assert!(
-            (voltage - spec.expected_loadbus_voltage[index]).abs() < 1e-6,
-            "{} loadbus voltage {} != {}",
-            spec.id,
-            voltage,
-            spec.expected_loadbus_voltage[index]
-        );
-    }
     assert_eq!(
         (qsts.metadata.row_count, qsts.metadata.columns.len()),
-        spec.expected_qsts,
-        "{} qsts shape",
+        spec.expected_final_qsts,
+        "{} final qsts shape",
         spec.id
+    );
+    let final_time = *spec.expected_times.last().unwrap();
+    let mut buses = std::collections::BTreeSet::new();
+    for batch in batches(qsts) {
+        for row in 0..batch.num_rows() {
+            assert_eq!(
+                float(&batch, "time").value(row),
+                final_time,
+                "every ordinary electrical row belongs to the final solve"
+            );
+            assert!(float(&batch, "v_mag").value(row).is_finite());
+            assert!(
+                buses.insert(string(&batch, "bus").value(row).to_string()),
+                "one final row per single-phase bus"
+            );
+        }
+    }
+    let expected_buses = if spec.id == "aoe_low_voltage_cap_qsts" {
+        vec!["loadbus", "sourcebus"]
+    } else {
+        vec!["loadbus", "sourcebus", "swbus"]
+    };
+    assert_eq!(buses.into_iter().collect::<Vec<_>>(), expected_buses);
+    let loadbus = qsts_loadbus_voltage(qsts);
+    assert_eq!(loadbus.len(), 1, "exactly one final loadbus observation");
+    assert_eq!(loadbus[0].0, final_time);
+    loadbus[0].1
+}
+
+fn verify_strategy_timeline(
+    output: &zjudss::adapters::EngineDatasetOutput,
+    spec: &CaseSpec,
+    fault: bool,
+) {
+    let mut model_rows = vec![0usize; spec.expected_times.len()];
+    for batch in batches(output) {
+        for row in 0..batch.num_rows() {
+            let index = usize::try_from(uint(&batch, "step_index").value(row)).unwrap();
+            assert!(
+                index < spec.expected_times.len(),
+                "unknown strategy step {index}"
+            );
+            assert_eq!(
+                float(&batch, "planned_time_s").value(row),
+                spec.expected_times[index]
+            );
+            let control_time = float(&batch, "control_time_s").value(row);
+            assert!(control_time.is_finite());
+            if !fault {
+                assert_eq!(control_time, spec.expected_times[index]);
+            }
+            assert_eq!(string(&batch, "strategy_id").value(row), "");
+            if string(&batch, "row_kind").value(row) == "model" {
+                model_rows[index] += 1;
+                assert_eq!(string(&batch, "scan_status").value(row), "sampled");
+            }
+        }
+    }
+    if fault {
+        // Upstream time_series/runner.rs cancels pending strategy commands when a
+        // fault leaves no verifiable candidate, and resumes consultation only
+        // after recovery. Native solve history remains complete in the trace.
+        assert_eq!(
+            model_rows,
+            vec![1, 0, 0, 0],
+            "only the 30-second prefault strategy consultation is valid"
+        );
+    } else {
+        assert_eq!(
+            model_rows,
+            vec![1; spec.expected_times.len()],
+            "strategy history keeps one model report at each of all four scheduled solves"
+        );
+    }
+}
+
+fn verify_final_state_and_strategy_history(
+    output: &zjudss::adapters::EngineRunOutput,
+    spec: &CaseSpec,
+) {
+    let voltage = final_loadbus_voltage(output, spec);
+    assert!(
+        (voltage - spec.expected_final_loadbus_voltage).abs() < 1e-6,
+        "{} final loadbus voltage {} != {}",
+        spec.id,
+        voltage,
+        spec.expected_final_loadbus_voltage
     );
     let summary = dataset(&output.datasets, "strategy_summary");
     columns(summary, &["scan_count", "skipped_count"]);
@@ -558,17 +638,13 @@ fn verify_documented_case(output: &zjudss::adapters::EngineRunOutput, spec: &Cas
         u64::from(spec.id == "aoe_switch_control_qsts"),
         "exact requested command count"
     );
-    for batch in batches(step) {
-        for row in 0..batch.num_rows() {
-            assert_eq!(string(&batch, "strategy_id").value(row), "");
-            assert!(float(&batch, "planned_time_s").value(row).is_finite());
-            assert!(float(&batch, "control_time_s").value(row).is_finite());
-        }
-    }
+    verify_strategy_timeline(step, spec, false);
 }
 
 // The fault schema and on_time=40 boundary follow mems strategy_tests.rs. With the
-// documented switch delay, the command requested at 30 is canceled before 60.
+// documented switch delay, the command requested at 30 is canceled at the
+// first postfault scheduled step, before its due-time application at 60. The
+// trace need not invent a separate event at the unsampled 40-second onset.
 fn write_fault(path: &Path) {
     let mut terminals = ListBuilder::new(StringBuilder::new());
     terminals.values().append_value("1");
@@ -698,7 +774,7 @@ async fn real_tensoreval_runs_aoe_strategy_examples_and_publishes_sidecars() {
                 "{case_id} exact selected outputs"
             );
             if !fault {
-                verify_documented_case(&output, spec);
+                verify_final_state_and_strategy_history(&output, spec);
             }
             if audited {
                 verify_source(dataset(&output.datasets, "strategy_source"), &tree, spec);
@@ -717,21 +793,48 @@ async fn real_tensoreval_runs_aoe_strategy_examples_and_publishes_sidecars() {
                         .iter()
                         .any(|column| column.name == "event_time_s")
                 );
-                let voltage = dataset(&output.datasets, "qsts_voltage");
+                let mut completed_steps = std::collections::BTreeSet::new();
+                let mut previous_sequence = None;
+                for batch in batches(trace) {
+                    for row in 0..batch.num_rows() {
+                        let index = usize::try_from(uint(&batch, "step_index").value(row)).unwrap();
+                        assert!(index < spec.expected_times.len());
+                        assert_eq!(
+                            float(&batch, "planned_time_s").value(row),
+                            spec.expected_times[index]
+                        );
+                        let time = float(&batch, "event_time_s").value(row);
+                        assert!(time.is_finite() && (0.0..=120.0).contains(&time));
+                        let sequence = uint(&batch, "sequence").value(row);
+                        assert!(previous_sequence.is_none_or(|previous| sequence > previous));
+                        previous_sequence = Some(sequence);
+                        if string(&batch, "action").value(row) == "solve"
+                            && string(&batch, "lifecycle").value(row) == "solve_completed"
+                        {
+                            completed_steps.insert(index);
+                        }
+                    }
+                }
                 assert_eq!(
-                    voltage.metadata.row_count, spec.expected_qsts.0,
-                    "fault study retains every bus/time result"
+                    completed_steps,
+                    (0..spec.expected_times.len()).collect(),
+                    "trace retains completed solves across all four steps"
                 );
-                let loadbus = qsts_loadbus_voltage(voltage);
-                assert_eq!(loadbus.len(), 4);
-                assert!(
-                    (loadbus[0].1 - spec.expected_loadbus_voltage[0]).abs() < 1e-6,
-                    "prefault voltage remains the documented initial state"
+                verify_strategy_timeline(dataset(&output.datasets, "strategy_step"), spec, true);
+                assert_eq!(
+                    summary_counts(dataset(&output.datasets, "strategy_summary")),
+                    (1, 0),
+                    "fault suppresses further strategy consultations"
                 );
-                assert!(loadbus.iter().all(|(_, v)| v.is_finite()));
+                assert_eq!(
+                    step_kinds(dataset(&output.datasets, "strategy_step")),
+                    ((1, 2, 1), true, 1),
+                    "prefault report keeps its model, two events and one requested action"
+                );
+                let voltage = final_loadbus_voltage(&output, spec);
                 assert!(
-                    loadbus[1..].iter().all(|(_, voltage)| voltage.abs() < 1e-5),
-                    "solid loadbus fault leaves less than 10 microvolts at every postfault step: {loadbus:?}"
+                    voltage.abs() < 1e-5,
+                    "solid loadbus fault leaves less than 10 microvolts at the final step: {voltage}"
                 );
             }
             for dataset in &output.datasets {

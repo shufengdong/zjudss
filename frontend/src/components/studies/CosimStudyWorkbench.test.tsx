@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 const view = vi.hoisted(() => ({
   id: 1, sessionId: 1, status: 'draft', revision: 1, templateCaseId: 'ieee34_one_microgrid',
@@ -177,4 +177,115 @@ it('uses server nextOffset for result pagination and returns to the previous pag
   await waitFor(()=>expect(api.cosimRunRows).toHaveBeenLastCalledWith(9,'bus_voltage',37,20))
   fireEvent.click(screen.getByRole('button',{name:'上一页'}))
   await waitFor(()=>expect(api.cosimRunRows).toHaveBeenLastCalledWith(9,'bus_voltage',0,20))
+})
+
+const deferred = <T,>() => {
+  let resolve!: (value: T) => void
+  let reject!: (cause: unknown) => void
+  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no })
+  return { promise, resolve, reject }
+}
+
+it('keeps the newest history selection when earlier study responses arrive last', async () => {
+  const api = await import('../../api/client')
+  const old = deferred<typeof view>()
+  vi.mocked(api.getLatestCosimStudy).mockResolvedValue(view)
+  vi.mocked(api.listCosimStudies).mockResolvedValue({studies:[view,{...view,id:2},{...view,id:3}],nextOffset:null})
+  vi.mocked(api.getCosimStudy).mockImplementation(id => id === 2 ? old.promise : Promise.resolve({...view,id:3,revision:3}))
+  render(<CosimStudyWorkbench sessionId="1" onClose={vi.fn()} notify={vi.fn()} />)
+  await screen.findByText('draft · r1')
+  fireEvent.change(screen.getByLabelText('研究历史'),{target:{value:'2'}})
+  expect(screen.getByLabelText('研究历史')).toBeEnabled()
+  fireEvent.change(screen.getByLabelText('研究历史'),{target:{value:'3'}})
+  await screen.findByText('draft · r3')
+  await act(async()=>old.resolve({...view,id:2,revision:2}))
+  expect(screen.getByLabelText('研究历史')).toHaveValue('3')
+  expect(screen.getByText('draft · r3')).toBeInTheDocument()
+})
+
+it('ignores a save from an old session including notifications and busy cleanup', async () => {
+  const api = await import('../../api/client')
+  const save = deferred<typeof view>(), load = deferred<typeof view>()
+  const notify = vi.fn()
+  vi.mocked(api.getCosimStudy).mockResolvedValueOnce(view).mockReturnValueOnce(load.promise)
+  vi.mocked(api.updateCosimStudy).mockReturnValueOnce(save.promise)
+  const opened = render(<CosimStudyWorkbench sessionId="1" studyId={1} onClose={vi.fn()} notify={notify} />)
+  fireEvent.click(await screen.findByRole('button',{name:'保存'}))
+  opened.rerender(<CosimStudyWorkbench sessionId="2" studyId={2} onClose={vi.fn()} notify={notify} />)
+  await act(async()=>save.resolve({...view,revision:8}))
+  expect(screen.queryByText('draft · r8')).not.toBeInTheDocument()
+  expect(screen.getByRole('button',{name:'创建研究配置'})).toBeDisabled()
+  expect(notify).not.toHaveBeenCalled()
+  await act(async()=>load.resolve({...view,id:2,sessionId:2}))
+  expect(screen.getByLabelText('研究历史')).toHaveValue('2')
+})
+
+it('does not reopen a closed preview when an older page finishes', async () => {
+  const api = await import('../../api/client')
+  const page = deferred<{columns:string[];rows:unknown[][];offset:number;nextOffset:number|null}>()
+  vi.mocked(api.getCosimStudy).mockResolvedValue({...view,status:'confirmed'})
+  vi.mocked(api.listCosimRuns).mockResolvedValue([{
+    id:9,sessionId:1,studyId:1,studyRevision:1,clientRunId:'run-1',status:'succeeded',stage:'succeeded',
+    helicsSnapshotId:'snap-1',configSha256:'a'.repeat(64),createdAtMs:1,startedAtMs:1,finishedAtMs:2,error:null,
+    datasets:[{name:'bus_voltage',fileName:'bus_voltage.parquet',schema:[],schemaHash:'b'.repeat(64),rowCount:30,sizeBytes:100,sha256:'c'.repeat(64)}],
+  }])
+  vi.mocked(api.cosimRunRows).mockResolvedValueOnce({columns:['tick'],rows:[[0]],offset:0,nextOffset:20}).mockReturnValueOnce(page.promise)
+  render(<CosimStudyWorkbench sessionId="1" studyId={1} onClose={vi.fn()} notify={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('button',{name:'查看'}))
+  fireEvent.click(await screen.findByRole('button',{name:'下一页'}))
+  fireEvent.click(screen.getByRole('button',{name:'关闭预览'}))
+  await act(async()=>page.resolve({columns:['tick'],rows:[[20]],offset:20,nextOffset:null}))
+  expect(screen.queryByRole('button',{name:'关闭预览'})).not.toBeInTheDocument()
+})
+
+const finishedRun = {
+  id:9,sessionId:1,studyId:1,studyRevision:1,clientRunId:'run-1',status:'succeeded',stage:'succeeded',
+  helicsSnapshotId:'snap-1',configSha256:'a'.repeat(64),createdAtMs:1,startedAtMs:1,finishedAtMs:2,error:null,datasets:[],
+}
+
+it('keeps slow run polling requests alive until their results can be displayed',async()=>{
+  const api=await import('../../api/client'),pending=deferred<typeof finishedRun[]>()
+  vi.mocked(api.getCosimStudy).mockResolvedValue({...view,status:'confirmed'})
+  vi.mocked(api.listCosimRuns).mockReturnValueOnce(pending.promise).mockReturnValue(new Promise(()=>{}))
+  vi.useFakeTimers()
+  try{
+    render(<CosimStudyWorkbench sessionId="1" studyId={1} onClose={vi.fn()} notify={vi.fn()} />)
+    await act(async()=>{await Promise.resolve()})
+    await act(async()=>{await vi.advanceTimersByTimeAsync(1600)})
+    await act(async()=>pending.resolve([finishedRun]))
+    expect(screen.getByLabelText('运行 9')).toBeInTheDocument()
+  }finally{vi.useRealTimers()}
+})
+
+it('does not restore a deleted run from an earlier polling response',async()=>{
+  const api=await import('../../api/client'),pending=deferred<typeof finishedRun[]>()
+  vi.mocked(api.getCosimStudy).mockResolvedValue({...view,status:'confirmed'})
+  vi.mocked(api.listCosimRuns).mockResolvedValueOnce([finishedRun]).mockReturnValueOnce(pending.promise)
+  vi.mocked(api.previewCosimRunDeletion).mockResolvedValue({impactToken:'token',expiresAt:'soon',impact:{status:'succeeded',resultCount:0,resultBytes:0,inputArtifactCount:0,derivedReferenceCount:0,promotedReferenceCount:0,resultIds:[]}})
+  vi.mocked(api.deleteCosimRun).mockResolvedValue()
+  vi.useFakeTimers()
+  try{
+    render(<CosimStudyWorkbench sessionId="1" studyId={1} onClose={vi.fn()} notify={vi.fn()} />)
+    await act(async()=>{await Promise.resolve()})
+    await act(async()=>{await vi.advanceTimersByTimeAsync(1600)})
+    await act(async()=>fireEvent.click(screen.getByRole('button',{name:'删除运行'})))
+    await act(async()=>fireEvent.click(screen.getByRole('button',{name:'确认删除'})))
+    expect(screen.queryByLabelText('运行 9')).not.toBeInTheDocument()
+    await act(async()=>pending.resolve([finishedRun]))
+    expect(screen.queryByLabelText('运行 9')).not.toBeInTheDocument()
+  }finally{vi.useRealTimers()}
+})
+
+it('stops the previous run panel from notifying as soon as another study is selected',async()=>{
+  const api=await import('../../api/client'),pending=deferred<typeof finishedRun>(),next=deferred<typeof view>()
+  const notify=vi.fn()
+  vi.mocked(api.getCosimStudy).mockResolvedValueOnce({...view,status:'confirmed'}).mockReturnValueOnce(next.promise)
+  vi.mocked(api.listCosimStudies).mockResolvedValue({studies:[view,{...view,id:2}],nextOffset:null})
+  vi.mocked(api.startCosimRun).mockReturnValueOnce(pending.promise)
+  render(<CosimStudyWorkbench sessionId="1" studyId={1} onClose={vi.fn()} notify={notify} />)
+  fireEvent.click(await screen.findByRole('button',{name:'启动联合仿真'}))
+  fireEvent.change(screen.getByLabelText('研究历史'),{target:{value:'2'}})
+  await act(async()=>pending.resolve(finishedRun))
+  expect(notify).not.toHaveBeenCalled()
+  await act(async()=>next.resolve({...view,id:2}))
 })

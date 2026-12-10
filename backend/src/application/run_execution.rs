@@ -321,7 +321,6 @@ impl RunService {
                 resources.push(ExecutionInputArtifact {
                     alias: resource.alias,
                     artifact_id: resource.artifact_id,
-                    schema_ref: resource.schema_ref,
                 });
             }
         }
@@ -339,13 +338,11 @@ impl RunService {
                     .map(|frame| ExecutionInputArtifact {
                         alias: frame.table_name,
                         artifact_id: frame.artifact_id,
-                        schema_ref: None,
                     })
                     .collect(),
                 resources,
                 strategy,
             },
-            &self.snapshot.schemas,
         )
         .await
         .map_err(map_execution_input_error)?;

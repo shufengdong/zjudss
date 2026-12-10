@@ -84,6 +84,14 @@ impl StudyConfigurationService {
             .iter()
             .map(|result| result.result_name.clone())
             .collect::<Vec<_>>();
+        let sequence = self
+            .sequence_selection(user, &facade, &aggregate.bindings)
+            .await?;
+        let result_facade = sequence
+            .as_ref()
+            .map(|selection| &selection.facade)
+            .unwrap_or(&facade);
+        validate_results(result_facade, &aggregate.results)?;
         for input in &facade.inputs {
             let binding = aggregate
                 .bindings
@@ -205,6 +213,24 @@ impl StudyConfigurationService {
                 }
             }
         }
+        if let Some(sequence) = &sequence {
+            let rows = sequence.request_rows(&selected_result_names)?;
+            let source = frozen_resources
+                .iter()
+                .find(|resource| resource.input_id == sequence.request_input.id)
+                .ok_or_else(|| Self::invalid("configuration_incomplete", "阶段结果请求输入缺失"))?;
+            let selector_overrides = serde_json::json!({"rows":rows});
+            struct_overlays.push(PreparedStructOverlay {
+                input_id: sequence.request_input.id.clone(),
+                input_alias: sequence.request_input.alias.clone(),
+                source_resource_id: source.resource_id.clone(),
+                schema_ref: sequence.request_input.schema_ref.clone(),
+                effective_values: rows,
+                user_overrides: serde_json::json!({}),
+                selector_overrides: selector_overrides.clone(),
+                overrides: selector_overrides,
+            });
+        }
         if strategy_bound {
             let solution = facade
                 .inputs
@@ -232,13 +258,17 @@ impl StudyConfigurationService {
             .results
             .iter()
             .map(|selected| {
-                let result = facade
+                let result = result_facade
                     .results
                     .iter()
                     .find(|result| result.name == selected.result_name)
                     .expect("stored results validated against facade");
                 FrozenResultContract {
-                    name: result.name.clone(),
+                    name: if sequence.is_some() && result.name.contains('.') {
+                        format!("stage_{}", result.name.replace('.', "_"))
+                    } else {
+                        result.name.clone()
+                    },
                     schema_ref: result.schema_ref.clone(),
                 }
             })

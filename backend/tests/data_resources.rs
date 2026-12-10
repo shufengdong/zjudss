@@ -2611,3 +2611,106 @@ async fn discarding_a_failed_resource_publish_releases_original_and_normalized_a
     assert_eq!(after.used_artifacts, baseline.used_artifacts);
     assert_eq!(after.used_bytes, baseline.used_bytes);
 }
+
+#[tokio::test]
+async fn structured_replacement_metadata_and_differences_follow_actual_encoded_columns() {
+    let app = TestApp::spawn().await;
+    let user = common::test_user("alice@example.com");
+    let session_id = session(&app, &user, "sparse struct replacement").await;
+    let (source, _) = publish_para_resource(&app, &user, session_id, "sparse-para-source").await;
+    let values = serde_json::json!({"base_frequency_hz":50.0,"max_iter":42,"algorithm":"normal"});
+    let preview = app
+        .state
+        .data_resource_service
+        .preview_structured_replacement(
+            &user,
+            &source.id,
+            &source.content_hash,
+            "frames.para",
+            values.clone(),
+        )
+        .await
+        .unwrap();
+    let replaced = app
+        .state
+        .data_resource_service
+        .confirm_structured_replacement(&user, &preview.preview_token, ReplacementAction::Replace)
+        .await
+        .unwrap()
+        .unwrap();
+    let page = app
+        .state
+        .data_resource_service
+        .rows(&user, &replaced.id, Some(1), None, Vec::new())
+        .await
+        .unwrap();
+    let declared = replaced
+        .schema
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|field| field["name"].as_str().unwrap().to_owned())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        declared, page.columns,
+        "resource schema must describe the actual sparse Parquet columns"
+    );
+    assert!(!page.columns.iter().any(|name| name == "result"));
+    let repeated = app
+        .state
+        .data_resource_service
+        .preview_structured_replacement(
+            &user,
+            &replaced.id,
+            &replaced.content_hash,
+            "frames.para",
+            values,
+        )
+        .await
+        .unwrap();
+    assert!(
+        repeated.differences.is_empty(),
+        "reusing the same values/defaults must not shift columns or invent differences: {:?}",
+        repeated.differences
+    );
+}
+
+#[tokio::test]
+async fn empty_struct_replacement_publishes_its_actual_zero_row_metadata() {
+    let app = TestApp::builder()
+        .catalog_mode(zjudss::testing::E2eCatalogMode::Minimal)
+        .spawn()
+        .await;
+    let user = common::test_user("alice@example.com");
+    let session_id = session(&app, &user, "empty struct replacement").await;
+    let (source, _) = publish_para_resource(&app, &user, session_id, "empty-para-source").await;
+    let preview = app
+        .state
+        .data_resource_service
+        .preview_structured_replacement(
+            &user,
+            &source.id,
+            &source.content_hash,
+            "frames.para",
+            serde_json::json!({}),
+        )
+        .await
+        .unwrap();
+    let replaced = app
+        .state
+        .data_resource_service
+        .confirm_structured_replacement(&user, &preview.preview_token, ReplacementAction::Replace)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(replaced.row_count, 0);
+    assert_eq!(replaced.schema, serde_json::json!([]));
+    let page = app
+        .state
+        .data_resource_service
+        .rows(&user, &replaced.id, Some(1), None, Vec::new())
+        .await
+        .unwrap();
+    assert!(page.columns.is_empty());
+    assert!(page.rows.is_empty());
+}

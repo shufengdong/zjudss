@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { bindStudyResource, confirmStudyConfiguration, mapStudyResource, selectStudyFacade, selectStudyResults, updateStudyStruct } from '../../api/client'
+import { useRequestGate } from '../../hooks/useRequestGate'
 import { useStudyConfiguration } from '../../hooks/useStudyConfiguration'
 import type { ColumnMapping, StudyConfigMessage, StudyInputCard } from '../../types'
 import ColumnMappingCard from '../studies/ColumnMappingCard'
@@ -47,11 +48,13 @@ function StudyInputSection({ input, busy, onBind, onMap, onStruct }: {
 }
 
 export default function StudyConfigurationCard({ message, onWorkflowStarted, notify }: { message: StudyConfigMessage; onWorkflowStarted?: () => void; notify: (text: string) => void }) {
+  const { begin, isCurrent, invalidate } = useRequestGate()
+  useEffect(() => { invalidate() }, [message.card.configurationId, message.card.actionCard.sessionId, message.card.revision, message.card.state, invalidate])
   const { configuration, busy, error, mutate } = useStudyConfiguration(message.card.actionCard)
   const configId = String(configuration.id), collapseKey = `study-configuration:${message.card.configurationId}:collapsed`
   const strategyBound = configuration.inputs.some(input => input.schemaRef === 'frames.strategy' && Boolean(input.binding.resourceId))
   const [collapsed, setCollapsed] = useState(() => readCollapsed(collapseKey))
-  const run = async (action: Parameters<typeof mutate>[0], successText?: string) => { const result = await mutate(action); if (result === null && error) notify(error); else if (successText) notify(successText) }
+  const run = async (action: Parameters<typeof mutate>[0], successText?: string) => { const ticket = begin(); const result = await mutate(action); if (isCurrent(ticket) && result !== null && successText) notify(successText) }
   useEffect(() => { if (error) { writeCollapsed(collapseKey, false); setCollapsed(false) } }, [collapseKey, error])
   const toggle = () => setCollapsed((current) => { const next = !current; writeCollapsed(collapseKey, next); return next })
   if (['confirmed', 'cancelled'].includes(configuration.status)) return <article className="mx-auto my-3 max-w-3xl rounded-xl border bg-white p-3 text-sm">研究配置 #{configuration.id}：{configuration.status === 'confirmed' ? '已确认' : '已取消'}</article>
@@ -75,7 +78,7 @@ export default function StudyConfigurationCard({ message, onWorkflowStarted, not
         onMap={(sourceResourceId, mappings) => void run((current) => mapStudyResource(configId, input.inputId, { expectedRevision: current.revision, sourceResourceId, displayName: `${input.alias} 映射`, alias: `${input.alias}_mapped`, mappings }), '映射已生成 ✓')}
       />)}
       {['collecting_inputs', 'ready_to_confirm'].includes(configuration.status) && <ResultSelectionCard card={configuration.results} busy={busy} strategyEnabled={strategyBound} onSave={(results) => void run((current) => selectStudyResults(configId, current.revision, results), '结果已更新 ✓')} />}
-      {configuration.status === 'ready_to_confirm' && <ConfigurationSummaryCard configuration={configuration} busy={busy} onConfirm={() => void (async () => { try { await confirmStudyConfiguration(configId, configuration.revision, id()); notify('已确认，正在生成并执行脚本'); onWorkflowStarted?.() } catch (cause) { notify(cause instanceof Error ? cause.message : '确认失败') } })()} />}
+      {configuration.status === 'ready_to_confirm' && <ConfigurationSummaryCard configuration={configuration} busy={busy} onConfirm={() => void (async () => { const ticket = begin(); try { await confirmStudyConfiguration(configId, configuration.revision, id()); if (!isCurrent(ticket)) return; notify('已确认，正在生成并执行脚本'); onWorkflowStarted?.() } catch (cause) { if (isCurrent(ticket)) notify(cause instanceof Error ? cause.message : '确认失败') } })()} />}
     </>}
   </article>
 }

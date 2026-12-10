@@ -7,7 +7,7 @@ use crate::catalog::DataFrameContractKind;
 use crate::db::repositories::{StructuredPreviewConfirmation, StructuredPreviewInput};
 use crate::storage::StageLimits;
 
-use super::data_resource_parquet::{dtype_label, struct_parquet};
+use super::data_resource_parquet::struct_parquet;
 use super::{
     DataResourceError, DataResourceService, DataResourceView, read_source, stable_resource_id,
 };
@@ -69,46 +69,42 @@ impl DataResourceService {
             .reader
             .page(user, &read_source(&current), Some(1), None, &[])
             .await?;
-        let parquet = struct_parquet(contract, object)?;
+        let encoded = struct_parquet(contract, object)?;
+        let schema_json = serde_json::to_string(&encoded.columns)
+            .map_err(|error| Self::invalid("structured_values_invalid", &error.to_string()))?;
+        let before_values = old_page
+            .columns
+            .iter()
+            .cloned()
+            .zip(old_page.rows.first().cloned().unwrap_or_default())
+            .collect::<std::collections::BTreeMap<_, _>>();
+        let differences = contract
+            .fields
+            .iter()
+            .filter_map(|field| {
+                let before = before_values
+                    .get(&field.name)
+                    .cloned()
+                    .unwrap_or(Value::Null);
+                let after = encoded
+                    .values
+                    .get(&field.name)
+                    .cloned()
+                    .unwrap_or(Value::Null);
+                (before != after)
+                    .then(|| serde_json::json!({"field":field.name,"before":before,"after":after}))
+            })
+            .collect::<Vec<_>>();
+        let values_json = Value::Object(encoded.values).to_string();
         let staged = self
             .artifacts
             .store()
-            .stage(std::io::Cursor::new(parquet), StageLimits::default())
+            .stage(std::io::Cursor::new(encoded.bytes), StageLimits::default())
             .map_err(ArtifactError::from)?;
         let artifact = self
             .artifacts
             .commit(user.storage_scope_id, staged, ArtifactMetadata::parquet())
             .await?;
-        let columns = contract
-            .fields
-            .iter()
-            .map(
-                |field| crate::application::dataframe_reader::DataFrameColumn {
-                    name: field.name.clone(),
-                    dtype: dtype_label(&field.dtype),
-                    nullable: field.nullable,
-                    unit: Some(field.unit.0.clone()),
-                },
-            )
-            .collect::<Vec<_>>();
-        let schema_json = serde_json::to_string(&columns)
-            .map_err(|error| Self::invalid("structured_values_invalid", &error.to_string()))?;
-        let differences = contract
-            .fields
-            .iter()
-            .enumerate()
-            .filter_map(|(index, field)| {
-                let before = old_page
-                    .rows
-                    .first()
-                    .and_then(|row| row.get(index))
-                    .cloned()
-                    .unwrap_or(Value::Null);
-                let after = object.get(&field.name).cloned().unwrap_or(Value::Null);
-                (before != after)
-                    .then(|| serde_json::json!({"field":field.name,"before":before,"after":after}))
-            })
-            .collect::<Vec<_>>();
         let now = now_ms();
         let pending_id = stable_resource_id(
             current.resource.session_id,
@@ -129,7 +125,7 @@ impl DataResourceService {
             schema_ref: schema_ref.into(),
             schema_json,
             schema_hash: contract.schema_hash.clone(),
-            values_json: values.to_string(),
+            values_json,
             display_name: current.resource.display_name.clone(),
             proposed_alias: current.resource.alias.clone(),
             impact_hash,

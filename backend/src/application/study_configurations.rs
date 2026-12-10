@@ -383,6 +383,9 @@ impl StudyConfigurationService {
         warnings: Vec<String>,
     ) -> Result<StudyConfigurationView, StudyConfigurationError> {
         let facade = self.facade(&aggregate.configuration.facade_id)?;
+        let result_facade = self
+            .effective_result_facade(user, &facade, &aggregate.bindings)
+            .await?;
         let mut inputs = Vec::new();
         for input in &facade.inputs {
             let binding = aggregate
@@ -432,9 +435,17 @@ impl StudyConfigurationService {
                 let mut fields = self.schema(&input.schema_ref)?.fields.clone();
                 if let Some(ignored) = facade.ignored_parameters.get(&input.id) {
                     for field in &mut fields {
-                        if ignored.contains(&field.name) && let Some(card) = &mut field.card {
-                            card.visible_when = crate::catalog::CardCondition { state: "never".into(), when: None };
-                            card.enabled_when = crate::catalog::CardCondition { state: "never".into(), when: None };
+                        if ignored.contains(&field.name)
+                            && let Some(card) = &mut field.card
+                        {
+                            card.visible_when = crate::catalog::CardCondition {
+                                state: "never".into(),
+                                when: None,
+                            };
+                            card.enabled_when = crate::catalog::CardCondition {
+                                state: "never".into(),
+                                when: None,
+                            };
                         }
                     }
                 }
@@ -499,13 +510,13 @@ impl StudyConfigurationService {
                 .unwrap_or(Value::Null),
             inputs,
             results: StudyResultCard {
-                available: facade.results.clone(),
+                available: result_facade.results,
                 selected: aggregate
                     .results
                     .iter()
                     .map(|result| result.result_name.clone())
                     .collect(),
-                constraints: facade.result_constraints.clone(),
+                constraints: result_facade.result_constraints,
             },
             warnings,
         })
@@ -537,6 +548,7 @@ impl StudyConfigurationService {
 include!("study_configuration_prepare.rs");
 include!("study_configuration_inputs.rs");
 include!("study_confirmation.rs");
+include!("study_configuration_sequence.rs");
 
 fn map_struct_resource_error(error: DataResourceError) -> StudyConfigurationError {
     match error {
@@ -783,6 +795,30 @@ fn validate_results(
             "result_selection_invalid",
             "结果选择为空、重复或包含未知结果",
         ));
+    }
+    if facade
+        .result_constraints
+        .iter()
+        .any(|rule| matches!(rule, ResultSelectionRule::OrderedStageSelection { .. }))
+    {
+        let mut previous = None;
+        for name in &selected {
+            if let Some((index, _)) = name.split_once('.') {
+                let index = index.parse::<u64>().map_err(|_| {
+                    StudyConfigurationService::invalid(
+                        "result_selection_invalid",
+                        "结果阶段索引无效",
+                    )
+                })?;
+                if previous.is_some_and(|previous| index < previous) {
+                    return Err(StudyConfigurationService::invalid(
+                        "result_selection_invalid",
+                        "结果必须按阶段源顺序排列",
+                    ));
+                }
+                previous = Some(index);
+            }
+        }
     }
     for constraint in &facade.result_constraints {
         match constraint {

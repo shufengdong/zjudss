@@ -17,13 +17,14 @@ TypeScript、Vite 和 ECharts。仿真及派生分析结果统一保存为 Snapp
 
 - 单 RSS、rssbundle、CSV、Excel、Parquet 和分批追加上传；DataFrame 类型按列名推断。
 - active/draft 模型工作区、不可变版本、错误文件重传、替换、移除、激活和回退。
-- 内置案例搜索与导入；案例导入后可继续用自然语言修改参数并重跑。
-- 23 个 Agent 工具、5 个按需领域技能、明确自然语言发布当前精确草稿、可按当前配置 revision 修改结果、动态研究门面目录和独立无工具 ScriptAuthor。
+- 内置案例搜索与导入；确认切换时原子发布并激活模型及配套资源，随后可用自然语言修改和研究。
+- 36 个 Agent 工具、6 个按需领域技能、明确自然语言发布当前精确草稿、可按当前配置 revision 修改结果、动态研究门面目录和独立无工具 ScriptAuthor。
 - 统一上传用途确认；静态 DSS 的 21 个输出拆为 20 张模型表和普通 `para` 数据资源。
 - 模型生成的研究说明、可按配置记忆收起状态的研究配置卡、Struct 参数卡、Data 列映射、结果选择、确认后自动执行和最多 3 次脚本修正。
 - 原生 Parquet 仿真结果、自然语言结果分析、分页表格、六类用户配置图表和任务比较；后端返回稳定 `ChartModel`，不是任意 ECharts JSON。
 - 固定用户登录、侧栏用户菜单、会话历史、全文搜索、可恢复 SSE、身份隔离、存储配额和并发调度。
-- 功能目录驱动的 Rust、Vitest、Playwright 和真实 LLM provider/tensoreval 发布验收。
+- AOE 策略包管理与 QSTS 绑定；可选 HELICS 多网络研究、运行和统一结果工作台。
+- 功能目录驱动的 Rust、Vitest、Playwright 和真实 LLM provider/tensoreval 发布验收；通过状态以当次报告为准。
 
 引擎与机器目录现已提供 Normal、辐射状、Newton 三种算法的通用 `ds_pf` / `ds_qsts` 入口；本轮已同步目录 fixture、四值算法参数卡、DSS solver 三值、固定门面参数隐藏与通用 QSTS 消费链路。产品的研究发现与参数卡仍以启动时加载的 snapshot 为准，运行服务需用匹配 binary 和资源树重启后生效。入口、默认值、参数优先级与部署验收边界见[引擎算法与产品配置对照](docs/engine-solver-configuration.md)。
 
@@ -37,14 +38,15 @@ TypeScript、Vite 和 ECharts。仿真及派生分析结果统一保存为 Snapp
 ```text
 zjudss/
 ├── backend/
-│   ├── migrations/        # 单一 V4 initial schema
+│   ├── migrations/        # V4 initial schema 与后续增量迁移
 │   ├── resources/agent/   # 内置 prompt、skill 索引和资源合同
 │   └── src/
 │       ├── api/           # REST/SSE handler 与 DTO
 │       ├── application/   # 会话、调度、工作区、分析等业务编排
 │       ├── agent/         # 可选 LLM provider、Agent 与按需知识加载
-│       ├── tools/         # 23 个受控 Agent 工具
-│       ├── adapters/      # tensoreval 唯一调用边界
+│       ├── tools/         # manifest 声明的受控 Agent 工具
+│       ├── adapters/      # tensoreval / 可选 HELICS 的进程边界
+│       ├── engine_resources/ # 文档、目录、案例的校验与不可变快照
 │       └── db/            # SQLite repository
 ├── frontend/              # React 工作台、历史、上传、表格和图表
 ├── integration-tests/     # 功能目录、Playwright 和发布语义断言
@@ -70,7 +72,7 @@ zjudss/
 
 ### 后端
 
-后端生产路径不会回退到 stub，必须显式配置上述资源。首次启动会从空库执行唯一 initial migration，并按
+后端生产路径不会回退到 stub，必须显式配置上述资源。首次启动从空库依次应用 initial 和后续增量迁移，并按
 编译期嵌入的 `backend/resources/init_users.csv` 播种固定用户（初始密码 = ID），无需单独初始化数据库：
 
 构建前需将项目外的真实用户 CSV 复制到上述编译输入位置；`integration-tests/fixtures/init_users.csv` 仅用于测试。
@@ -81,7 +83,7 @@ cp .env.example .env
 # 必填：TENSOREVAL_BIN、SPARROWZZ_DIR，以及所选 provider 的 LLM 配置
 # DeepSeek：LLM_PROVIDER=deepseek、DEEPSEEK_API_KEY
 # 百炼：LLM_PROVIDER=bailian、LLM_MODEL、BAILIAN_API_KEY、BAILIAN_BASE_URL
-# 可选：AGENT_BUNDLE_VERSION（缺省 v4.4.0）、DATABASE_URL、DATA_DIR 等
+# 可选：AGENT_BUNDLE_VERSION（缺省 v5.2.0）、DATABASE_URL、DATA_DIR 等
 cargo run --release
 ```
 
@@ -89,8 +91,9 @@ cargo run --release
 catalog、案例及其依赖。从仓库根看相邻开发树通常是 `../eig-rs/sparrowzz`；从 `backend/` 启动时对应
 `../../eig-rs/sparrowzz`。当前相邻仓库不会被自动选中，必须显式配置。
 
-启动成功后日志会依次打印 `[db] ready at sqlite://backend.db`、`[auth] users = …, seed = …` 和
-`[http] listening on http://127.0.0.1:8080`。
+启动依次完成引擎功能探测、可选 HELICS 预检、Agent 包校验和资源快照发布，再迁移数据库、恢复中断任务并播种用户。
+日志中的 `[config] agent bundle = …, engine resources = …` 标识实际资源；随后输出 `[auth] users = …, seed = …`、
+`[db] ready at …`，最后才是 `[http] listening on …`。`/health` 只证明进程可响应，不验证真实 LLM 请求。
 
 ### 前端
 
@@ -134,6 +137,8 @@ git diff --check
 ```
 
 逐案例脱敏报告写入 `target/manual-case-journeys/report.json`；失败后由人审阅手册提示词并筛选重跑，不自动让 LLM 改写。
+当前210案例的真实投影与8种profile代表运行通过；多阶段结果选择、后端/前端回归和格式/Clippy已修复通过。
+真实引擎发布门禁含AOE七变体已通过；HELICS既有外部阻塞与真实LLM长测独立验收，见[当前验证记录](docs/development-status.md#2026-12-10-明确代码缺陷修复与最终回归)。
 
 普通 PR 使用 Scripted LLM 和 ScenarioEngine 走生产前后端代码路径；候选发布另以 `LLM_PROVIDER` 选择的真实模型和运行时构建的
 eig-rs 当前默认分支验证外部依赖。测试分层、覆盖率定义和当前数量见
@@ -166,3 +171,5 @@ Sparrowzz新增原始 `Examples/DOCTechNote/1_1.dss`，上游现为209个bundle�
 详见[引擎发布证据](../eig-rs/sparrowzz/dss/rssbundle/doc_1_1_publication_evidence.md)。
 本项目已有208/208真实ProcessEngine投影记录保持原口径；新增1_1尚需匹配binary重启、发布新snapshot并单独验收，
 不把上游209案例证据改写成消费端209/209已通过。
+
+2026-12-10后续消费端验证已补齐当前210/210案例投影（含DOC 1_1/1_2）与8类profile代表运行；前述增量段落保留当时记录。真实LLM长测与生产重启未执行，详见[最新验证](docs/development-status.md#2026-12-10-明确代码缺陷修复与最终回归)。

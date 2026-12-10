@@ -157,7 +157,11 @@ fn validate_field(
                             .zip(value.as_str())
                             .is_some_and(|(left, right)| {
                                 // algorithm 与引擎一致地忽略首尾空白；solver 等其它枚举保留原有边界。
-                                let right = if field.name == "algorithm" { right.trim() } else { right };
+                                let right = if field.name == "algorithm" {
+                                    right.trim()
+                                } else {
+                                    right
+                                };
                                 left.eq_ignore_ascii_case(right)
                             }))
             })

@@ -73,8 +73,27 @@ impl StudyConfigurationService {
                 )
             });
         }
+        if matches!(
+            input.schema_ref.as_str(),
+            "sequence_inputs.sequence_plan" | "sequence_inputs.sequence_request"
+        ) {
+            aggregate.results = self
+                .initial_result_names(user, &facade, &aggregate.bindings)
+                .await?
+                .into_iter()
+                .enumerate()
+                .map(|(ordinal, result_name)| StudyResultSelectionRecord {
+                    configuration_id: id,
+                    result_name,
+                    ordinal: ordinal as i32,
+                })
+                .collect();
+        }
+        let effective = self
+            .effective_result_facade(user, &facade, &aggregate.bindings)
+            .await?;
         let status = configuration_status(
-            &facade,
+            &effective,
             &aggregate.bindings,
             &aggregate.structs,
             &aggregate.results,
@@ -144,8 +163,11 @@ impl StudyConfigurationService {
             .find(|value| value.input_name == input_id)
             .expect("struct inputs always have values")
             .values_json = values.to_string();
+        let effective = self
+            .effective_result_facade(user, &facade, &aggregate.bindings)
+            .await?;
         let status = configuration_status(
-            &facade,
+            &effective,
             &aggregate.bindings,
             &aggregate.structs,
             &aggregate.results,
@@ -235,11 +257,14 @@ impl StudyConfigurationService {
                 ordinal: i32::try_from(ordinal).unwrap_or(i32::MAX),
             })
             .collect();
-        validate_results(&facade, &aggregate.results)?;
+        let effective = self
+            .effective_result_facade(user, &facade, &aggregate.bindings)
+            .await?;
+        validate_results(&effective, &aggregate.results)?;
         self.validate_conditional_results(user, &facade, &aggregate)
             .await?;
         let status = configuration_status(
-            &facade,
+            &effective,
             &aggregate.bindings,
             &aggregate.structs,
             &aggregate.results,

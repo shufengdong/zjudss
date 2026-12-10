@@ -5,8 +5,8 @@
 
 ## Empty database cutover
 
-V4 不迁移或兼容任何旧数据库。切换前停止服务，备份后同时移走旧 SQLite 文件和整个 `DATA_DIR`，再从空目录
-执行唯一 initial migration；只删除其中一项会留下无法解释的 artifact 或元数据，禁止启动。确认新版本稳定前保留备份，
+V4 不提供V3或不兼容开发schema的迁移兼容层。从这类数据库切换时，先停止服务，备份后同时移走SQLite文件和整个
+`DATA_DIR`，再从空目录执行initial及后续全部迁移。已有兼容V4库由启动过程应用待执行增量迁移，无需因案例目录更新而清库；只删除其中一项会留下无法解释的 artifact 或元数据，禁止启动。确认新版本稳定前保留备份，
 但不能把旧库或旧 artifact 混入 V4 目录。`backend/resources/init_users.csv` 必须为 `ID,NAME`；初始密码等于 ID。
 种子 SHA-256 变化会让已有库启动失败，此时也必须再次同时重置数据库和 `DATA_DIR`。V5 新增 `00000000000005_aoe_strategy_bundle`、`00000000000006_source_kind_check`、
 `00000000000007_result_datasets_cosim`、`00000000000008_comparison_dataset_pair`、`00000000000009_cosim_run_deletion`、
@@ -33,7 +33,10 @@ checkout、pull、reset、clean、构建或改写配置的 eig-rs 工作树。
 启动顺序固定为：先功能性探测 `TENSOREVAL_BIN`；若配置 `PSA_HELICS_BIN`，再探测 HELICS binary 并加载
 `SPARROWZZ_DIR/dss/helics` 案例/catalog 与 `SPARROWZZ_DIR/dss/docs` 下的 HELICS 文档/catalog；随后从
 `SPARROWZZ_DIR` load tensoreval 资源 snapshot，最后校验源 hash 并原子 publish。binary capability 与资源目录合同分别失败关闭；资源 load 不接收 binary feature 集合，也不会因 capability
-结果裁剪 catalog、文档或案例。任一步失败都不会开始监听 HTTP。
+结果裁剪 catalog、文档或案例。上述资源门禁之后才打开数据库、应用待执行迁移、恢复中断运行、校验/播种用户，
+再登记snapshot并完成应用状态与上传/资源恢复，最后监听HTTP。任一步失败都不会开放服务端口。
+当前启动读取provider/model配置，但不会发起真实LLM请求；凭据及provider客户端在请求Agent构造时校验。
+`/health`不检查LLM可用性，仍需单独的真实模型旅程验收。
 
 HELICS 预检先读取 `capabilities --json` 和 `cosim contract --json`，再执行已发布 one-MG
 案例的 project、全部命名 Parquet validate 与真实 run，校验五类结果。能力与功能预检阶段各限
@@ -208,9 +211,9 @@ LineCode快照及单PV WATTVAR／VARMAX Snapshot修复的新 `tensoreval`；仅�
 新增ExpControl完整五段要求包含Clear声明作用域和单相动态Static状态修复的binary；
 复用既有 `dss_execution`，不能只复制bundle而继续使用旧引擎。
 重启后由loader从显式 `SPARROWZZ_DIR` 只读加载并发布新snapshot，运行中的旧snapshot不热更新，
-既有运行和配置保留冻结身份；无需为本次文档同步清空数据库或修改历史artifact。
-上游208入口投影审计已通过，zjudss仍须在本次候选逐例执行真实projector并记录实际snapshot／binary
-身份。完整范围与未支持入口见[引擎配置对照](engine-solver-configuration.md#官方案例资源与导入边界)。
+既有运行和配置保留冻结身份；无需为新增案例清空数据库或修改历史artifact。
+2026-12-10本项目已完成当前208入口真实ProcessEngine投影及8种profile代表运行，报告与实际snapshot／binary
+身份见[开发状态](development-status.md#2026-12-10-新案例消费端同步与真实投影验收)。后续候选仍须按其实际资源和binary重新验收。完整范围与未支持入口见[引擎配置对照](engine-solver-configuration.md#官方案例资源与导入边界)。
 
 2026-10-30 当次已接受的候选证据中有 9 个投影 profile（7 个启用、2 个以稳定诊断禁用）和 144 个
 manifest 案例，可导入覆盖为 **144/144**。案例实际引用 6 个 profile；启用但当时没有案例的
@@ -346,3 +349,5 @@ CSV/stub。运行中断会在重启后收敛失败；已发布模型、脚本、
 上游209个bundle包含新增 `Examples/DOCTechNote/1_1.rssbundle`。不能只复制bundle并沿用旧binary；
 须按本章既有流程使用匹配tensoreval重启并生成新资源snapshot，再验收新增案例。
 原有208/208投影及profile代表运行记录不自动覆盖新案例。本轮未部署、重启服务或变更既有不可变资产。
+
+2026-12-10后续修复验收已用当前匹配binary完成210/210案例ProcessEngine投影和8类profile代表运行；报告身份与发布门禁剩余边界见[最新状态](development-status.md#2026-12-10-明确代码缺陷修复与最终回归)。此前208/209/210增量段落保留当时尚未验收的记录；本次仍未重启生产服务或执行真实LLM长测。

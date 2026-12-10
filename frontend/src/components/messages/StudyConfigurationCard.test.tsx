@@ -56,6 +56,15 @@ describe('StudyConfigurationCard', () => {
     window.sessionStorage.clear()
   })
 
+  it('shows mutation errors without reporting success from the previous render', async () => {
+    const notify = vi.fn()
+    vi.mocked(selectStudyFacade).mockRejectedValue(new Error('保存被拒绝'))
+    render(<StudyConfigurationCard message={message(configuration())} notify={notify} />)
+    fireEvent.click(screen.getByRole('button', { name: '选择此方法' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('保存被拒绝')
+    expect(notify).not.toHaveBeenCalledWith('方法已选定 ✓')
+  })
+
   it.each(['Normal', ' CURRENT_INJECTION ', 'radial', 'NEWTON'])('显示算法枚举 %s 且保存时保留源字符串', async (algorithm) => {
     const input = algorithmInput({ structCard: { schemaRef: 'frames.para', fields: [algorithmField()], values: { algorithm } } })
     const current = configuration({ status: 'collecting_inputs', inputs: [input] })
@@ -598,4 +607,29 @@ describe('StudyConfigurationCard', () => {
     expect(screen.queryByRole('button', { name: '应用参数' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '确认并生成脚本' })).not.toBeInTheDocument()
   })
+})
+
+it('does not replace a new configuration or notify when an older mutation finishes', async () => {
+  let resolve!: (value: StudyConfigurationView) => void
+  const notify=vi.fn()
+  vi.mocked(selectStudyFacade).mockReturnValueOnce(new Promise(done=>{resolve=done}))
+  const opened=render(<StudyConfigurationCard message={message(configuration())} notify={notify} />)
+  fireEvent.click(screen.getByRole('button',{name:'选择此方法'}))
+  opened.rerender(<StudyConfigurationCard message={message(configuration({id:42,revision:9}))} notify={notify} />)
+  await act(async()=>resolve(configuration({id:41,revision:8,status:'collecting_inputs'})))
+  expect(screen.getByText('修订 9 · 待选择方法')).toBeInTheDocument()
+  expect(screen.getByRole('button',{name:'选择此方法'})).toBeEnabled()
+  expect(notify).not.toHaveBeenCalled()
+})
+
+it('does not announce a workflow after its confirmation card unmounts', async () => {
+  let resolve!: (value: Awaited<ReturnType<typeof confirmStudyConfiguration>>) => void
+  const notify=vi.fn(),onWorkflowStarted=vi.fn()
+  vi.mocked(confirmStudyConfiguration).mockReturnValueOnce(new Promise(done=>{resolve=done}))
+  const opened=render(<StudyConfigurationCard message={message(configuration({status:'ready_to_confirm'}))} notify={notify} onWorkflowStarted={onWorkflowStarted} />)
+  fireEvent.click(screen.getByRole('button',{name:'确认并生成脚本'}))
+  opened.unmount()
+  await act(async()=>resolve({} as Awaited<ReturnType<typeof confirmStudyConfiguration>>))
+  expect(notify).not.toHaveBeenCalled()
+  expect(onWorkflowStarted).not.toHaveBeenCalled()
 })

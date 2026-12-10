@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { deleteDataResource, listDataResources, previewDataResourceDeletion } from '../../api/client'
 import DataResourcePanel from './DataResourcePanel'
@@ -101,4 +101,17 @@ describe('DataResourcePanel', () => {
     expect(screen.queryByRole('region', { name: '上传批次 case-batch' })).not.toBeInTheDocument()
     expect(screen.getByRole('region', { name: '上传批次 upload-batch' })).toBeInTheDocument()
   })
+})
+
+it('continues publishing a batch after its candidate revision refreshes', async () => {
+  const {uploadBatch}=await import('../../test/fixtures')
+  let resolve!: (value: unknown) => void
+  const batch=uploadBatch({sessionId:'s'})
+  const actions={updateParseSettings:vi.fn(),updateCandidates:vi.fn().mockReturnValue(new Promise(done=>{resolve=done})),confirm:vi.fn().mockResolvedValue({status:'confirmed'}),discard:vi.fn(),addBatch:vi.fn(),watch:vi.fn()}
+  const props={sessionId:'s',actions,notify:vi.fn(),onChanged:vi.fn()}
+  const opened=render(<DataResourcePanel {...props} batches={[batch]} />)
+  fireEvent.click(screen.getByRole('button',{name:'确认用途并发布'}))
+  opened.rerender(<DataResourcePanel {...props} batches={[{...batch,revision:batch.revision+1}]} />)
+  await act(async()=>resolve({}))
+  expect(actions.confirm).toHaveBeenCalledWith('12',[],undefined)
 })

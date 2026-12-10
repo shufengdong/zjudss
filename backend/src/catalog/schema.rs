@@ -1,4 +1,7 @@
 //! 可执行 DataFrame schema 合同及其跨 catalog 引用验证。
+//!
+//! `SchemaRegistry` 解析完整合同和依赖；`SchemaCatalog` 只提取上传表头推断所需的摘要，
+//! 不能代替完整合同解析或实际 DataFrame 内容校验。
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -153,6 +156,7 @@ pub struct SchemaFieldContract {
     pub unit: UnitContract,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub card: Option<StructCardContract>,
+    /// 来自 schema 顶层 `defaults` 的内部默认值；不随公共合同序列化，但参与执行身份哈希。
     #[serde(skip)]
     pub explicit_default: Option<Value>,
 }
@@ -287,6 +291,9 @@ impl std::fmt::Display for CatalogError {
 impl std::error::Error for CatalogError {}
 
 impl SchemaRegistry {
+    /// 预解析已知分区中的可解析条目。此处忽略单条解析错误，不代表整个目录已验证通过；
+    /// 门面引用的合同仍须经 `resolve_for_facade` 解析并由调用方处理错误。
+    /// alias 候选分区全部在预解析范围内；其他分区只在门面或传递依赖引用时即时解析。
     pub(crate) fn from_catalog(root: &Value) -> Result<Self, CatalogError> {
         let grammar = root
             .get("dtype_grammar")
@@ -334,13 +341,22 @@ impl SchemaRegistry {
             }
         }
         let resolved_count = registry.resolved.len();
-        let has_spec = registry.resolved.contains_key("analysis_inputs.dynamic_spec");
-        let has_timeline = registry.resolved.contains_key("analysis_inputs.dynamic_timeline");
-        let has_para = registry.resolved.contains_key("analysis_inputs.dynamic_para");
-        eprintln!("[schema] preloaded {resolved_count} schemas, dynamic_spec={has_spec}, dynamic_timeline={has_timeline}, dynamic_para={has_para}");
+        let has_spec = registry
+            .resolved
+            .contains_key("analysis_inputs.dynamic_spec");
+        let has_timeline = registry
+            .resolved
+            .contains_key("analysis_inputs.dynamic_timeline");
+        let has_para = registry
+            .resolved
+            .contains_key("analysis_inputs.dynamic_para");
+        eprintln!(
+            "[schema] preloaded {resolved_count} schemas, dynamic_spec={has_spec}, dynamic_timeline={has_timeline}, dynamic_para={has_para}"
+        );
         Ok(registry)
     }
 
+    /// 仅读取已成功解析的缓存，不会按引用即时解析原始目录。
     pub fn resolve(&self, schema_ref: &str) -> Result<&DataFrameSchemaContract, CatalogError> {
         self.resolved.get(schema_ref).ok_or_else(|| {
             CatalogError::new(
@@ -350,6 +366,8 @@ impl SchemaRegistry {
         })
     }
 
+    /// 为缺少显式 schemaRef 的输入按固定分区顺序查找候选，并兼容 `_input` 后缀。
+    /// 只返回已成功解析的合同，跳过原始目录中存在但解析失败的同名候选。
     pub fn try_resolve_ref_by_alias(&self, alias: &str) -> Option<String> {
         let stripped = alias.strip_suffix("_input").unwrap_or(alias);
         let candidates: [String; 16] = [
@@ -368,24 +386,14 @@ impl SchemaRegistry {
             format!("qsts_result_frames.{alias}"),
             format!("harmonic_snapshot_inputs.{alias}"),
             format!("harmonic_execution_inputs.{alias}"),
-            format!("analysis_inputs.dynamic_{}", alias.trim_start_matches("dynamic_")),
+            format!(
+                "analysis_inputs.dynamic_{}",
+                alias.trim_start_matches("dynamic_")
+            ),
         ];
         candidates
             .into_iter()
-            .find(|c| {
-                if self.resolved.contains_key(c.as_str()) {
-                    return true;
-                }
-                if let Ok((section, name)) = split_schema_ref(c) {
-                    self.raw
-                        .get(section)
-                        .and_then(Value::as_object)
-                        .and_then(|entries| entries.get(name))
-                        .is_some()
-                } else {
-                    false
-                }
-            })
+            .find(|candidate| self.resolved.contains_key(candidate.as_str()))
     }
 
     pub(crate) fn resolve_for_facade(
@@ -472,14 +480,10 @@ impl SchemaRegistry {
             .iter()
             .map(|field| self.parse_field(field, &kind, schema_ref))
             .collect::<Result<Vec<_>, _>>()?;
-        if let Some(defaults) = definition
-            .get("defaults")
-            .and_then(Value::as_object)
-        {
+        // 顶层 defaults 只附着到本地已声明字段；继承字段携带各自 base 中解析出的默认值。
+        if let Some(defaults) = definition.get("defaults").and_then(Value::as_object) {
             for (dname, dvalue) in defaults.iter() {
-                let field = fields
-                    .iter_mut()
-                    .find(|field| field.name == *dname);
+                let field = fields.iter_mut().find(|field| field.name == *dname);
                 if let Some(field) = field {
                     field.explicit_default = Some(dvalue.clone());
                 }
@@ -585,9 +589,8 @@ impl SchemaRegistry {
                     ));
                 }
             }
-            // Shape selection belongs to the derived contract. Inherited schemas
-            // share columns and executable rules, while a derived uniform frame
-            // may intentionally flatten a discriminated base.
+            // shape、discriminator 和 variants 由派生合同自行声明；继承只合并字段、规则等，
+            // 因此派生 uniform 合同可以将 discriminated base 展平。
         } else if contract.get("baseMerge").is_some() {
             return Err(CatalogError::new(
                 "catalog_schema_invalid",
@@ -642,12 +645,27 @@ impl SchemaRegistry {
             let side = self.resolve_inner(side_schema, visiting)?;
             side_schema_hashes.insert(side_schema.clone(), side.schema_hash);
         }
-        let execution = json!({
+        let mut execution = json!({
             "contract": &output,
             "dtypeDefinitions": self.referenced_dtype_definitions(&output)?,
             "conversionDefinitions": self.referenced_conversion_definitions(&output)?,
             "sideSchemas": side_schema_hashes,
         });
+        // 公共合同保持历史序列化格式；仅在执行身份中补入本地和继承字段的有效默认值。
+        // 没有有效默认值时不新增键，避免无关合同的历史 hash 变化；显式 null 仍参与身份。
+        let explicit_defaults = output
+            .fields
+            .iter()
+            .filter_map(|field| {
+                field
+                    .explicit_default
+                    .as_ref()
+                    .map(|value| (field.name.as_str(), value))
+            })
+            .collect::<BTreeMap<_, _>>();
+        if !explicit_defaults.is_empty() {
+            execution["explicitDefaults"] = json!(explicit_defaults);
+        }
         output.schema_hash = hash_json(&execution);
         Ok(output)
     }
@@ -1166,6 +1184,7 @@ fn validate_rule_references(
     schema_ref: &str,
     contract: &DataFrameSchemaContract,
 ) -> Result<(), CatalogError> {
+    // 当前只对 contiguous_zero_based 做字段引用和无符号类型校验；其他规则在此不展开验证。
     for rule in &contract.rules {
         let SchemaRule::ContiguousZeroBased(value) = rule else {
             continue;

@@ -1,6 +1,6 @@
 # V4 开发状态
 
-> V4 规划：负荷预测等辅助 DataFrame 将使用独立数据资源库，不再进入模型版本；V4 从空数据库建立，
+> 当前实现：负荷预测等辅助 DataFrame 使用独立数据资源库，不进入模型版本；V4 基线从空数据库建立，
 > 不迁移或兼容 V3 持久化数据。已确认需求见
 > [`2026-10-26-independent-data-resources-design.md`](superpowers/specs/2026-10-26-independent-data-resources-design.md)。
 > 详细实施步骤见
@@ -8,7 +8,8 @@
 > 当前 eig-rs 已提供全部门面的完整传递输入、Struct 参数卡和结果 schema，外部机器合同门禁已经满足。V4 Task 1
 > 的空库持久化合同、Task 2 的动态研究门面目录、Task 3 的有界进程执行边界、Task 4 的可恢复统一上传批次和
 > Task 5 的独立数据资源发布/管理、Task 6 的目录驱动研究配置、Task 7 的 durable 工作流消息、历史锚定与会话删除合同、Task 8 的 V4 对话 Agent bundle、Task 9 的受管工作流持久状态机、Task 10 的生成/执行/自动修正、Task 11 的脚本重跑、失败重试和运行删除、Task 12 的统一上传与数据文件工作台、Task 13 的研究确认与受管执行前端、Task 14 的确定性全链路验收，以及 Task 15 的真实依赖发布门禁已经实现。
-> 当前运行合同已经切换到 V4；历史 plans/spec 仅保留实施记录。
+> 当前运行合同为V4，Agent bundle为V5 `v5.2.0`，两者版本含义不同。下方带日期记录保留当时的验收口径；
+> 当前能力以源码、manifest和当前设计文档为准，历史plans/spec仅保留实施记录。
 
 ## V4 implementation progress
 
@@ -24,11 +25,11 @@
 | Task 10：脚本生成、执行与自动修正 | complete | RSS 必需语法章节优先注入 generation/repair、结构合同强制多结果方括号解构、冻结输入树、共享调度与会话取消、tensoreval 立即执行、3 次修正/4 次执行上限、原样修复只审计不重跑、64 KiB 脱敏 stdout/stderr、带日志引用的结构化失败分析、精确结果合同、独占原子结果发布与崩溃孤儿回收 |
 | Task 11：脚本重跑、失败重试与运行删除 | complete | 最新所需输入冻结、用户/selector overlay 按显式 replacement 血缘跨 retry/rerun 重建、source-less 与旧 snapshot 兼容、开放/精确结果合同、派生 retry workflow、输入差异确认、普通 run 持久失败日志/智能分析、run/result 原子 tombstone、artifact 引用释放 |
 | Task 7：durable 消息、历史锚定与会话删除 | complete | 3 种 revisioned 操作卡、`messageId:revision` SSE、连续 around window、影响 token 删除与统一取消 |
-| Task 8：V4 Agent bundle 与受控工具 | complete | `v4.5.1`、5 个按需 skills（`study-planning@1.6.0`、`result-analysis@1.3.0`）、30 个对话工具；对话 Agent 可按需读取 active 模型、当前结果和本地 DataFrame 后直接生成受控 RSS，最多四次分析调用、12 轮对话；无聊天普通脚本创建、图表创建、自动确认或旧规划权限 |
+| Task 8：V4 Agent bundle 与受控工具 | complete | `v5.2.0`、6 个按需 skills（含 `study-planning@1.7.0`、`aoe-strategy@1.2.0`）、36 个对话工具；对话 Agent 可按需读取 active 模型、当前结果和本地 DataFrame 后直接生成受控 RSS，最多四次分析调用、12 轮对话；无聊天普通脚本创建、图表创建、自动确认或旧规划权限 |
 | Task 12：统一上传与数据文件工作台 | complete | 旧模型导入前端已移除、durable batch 摘要恢复、用途/隐藏 sheet/双子事务确认；案例完整卡归入模型工作区，普通上传完整卡归入数据文件页；资源分页预览/下载/删除/replacement、模型版本描述 |
 | Task 13：研究确认与受管执行前端 | complete | 对话内上传摘要与可按配置记忆收起状态的研究配置卡、只呈现待处理输入、参数模板只读与运行覆盖提示、server-owned selector 隐藏、错误自动展开、目录类型参数、revision stale 刷新、attempt/取消/失败重试、精确脚本定位、run 删除影响确认 |
 | Task 14：确定性全链路测试与功能追溯 | complete | 34 条 Playwright 旅程；当前门禁数量以 `check-functional-coverage` 本次输出为准 |
-| Task 15：文档、真实依赖门禁与发布切换 | implemented / gate blocked | 普通案例 projector 有通过记录；本轮完整后端通过，新引擎 HELICS 大写模型 compose 回归失败；当前候选真实 LLM、正式包及部署仍独立验收 |
+| Task 15：文档、真实依赖门禁与发布切换 | implemented / gate blocked | 210案例真实投影与8类profile运行通过；确定性后端/前端门禁通过；真实引擎门禁含AOE七变体通过，12月3日HELICS大小写compose失败尚未关闭；真实LLM、正式包及部署独立验收 |
 | 用户配置图表工作台 | complete | 六类受控配置、capability/预览/保存/会话发现/删除七条 API、不可变 Snappy Parquet Plot Data、来源删除后恢复、390px 与跨用户浏览器旅程；不授予 LLM 图表权限 |
 | HELICS 联合仿真 | implemented / compose identity blocked | `PSA_HELICS_BIN` 可选；独立 `CosimEngine` 完成 project/validate/compose/run、Parquet 清单/哈希与进程组取消；多网络配置、运行/结果 API、前端工作台与 8 个 Agent 工具已接入。V5 起成功结果同时发布为普通 `result_datasets`（带 `datasetId` 与 `result_dataset_sources`），可进入统一结果工作台；比较支持运行对与显式 dataset-pair（含 cosim 同名结果）。真实 one-MG 配置→组合→运行→结果回归通过；Agent 可发现最新研究与运行；终态运行删除支持影响预览、token 校验、artifact/工作目录清理和会话删除统计 |
 
@@ -292,12 +293,12 @@ V4 已直接替换未上线的旧版本。当前产品合同是模型版本、�
 | 统一上传 | complete | DSS/ZIP/CSV/Excel/Parquet/案例的可恢复候选、解析设置/用途确认、model/resource 双发布、部分成功重试与确认幂等 |
 | 独立数据资源 | complete | 会话唯一 alias、原文件/规范 Parquet、Struct 覆盖预览、重新上传替换、删除影响、结果提升和分析输入 |
 | 草稿与版本 | complete | expected revision、整表覆盖、显式发布/激活、影响预览删除 |
-| 案例库 | complete | 既有202案例的资源合同与真实projector门禁通过；本轮上游已增至208，服务重启后的新snapshot仍须逐例验收；完整案例自然语言长测独立验收 |
+| 案例库 | complete | 当前snapshot的210案例资源合同及真实ProcessEngine投影通过，8种profile代表运行通过；有序阶段结果选择已修复，真实LLM长测独立验收 |
 | 脚本与运行 | complete | 受管 Agent 脚本已实现候选持久化、直接执行、自动修正和冻结结果合同；所有生产 tensoreval 调用默认运行到完成，普通运行与工作流可由用户取消并终止进程组；两者共用脱敏日志/失败分析器，失败进度卡可恢复展示诊断；成功脚本单次运行读取最新所需输入，失败脚本可比较输入后派生“重新尝试”，手写/上传脚本开放结果合同且不修正；终态 run 支持影响预览和原子删除 |
 | 结果与派生 | complete | 单结果删除、active 模型/结果/本地数据混合分析、完整 RSS 与冻结输入详情、用户配置图表、比较和 tombstone 血缘；跨 active 版本结果失败关闭，图表冻结来源快照与自己的 Plot Data |
 | 前端 | complete | 三列/窄屏、模型详细说明先于研究配置卡、配置卡按浏览器会话记忆收起状态且错误自动展开、Struct 参数显示只读模板身份与本次运行覆盖、运行摘要与失败原因/耗时/全结果选择、排队/运行中取消入口及中性“已取消”终态、普通运行与研究工作流共用失败诊断面板、成功研究的脚本/运行结果成果归组与脚本锚定、pending-only 轮询、结果数据表、用户配置图表工作台、active/draft/历史模型表只读工作台、登录用户菜单 |
-| Agent bundle | complete | V5 `v5.1.0`、6 个按需 skill（含 `aoe-strategy@1.1.0`）、36 个受控工具；DeepSeek/百炼 provider；结果分析可读取有界实际数据并直接生成 RSS，普通仿真脚本仍由隔离 ScriptAuthor/固定入口管理；发布、研究结果修改与最终确认权限保持原边界 |
-| 发布门禁 | blocked by HELICS compose | 本轮完整后端通过；新引擎原工作流通过，但新增大小写模型工作流在 compose 失败；真实 LLM、正式包和部署仍独立验收 |
+| Agent bundle | complete | V5 `v5.2.0`、6 个按需 skill（含 `study-planning@1.7.0`、`aoe-strategy@1.2.0`）、36 个受控工具；DeepSeek/百炼 provider；结果分析可读取有界实际数据并直接生成 RSS，普通仿真脚本仍由隔离 ScriptAuthor/固定入口管理；发布、研究结果修改与最终确认权限保持原边界 |
+| 发布门禁 | not fully verified | 12月10日210案例投影通过；后端722项、前端367项、Playwright34项及fmt/Clippy/PR追溯通过；真实引擎43项含AOE七变体通过；HELICS大小写compose保留失败记录，真实LLM、正式包和部署独立验收 |
 
 ## 2026-12-04 Normal 门面合同修复
 
@@ -364,6 +365,38 @@ V4 已直接替换未上线的旧版本。当前产品合同是模型版本、�
   `ds_study_sequence` 提示词映射；其发现阶段在筛选前拒绝未知目标。已记录该限制并补当前人工提示词，
   未修改套件或记为208案例长测通过。
 - 入口、物理端口范围及部署前提见[引擎配置对照](engine-solver-configuration.md#官方案例资源与导入边界)。
+
+## 2026-12-10 新案例消费端同步与真实投影验收
+
+- 只读核对当前 sparrowzz `f699680` 的208个bundle，20个研究门面均启用；案例由启动snapshot动态发现，
+  不复制到本仓库，也不固定接收数量。新增6例为CIM、北美低压网Master／SecPar、单PV Watt-Var、Civanlar及ExpControl。
+- 本项目真实 `release_engine_cases` 已完成208/208投影、0失败、0不可导入，逐例校验有序Model／Data／Struct／diagnostic
+  Parquet合同；8种被引用profile的代表研究全部成功，包含新增 `dss_snapshot_execution`。
+  snapshot为 `ers_c4b8addb19f71bcdd419cb4a3d09f33f`，binary SHA-256为
+  `2e5f961a3f17d6221e9326ff19039a694a896b37810cc70762c508c59bcbb4c3`；报告为 `target/release-integration/engine-report.json`。
+- 实际使用 `../eig-rs/target/psa-full-regression-cache-20261204/release/tensoreval`（本机12月10日构建），
+  通过 `TENSOREVAL_BIN` 显式覆盖；当前本机 `.env` 所写 `../eig-rs/target/release/tensoreval` 不存在，
+  未静默修改配置或替换正式binary。服务启用前须配置可用且匹配的binary并重启，运行中的旧snapshot不热更新。
+- 自动全案例长测新增 `ds_execution_plan`、`ds_radial_pf`、`ds_study_sequence` 提示词，覆盖当前6种目标入口，
+  并保留3个历史执行计划入口。测试手册与功能目录同步；保留案例算法／线路模型、完整输入及序列状态传递。
+  明确仅 `disposition=diagnostic` 排除，`projection_diagnostic`／`sequence_diagnostic` 当前均为必需门面输入。
+- 现有Agent包在导入测试启动前报 `agent_system_hash_mismatch`；核对发现上一提交的system和6个skill哈希均不匹配
+  当前文件。仅重算skill→index→manifest哈希链，保留 `v5.2.0`、Prompt内容和工具权限，恢复严格启动校验。
+- 验证：资源加载45项、投影兼容8项、手册提示词／报告8项通过；前端61文件／345项与生产构建通过。
+  PR功能追溯为32/32条目、436/436证据、381/381公共合同、100%；案例导入10项与Agent知识8项通过。
+- 完整 `cargo test --locked --offline --features e2e-test --no-fail-fast` 为680通过、4失败、0忽略（64个结果目标）。
+  `adapters::helics::process::tests::cancelled_run_kills_process_group` 在沙箱进程回收超时，
+  `e2e_server_uses_temp_db_and_data_dir` 因本机监听EPERM失败；两项均在允许正常本机进程／端口后精确复验通过。
+  另外两项既有研究配置断言仍失败：`fixed_facade_ignored_algorithm_is_hidden_preserved_and_frozen_from_template`、
+  `generic_algorithm_inherits_source_and_freezes_private_override_or_removal`，实际Struct JSON多出可选字段的null值，
+  与测试期望不一致。本轮未修改其实现或放宽断言；测试日志为 `/tmp/zjudss-sparrowzz-backend-tests.log`。
+- 既有检查问题：rustfmt在13个既有Rust文件中报告格式差异；严格Clippy在
+  `backend/src/application/execution_input_tree.rs:366/367/392` 报 `collapsible_if` 与两处 `match_result_ok`。
+  本轮未改写无关Rust源码，不能据此宣布全仓质量门禁全绿。
+- 独立复核未发现阻断新增6例同步的问题；另发现既有7个序列案例的配置缺口：结果未按实际stage展开，
+  Data型 `sequence_request` 未随配置选择重建（如IEEE_519实际六个harmonic结果与默认三个族模板不一致）。
+  新提示词使长测能够报告此问题，本轮未扩展序列研究生产实现；受管全链路仍须修复并单独验收。
+- 本轮未重启现有服务、部署或执行208案例真实LLM自然语言长测；208/208投影与每profile代表运行不等同于该长测。
 
 ## Runtime contracts
 
@@ -726,3 +759,45 @@ Normal与Newton均通过两阶段各1170节点、源／损耗、68完整保护�
 新区域策略拒绝Take、Save、自动采样及负荷调整。详见[引擎证据](../../eig-rs/sparrowzz/dss/rssbundle/doc_1_1_publication_evidence.md)。
 本次只补文档，未覆盖本文件已有未提交进展。既有208/208真实ProcessEngine投影和8类profile代表运行
 仍是此前snapshot的验证记录；新增案例的服务重启、snapshot和ProcessEngine／LLM旅程尚未执行。
+
+
+## 2026-12-10 代码注释与当前文档核对
+
+- 对照生产代码修正README、架构、API、数据库、模型工作区、Agent、前端与部署说明，明确V4产品合同与V5 Agent包
+  版本的区别。当前工具／skill数量和bundle默认值以manifest及RuntimeConfig为准；历史日期记录保留原验收口径。
+- 明确普通上传双子事务、案例单事务发布并激活、受管研究最终确认创建provisional run的区别；案例有效性、模型范围
+  及诊断分类均来自snapshot合同，不能固定为20表或把所有含diagnostic的名称排除。
+- 10个源码文件只调整注释，说明schema缓存/alias回退、默认值编码、执行副本生命周期、确认事务和前端请求代次。
+  `.env.example`只修正注释，删除固定120秒超时的过时说明；所有配置项取值保持原样。
+- 纠正initial与增量迁移、启动先资源预检后数据库恢复的说明；LLM凭据在请求Agent构造时检查，健康探针不验证LLM。
+  联仿配置确认与启动分离，专用rows/download仍用于面板预览下载，统一工作台另使用datasetId。
+- 静态审查记录的现有限制（本轮未修改运行行为）：执行副本强制 `para.line_model=exact`、按合同完整重写输入列集并
+  丢弃额外列，缺省非空标量可补零；具体空值/constructor边界见[执行输入准备](architecture.md#execution-input-preparation)。
+  顶层defaults不随 `explicit_default` 序列化，不进入单个schema hash，原始catalog仍参与snapshot身份。
+- 前端另有待行为复现的风险：联仿 `selectStudy/show` 与上传mutation返回缺少统一的请求代次保护；
+  `StudyConfigurationCard` 的 `run` 在await后读取调用前闭包error，失败时可能给出成功通知。
+  这些发现仅来自本轮源码审查，未宣称已修复；此前序列研究配置及后端质量门禁限制继续保留。
+- 验证：10个源码文件剔除整行注释/空白后与HEAD完全一致，环境模板非注释行一致；本轮相关Markdown相对文件链接有效，
+  `git diff --check`通过。Agent知识8项、公共合同2项、前端4个聚焦文件57项通过，前端生产构建通过。
+  `cargo doc --locked --offline --no-deps`成功生成Rust文档；未重跑完整Rust/Vitest/Playwright或真实依赖发布门禁。
+  前次680通过/4失败及已单项复验的结果仍按上一节记录，不将本轮注释核对记为全仓测试通过。
+
+## 2026-12-10 明确代码缺陷修复与最终回归
+
+本节关闭前述代码审查中的已复现缺陷，历史日期记录保留当时状态。
+
+- 执行输入树逐字节复制冻结RSS与普通Parquet，删除强制 `line_model=exact`、完整列重写、额外列丢弃与缺失值补零。AOE策略仍按独立合同验证解包。
+- Struct替换与私有overlay保留完整有效值的字段省略和显式nullable null，不重新插入目录默认值；缺少必填字段失败。差异按真实列名比较，元数据与实际编码列/行数一致。零列只能按允许零行的合同编码，不能伪造单行。
+- schema有效defaults进入内部hash并传递到继承、side schema和门面身份，公共DTO与无defaults的历史hash保持兼容；alias回退跳过未成功解析的候选。
+- 有序多阶段研究按实际 `sequence_plan` 展开结果；冻结私有Data型 `sequence_request`，retry/rerun复用或沿显式replacement血缘重建。`<index>.<publicName>` 选择器映射到真实RSS可执行的 `stage_<index>_<publicName>` 绑定。元数据读取与展开结果均有行数、解压字节、JSON和选项数预算。
+- 前端配置mutation只在本次成功时通知；会话/配置/研究切换、关闭预览与卸载淘汰旧响应。联仿慢轮询不会相互取消或复活已删除运行；上传批次独立保护，失败保留编辑与幂等ID，确认响应丢失后恢复轮询，稳定批次key保持连续确认流程。
+- 各组缺陷均有修复前失败、修复后通过的回归；独立复核发现的空对象元数据、上传编辑恢复与序列读取容量问题已一并关闭。当前API/架构/前端/测试设计及功能目录已同步，无新增公共路由、DTO或错误码。
+
+最终确定性验证：`cargo test --locked --offline --features e2e-test --no-fail-fast` 共66个结果目标、722通过、0失败、2 ignored（真实引擎专用用例）；前端61文件/367测试、生产构建与34/34 Playwright通过。Rust格式与全target/all-feature零警告Clippy通过；PR追溯32/32条目、436/436功能证据、381/381公共合同，100%。
+
+使用显式匹配binary和当前只读Sparrowzz另跑真实引擎：210/210案例可导入且投影成功、0失败，20/20门面启用，8种被引用profile代表运行通过；两个有序阶段真实测试均执行通过（IEEE519六个精确结果与未注册Harmonic→Snapshot转换拒绝）。
+报告为 `target/release-integration/engine-report.json`，snapshot `ers_05aeda0a8e642c9623dc83001db2a926`，binary SHA-256 `479e92dec3fcf690bd7d8e5500e33533dbb31b14f39c09844b35dd74af3d2cbb`。原208案例报告保留为 `engine-report-before-confirmed-fixes.json`。
+
+完整 `scripts/test-release-engine` 首轮因AOE旧断言失败：真实引擎只输出最终时点的普通电压，策略仍完整执行四步；当前引擎 `qsts_output.rs` 和 `result_projection.rs` 已明确该末态语义，上游AOE示例文档仍写旧形状。测试已按精确末态与完整策略时间线对齐；故障场景只验证故障前咨询及取消audit，四步运行由solve trace证明。不再声称验证前三时点或故障前电压历史。12月3日HELICS大小写compose外部阻塞未在本轮重测或关闭。未重启生产服务、替换正式包或执行真实LLM全案例长测。
+
+最终 `scripts/test-release-engine` 全部5个测试目标/43项通过、0失败、0 ignored，包含AOE七种变体、210案例投影、8类profile代表运行、真实比较和有序阶段精确结果。`aoe-strategy-report.json` 七条case全部成功，binary身份与engine报告一致；最后的格式、全target/all-feature严格Clippy及PR追溯复验仍通过。该门禁不包含HELICS独立发行与真实LLM长测，不能替代正式部署验收。

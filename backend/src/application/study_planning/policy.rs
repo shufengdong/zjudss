@@ -207,7 +207,10 @@ fn select_candidate<'a>(
         _ => None,
     };
     if candidates.len() == 1
-        && !matches!(preference, Some(SolverPreference::Radial | SolverPreference::Newton))
+        && !matches!(
+            preference,
+            Some(SolverPreference::Radial | SolverPreference::Newton)
+        )
     {
         return candidates.first().copied();
     }

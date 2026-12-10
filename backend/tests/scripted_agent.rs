@@ -1278,8 +1278,14 @@ async fn study_power_flow_searches_then_prepares_a_configuration_without_a_scrip
         .iter()
         .position(|event| event["type"] == "study-config")
         .expect("study configuration card");
-    assert_eq!(events[configuration_index]["card"]["actionCard"]["facade"]["id"], "static_power_flow_newton");
-    assert_eq!(events[configuration_index]["card"]["actionCard"]["facade"]["function"], "ds_newton_raphson_pf");
+    assert_eq!(
+        events[configuration_index]["card"]["actionCard"]["facade"]["id"],
+        "static_power_flow_newton"
+    );
+    assert_eq!(
+        events[configuration_index]["card"]["actionCard"]["facade"]["function"],
+        "ds_newton_raphson_pf"
+    );
     let configuration_id = events[configuration_index]["card"]["configurationId"]
         .as_str()
         .expect("configuration id");
@@ -1296,7 +1302,10 @@ async fn study_power_flow_searches_then_prepares_a_configuration_without_a_scrip
     assert_eq!(explanations.len(), 1);
     let (acknowledgement_index, acknowledgement) = explanations[0];
     let acknowledgement = acknowledgement["content"].as_str().unwrap();
-    assert!(acknowledgement.contains("牛顿-拉夫逊潮流"), "{acknowledgement}");
+    assert!(
+        acknowledgement.contains("牛顿-拉夫逊潮流"),
+        "{acknowledgement}"
+    );
     assert!(acknowledgement.contains(&format!("ID: {configuration_id}")));
     assert!(acknowledgement.contains("只有点击\"确认并生成脚本\"后才会开始执行"));
     assert!(acknowledgement_index < configuration_index);
@@ -1655,14 +1664,21 @@ async fn prepared_configuration_survives_provider_finalization_failure() {
         .iter()
         .position(|event| event["type"] == "study-config")
         .expect("study configuration card");
-    assert_eq!(events[configuration_index]["card"]["actionCard"]["facade"]["id"], "static_power_flow_newton");
-    assert_eq!(events[configuration_index]["card"]["actionCard"]["facade"]["function"], "ds_newton_raphson_pf");
+    assert_eq!(
+        events[configuration_index]["card"]["actionCard"]["facade"]["id"],
+        "static_power_flow_newton"
+    );
+    assert_eq!(
+        events[configuration_index]["card"]["actionCard"]["facade"]["function"],
+        "ds_newton_raphson_pf"
+    );
     let acknowledgement_index = events
         .iter()
         .position(|event| {
             event["type"] == "assistant"
                 && event["content"].as_str().is_some_and(|text| {
-                    text.contains(explanation) && text.contains("已创建\"牛顿-拉夫逊潮流\"研究配置卡")
+                    text.contains(explanation)
+                        && text.contains("已创建\"牛顿-拉夫逊潮流\"研究配置卡")
                 })
         })
         .expect("detailed study explanation");

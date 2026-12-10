@@ -3,6 +3,8 @@ set -eu
 
 # real_engine_projects_all_examples_and_runs_representative_studies
 # real_engine_three_phase_identity_and_single_phase_delta
+# real_sequence_selector_artifacts_match_process_engine_outputs
+# real_sequence_rejects_unregistered_harmonic_to_snapshot_transition
 
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 if [ "${ZJUDSS_SKIP_DOTENV:-0}" != "1" ] && [ -f "$repo_root/backend/.env" ]; then
@@ -59,6 +61,7 @@ cargo test \
   --test release_engine_cases \
   --test aoe_strategy_release \
   --test comparison_dataset_keys \
+  --test sequence_study_configurations \
   -- --nocapture
 
 if [ ! -s "$RELEASE_ENGINE_REPORT" ]; then

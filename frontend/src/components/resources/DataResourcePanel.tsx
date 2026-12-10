@@ -26,7 +26,7 @@ export default function DataResourcePanel({sessionId,batches,actions,notify,onCh
   const replace=async(resource:DataResourceView,file:File)=>{setBusyId(resource.id);try{const batch=await uploadReplacementFiles(resource.id,operationId(),[{id:operationId(),file}]);actions?.addBatch(batch);actions?.watch(batch.id);notify('替换文件已进入确认')}catch(cause){notify(cause instanceof Error?cause.message:'重新上传失败')}finally{setBusyId(null)}}
   const visibleBatches=batches.filter(batch=>uploadBatchWorkbenchTab(batch)==='resources'&&!isClosedUploadBatch(batch))
   return <div className="space-y-3 p-3">
-    {visibleBatches.map(batch=><UploadBatchDecisionCard key={`${batch.id}:${batch.revision}`} batch={batch} actions={actions} notify={notify}/>) }
+    {visibleBatches.map(batch=><UploadBatchDecisionCard key={`${sessionId}:${batch.id}`} batch={batch} actions={actions} notify={notify}/>) }
     <div className="flex items-center"><h2 className="text-sm font-semibold">数据文件</h2><button type="button" disabled={loading} onClick={()=>void reload()} className="ml-auto rounded border bg-white px-2 py-1 text-xs">刷新</button></div>
     {error&&<p role="alert" className="text-xs text-red-600">{error}</p>}
     {!loading&&resources.length===0&&<p className="rounded-xl border bg-white p-4 text-xs text-slate-400">暂无数据文件。可从消息输入区上传 CSV、Excel 或 Parquet。</p>}

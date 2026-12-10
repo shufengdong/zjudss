@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { uploadBatch } from '../../test/fixtures'
 import type { UploadBatchActions } from '../../types'
@@ -28,4 +28,48 @@ it('shows switch failures instead of claiming activation', async () => {
   fireEvent.click(screen.getByRole('button',{name:'确认切换案例'}))
   await waitFor(() => expect(notify).toHaveBeenCalledWith('资源 para 与用户数据重名'))
   expect(notify).not.toHaveBeenCalledWith('案例已切换，模型版本已激活')
+})
+
+it('does not confirm or notify after leaving a batch while candidate updates are pending', async () => {
+  let resolve!: (value: unknown) => void
+  const updateCandidates = vi.fn().mockReturnValue(new Promise(done=>{resolve=done}))
+  const confirm = vi.fn().mockResolvedValue({status:'confirmed'})
+  const notify = vi.fn()
+  const opened=render(<UploadBatchDecisionCard batch={uploadBatch()} actions={{updateCandidates,confirm,updateParseSettings:vi.fn(),discard:vi.fn(),addBatch:vi.fn(),watch:vi.fn()}} notify={notify} />)
+  fireEvent.click(screen.getByRole('button',{name:'确认用途并发布'}))
+  opened.unmount()
+  await act(async()=>resolve({}))
+  expect(confirm).not.toHaveBeenCalled()
+  expect(notify).not.toHaveBeenCalled()
+})
+
+it('preserves edited decisions after a failed update and retries the same alias',async()=>{
+  const batch=uploadBatch({candidates:[{id:'curve',displayName:'load.csv',proposedAlias:'original_load',purpose:'model_table',selected:true,evidence:{}}]})
+  const actions:UploadBatchActions={updateCandidates:vi.fn().mockRejectedValueOnce(new Error('网络失败')).mockResolvedValueOnce({}),confirm:vi.fn().mockResolvedValue({status:'confirmed'}),updateParseSettings:vi.fn(),discard:vi.fn(),addBatch:vi.fn(),watch:vi.fn()}
+  const notify=vi.fn()
+  render(<UploadBatchDecisionCard batch={batch} actions={actions} notify={notify} />)
+  fireEvent.change(screen.getByLabelText('load.csv用途'),{target:{value:'data_resource'}})
+  fireEvent.change(screen.getByLabelText('load.csv alias'),{target:{value:'edited_load'}})
+  fireEvent.click(screen.getByLabelText('选择 load.csv'))
+  fireEvent.click(screen.getByRole('button',{name:'确认用途并发布'}))
+  await waitFor(()=>expect(notify).toHaveBeenCalledWith('网络失败'))
+  expect(screen.getByLabelText('load.csv alias')).toHaveValue('edited_load')
+  expect(screen.getByLabelText('load.csv用途')).toHaveValue('data_resource')
+  expect(screen.getByLabelText('选择 load.csv')).not.toBeChecked()
+  fireEvent.click(screen.getByRole('button',{name:'确认用途并发布'}))
+  await waitFor(()=>expect(actions.confirm).toHaveBeenCalledWith('12',[expect.objectContaining({candidateId:'curve',alias:'edited_load',purpose:'data_resource',selected:false})],undefined))
+})
+
+it('defers newer batch revisions until the pending action finishes',async()=>{
+  let reject!:(cause:unknown)=>void
+  const batch=uploadBatch({candidates:[{id:'curve',displayName:'load.csv',proposedAlias:'original_load',purpose:'data_resource',selected:true,evidence:{}}]})
+  const actions:UploadBatchActions={updateCandidates:vi.fn().mockReturnValue(new Promise((_resolve,no)=>{reject=no})),confirm:vi.fn(),updateParseSettings:vi.fn(),discard:vi.fn(),addBatch:vi.fn(),watch:vi.fn()}
+  const notify=vi.fn()
+  const opened=render(<UploadBatchDecisionCard batch={batch} actions={actions} notify={notify} />)
+  fireEvent.change(screen.getByLabelText('load.csv alias'),{target:{value:'edited_load'}})
+  fireEvent.click(screen.getByRole('button',{name:'确认用途并发布'}))
+  opened.rerender(<UploadBatchDecisionCard batch={{...batch,revision:batch.revision+1,candidates:[{...batch.candidates[0],proposedAlias:'server_load'}]}} actions={actions} notify={notify} />)
+  expect(screen.getByLabelText('load.csv alias')).toHaveValue('edited_load')
+  await act(async()=>reject(new Error('配置已变更')))
+  expect(screen.getByLabelText('load.csv alias')).toHaveValue('server_load')
 })

@@ -177,11 +177,12 @@ test('study configuration maps a generic data resource and can be cancelled', as
     ],
   })
   await send(page, '准备时序潮流')
-  await expect(page.getByRole('article', { name: '研究配置卡' }).last()).toContainText('径向 QSTS')
+  await expect(page.getByRole('article', { name: '研究配置卡' }).last()).toContainText('辐射状 QSTS')
   const messages = await (await api.get(`/api/sessions/${sessionId}/messages`)).json() as { messages: Array<any> }
   const configMessage = [...messages.messages].reverse().find(message => message.type === 'study-config')
   const configurationId = configMessage.card.configurationId as string
   let configuration = await (await api.get(`/api/study-configurations/${configurationId}`)).json() as any
+  expect(configuration.facade.function).toBe('ds_radial_qsts')
   const mapped = await api.post(`/api/study-configurations/${configurationId}/bindings/load_shape/mapping`, { data: {
     expectedRevision: configuration.revision,
     sourceResourceId: sourceId,

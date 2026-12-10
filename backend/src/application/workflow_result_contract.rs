@@ -1,4 +1,4 @@
-﻿//! 托管工作流结果的逻辑 schema 与非空值合同校验。
+//! 托管工作流结果的逻辑 schema 与非空值合同校验。
 
 use std::path::Path;
 
@@ -199,7 +199,8 @@ mod tests {
             required: true,
             nullable: false,
             unit: UnitContract("V".into()),
-            explicit_default: None,card: None,
+            explicit_default: None,
+            card: None,
         }];
         assert!(validate_schema(&metadata, &expected).is_ok());
 
@@ -240,7 +241,8 @@ mod tests {
             required: true,
             nullable: false,
             unit: UnitContract("not_applicable".into()),
-            explicit_default: None,card: None,
+            explicit_default: None,
+            card: None,
         }];
 
         let error = validate_non_null_values(&path, &expected).unwrap_err();

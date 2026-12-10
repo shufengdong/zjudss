@@ -464,34 +464,48 @@ fn parse_facade(
     let ignored_parameters = match value.get("ignoredParameters") {
         None => BTreeMap::new(),
         Some(ignored) => {
-            let ignored = ignored.as_object().ok_or_else(|| invalid("ignoredParameters 必须为输入 ID 到字段数组的对象"))?;
+            let ignored = ignored
+                .as_object()
+                .ok_or_else(|| invalid("ignoredParameters 必须为输入 ID 到字段数组的对象"))?;
             let mut parsed = BTreeMap::new();
             for (input_id, fields) in ignored {
-                let input = inputs.iter().find(|input| input.id == *input_id)
+                let input = inputs
+                    .iter()
+                    .find(|input| input.id == *input_id)
                     .ok_or_else(|| invalid("ignoredParameters 引用了未知输入 ID"))?;
                 if input.kind != FacadeInputKind::Struct {
                     return Err(invalid("ignoredParameters 只支持 Struct 输入"));
                 }
-                let schema = schemas.resolve_for_facade(&input.schema_ref)
+                let schema = schemas
+                    .resolve_for_facade(&input.schema_ref)
                     .map_err(|error| ("facade_schema_invalid", error.to_string()))?;
-                let fields = fields.as_array().ok_or_else(|| invalid("ignoredParameters 字段必须为数组"))?;
+                let fields = fields
+                    .as_array()
+                    .ok_or_else(|| invalid("ignoredParameters 字段必须为数组"))?;
                 let mut names = Vec::new();
                 let mut seen = BTreeSet::new();
                 for field in fields {
-                    let field = field.as_str().ok_or_else(|| invalid("ignoredParameters 字段必须为字符串"))?;
-                    if !schema.fields.iter().any(|known| known.name == field) || !seen.insert(field) {
+                    let field = field
+                        .as_str()
+                        .ok_or_else(|| invalid("ignoredParameters 字段必须为字符串"))?;
+                    if !schema.fields.iter().any(|known| known.name == field) || !seen.insert(field)
+                    {
                         return Err(invalid("ignoredParameters 包含未知或重复字段"));
                     }
                     for constraint in &constraints {
                         let selector = match constraint {
                             ResultSelectionRule::OrderedUniqueSelection { selector, .. }
-                            | ResultSelectionRule::OrderedStageSelection { selector, .. } => selector,
+                            | ResultSelectionRule::OrderedStageSelection { selector, .. } => {
+                                selector
+                            }
                             _ => continue,
                         };
                         if selector.split_once('.').is_some_and(|(owner, selected)| {
                             (owner == input.id || owner == input.alias) && selected == field
                         }) {
-                            return Err(invalid("ignoredParameters 不能包含服务管理的结果选择字段"));
+                            return Err(invalid(
+                                "ignoredParameters 不能包含服务管理的结果选择字段",
+                            ));
                         }
                     }
                     names.push(field.to_string());

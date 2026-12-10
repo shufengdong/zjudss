@@ -109,3 +109,15 @@ describe('WorkspacePanel',()=>{
     expect(screen.queryByRole('region',{name:'上传批次 case-batch'})).not.toBeInTheDocument()
   })
 })
+
+it('continues confirming a case after its candidate revision refreshes',async()=>{
+  let resolve!:(value:unknown)=>void
+  const batch=caseBatch()
+  const actions={updateParseSettings:vi.fn(),updateCandidates:vi.fn().mockReturnValue(new Promise(done=>{resolve=done})),confirm:vi.fn().mockResolvedValue({status:'confirmed'}),discard:vi.fn(),addBatch:vi.fn(),watch:vi.fn()}
+  const props={sessionId:'s',batchActions:actions,onReload:vi.fn(),notify:vi.fn()}
+  const opened=render(<WorkspacePanel {...props} batches={[batch]} />)
+  fireEvent.click(screen.getByRole('button',{name:'确认切换案例'}))
+  opened.rerender(<WorkspacePanel {...props} batches={[{...batch,revision:batch.revision+1}]} />)
+  await act(async()=>resolve({}))
+  expect(actions.confirm).toHaveBeenCalledWith('case-batch',expect.arrayContaining([expect.objectContaining({candidateId:'bus',selected:true})]),undefined)
+})

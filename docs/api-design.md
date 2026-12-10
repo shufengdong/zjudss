@@ -7,15 +7,16 @@
 
 ## Conventions
 
-除 `/health`、登录与登出外，所有路由要求 HttpOnly 登录 Cookie。ID 出网为字符串，时间为 ISO 8601，字段为
-camelCase。跨用户与不存在资源统一 404。错误响应为
+除 `/health`、登录与登出外，所有路由要求 HttpOnly 登录 Cookie。普通会话、模型、资源和运行DTO主要使用字符串ID和
+ISO 8601时间；HELICS配置/运行DTO使用数值ID与 `createdAtMs` 等毫秒时间字段，具体以对应DTO为准，不做全局字符串转换。
+字段为camelCase，跨用户与不存在资源统一404。错误响应为
 `{"error":"…","code":"stable_code","details":…}`。上传使用 multipart；upload batch 创建返回 202，运行创建返回
 202（幂等重放为 200）。
 
 ## Source navigation
 
 公共 method/path 的权威来源是 [`backend/src/api/mod.rs`](../backend/src/api/mod.rs) 中同时构造生产 Router 和
-`route_manifest()` 的注册表；当前合同保持 81 条唯一 method/path。各 handler 上的 Rustdoc 解释本地 extractor、用户作用域、
+`route_manifest()` 的注册表；实际method/path集合由该声明生成，不维护第二份固定路由数量。各 handler 上的 Rustdoc 解释本地 extractor、用户作用域、
 application 调用与响应语义，但不替代路由注册表。公共错误响应集中在
 [`backend/src/api/error.rs`](../backend/src/api/error.rs)，分页列选择解析和下载附件构造分别集中在
 [`backend/src/api/query.rs`](../backend/src/api/query.rs) 与
@@ -108,11 +109,11 @@ application 调用与响应语义，但不替代路由注册表。公共错误�
 
 上传字段为 `clientBatchId`、可选 `relativePaths`，以及一个或多个 `file.<clientFileId>`。批次状态为
 `processing|awaiting_parse_settings|awaiting_purpose|ready_to_confirm|partially_confirmed|confirmed|failed|discarded|expired`。
-解析阶段只保存候选，不修改草稿或发布数据资源；`confirm` 才执行真实双发布事务。
+解析阶段只保存候选，不修改草稿或发布数据资源；`confirm` 才发布。普通上传采用两个独立子事务，案例采用整体切换事务。
 CSV/Parquet 每文件一个候选；Excel 只读取可见非空 worksheet 的缓存值，不执行公式、宏或外部链接。候选用途只有
 `model_table|data_resource|skip`。普通静态 DSS 仍拆成 20 个模型候选和一个普通 `para` 数据候选；案例按当前
-engine snapshot 中 manifest v2 绑定的 projection profile 动态执行，`projectorOutputs.inputKind=model` 形成模型候选，
-`data|struct` 形成普通资源候选，diagnostic 不形成候选。其他表格模型 schema 从有效门面动态取得，并按实际列名推断。暂存默认保留 24 小时，配额以
+engine snapshot 中 manifest v2/v3 绑定的 projection profile 动态执行，`projectorOutputs.inputKind=model` 形成模型候选，
+`data|struct` 形成普通资源候选，仅 `disposition=diagnostic` 的输出不形成候选。其他表格模型 schema 从有效门面动态取得，并按实际列名推断。暂存默认保留 24 小时，配额以
 `used_bytes + reserved_bytes` 原子检查；失败、放弃和到期幂等释放。
 
 确认请求为 `{decisions,replacementAction?,expectedDraft?,clientOperationId}`，其中 `clientOperationId` 必填且由客户端为本次确认生成。普通上传的 ModelTable 候选在一个草稿事务中
@@ -296,6 +297,29 @@ canonical ZIP 解包到私有 `strategies/<alias>/`，生成单行 `inputs/strat
 `not_found`，过期 revision 或 confirmed/invalidated/cancelled 配置返回 `configuration_stale`，空、重复、未知或违反目录约束的
 结果返回 `result_selection_invalid`。成功只按传入顺序持久化结果、递增 revision 并更新同一条 `study-config` 消息；不确认配置、
 不创建脚本、workflow 或 run。
+
+### 有序多阶段结果选择
+
+声明 `ordered_stage_selection` 的门面按绑定 `sequence_plan` 的真实result-bearing阶段实例化结果。
+`results.available` 与 `selected` 仍沿用既有DTO形状，ID/选择名使用 `<study_index>.<publicName>`，如 `1.bus_voltage`；
+不再把execution/fault/harmonic三类模板全部选为默认。已有非空 `sequence_request` 保留原顺序，空请求按每个结果阶段的目录默认值展开。
+未知阶段、非结果阶段、不匹配的结果族、重复或乱序选择仍失败关闭，目录允许的全局 `study_status` 单独处理。
+
+序列元数据读取有独立预算：plan最多1000行、request最多10000行，每份所需列和累计JSON最多1MiB；
+结果选项最多10000项且累计最多1MiB。声明行数、物理footer、实读累计均检查，超限返回既有 `result_selection_invalid`，不截断。
+只解码所需列，避免无关大文本进入选择计算。
+
+最终确认把选择写成私有 `sequence_inputs.sequence_request` Data Parquet，冻结源/effective/schema/artifact身份；不修改或发布源数据资源。
+生成RSS和实际数据集名使用合法且确定的 `stage_<index>_<publicName>`（如 `stage_1_bus_voltage`），卡片说明选择与输出名的对应关系。
+再次运行或失败重试保留已选阶段；只有显式replacement血缘的后继资源可重新合并选择，普通Data不因此获得可写overlay能力。
+结果仍逐项验证名称、顺序、schema及实际非空约束，不把可为空的合法结果删掉或固定行数。
+
+### Struct字段省略与实际编码
+
+Struct替换的 `values` 是完整新值，省略可选字段不会被编码器补成null或目录默认值；显式nullable null保留。
+私有Struct overlay同样按已冻结有效值编码，不在执行前重插默认。`userOverrides.field=null` 继续表示删除覆盖，重试合并时移除该字段。
+必需字段和类型约束仍校验；零列对象仅在合同允许零行时编码零行零列，否则返回既有 `structured_values_invalid`。
+资源schema/行数及差异预览按实际Parquet列与规范值记录，旧值按名称对齐，重复提交相同有效值不产生位置错配或虚假差异。
 
 ## Managed study workflows
 
@@ -552,5 +576,5 @@ Arrow 字段允许可空标记，但必填列实际出现空值仍被拒绝；�
 （`baselineDatasetId`/`candidateDatasetId`）；两组 ID 二选一且必须成对，数据集对要求同一会话、存活且结果名相同。
 `GET /api/run-comparisons/{id}` 按比较类型返回对应 ID（另一组为 `null`），并始终返回冻结兼容性快照和比较分析结果。
 Agent `compare_simulations` 接受任一目标组合；混用或缺失一半返回 `comparison_targets_invalid`。
-`datasets/{name}/rows|download` 保留为兼容读取入口，新 UI 不再依赖。
-result_dataset_sources` 视图统一解析 run/analysis/cosim 的 session 与 model origin；跨用户仍统一 404。
+`datasets/{name}/rows|download` 继续用于联仿面板中的直接预览与下载；具备 `datasetId` 的结果还可进入统一结果工作台。
+`result_dataset_sources` 视图统一解析 run/analysis/cosim 的 session 与 model origin；跨用户仍统一 404。

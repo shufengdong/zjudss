@@ -760,11 +760,7 @@ impl WorkflowWorker {
                     })?,
                 });
             } else {
-                resources.push(ExecutionInputArtifact {
-                    alias,
-                    artifact_id,
-                    schema_ref: frozen.schema_ref.clone(),
-                });
+                resources.push(ExecutionInputArtifact { alias, artifact_id });
             }
         }
         let mut tree = build_execution_input_tree(
@@ -779,7 +775,6 @@ impl WorkflowWorker {
                 resources,
                 strategy,
             },
-            &self.snapshot.schemas,
         )
         .await
         .map_err(|error| match error {

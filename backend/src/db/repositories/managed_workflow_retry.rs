@@ -372,7 +372,9 @@ fn retry_material(
                 .input_alias
                 .as_deref()
                 .ok_or(ManagedWorkflowRepoError::RetryInputUnavailable)?;
-            if frozen.input_kind == "struct" {
+            if frozen.input_kind == "struct"
+                || super::workflow_input::has_private_sequence_selector(frozen)
+            {
                 let resolved =
                     resolve_frozen_struct_input_on(conn, source.workflow.session_id, frozen)
                         .map_err(|error| match error {

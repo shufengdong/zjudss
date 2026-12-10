@@ -219,6 +219,10 @@ impl DataResourceRepo {
                         normalized = alias.clone();
                     }
                 }
+                // Struct codec 只发布单行实际列，或合同允许的零行零列；使用实际列元数据恢复行数。
+                let columns = serde_json::from_str::<Vec<serde_json::Value>>(&preview.schema_json)
+                    .map_err(|_| RepoError::InvalidState("参数预览列元数据无效".into()))?;
+                let row_count = i64::from(!columns.is_empty());
                 let record = DataResourceRecord {
                     id: preview.pending_resource_id,
                     session_id: old.session_id,
@@ -232,7 +236,7 @@ impl DataResourceRepo {
                     source_artifact_id: None,
                     schema_json: preview.schema_json,
                     schema_hash: preview.schema_hash,
-                    row_count: 1,
+                    row_count,
                     source_batch_id: None,
                     source_model_version_id: old.source_model_version_id,
                     replaced_by_resource_id: None,

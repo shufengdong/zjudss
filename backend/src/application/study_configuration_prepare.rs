@@ -158,7 +158,7 @@ impl StudyConfigurationService {
                 });
             }
         }
-        let selected = default_results(facade);
+        let selected = self.initial_result_names(user, facade, &bindings).await?;
         let results = selected
             .into_iter()
             .enumerate()
@@ -168,7 +168,10 @@ impl StudyConfigurationService {
                 ordinal: i32::try_from(ordinal).unwrap_or(i32::MAX),
             })
             .collect::<Vec<_>>();
-        let status = configuration_status(facade, &bindings, &structs, &results, self)?;
+        let effective = self
+            .effective_result_facade(user, facade, &bindings)
+            .await?;
+        let status = configuration_status(&effective, &bindings, &structs, &results, self)?;
         Ok((bindings, structs, results, status))
     }
 }

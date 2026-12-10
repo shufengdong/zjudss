@@ -1,6 +1,8 @@
-//! 上传用途确认门面：把候选分别发布到模型草稿或独立数据资源。
+//! 上传用途确认门面：由批次持久化的 sourceKind 选择普通上传或案例整体切换。
 //!
-//! 两侧使用独立幂等子事务，允许部分成功后只重试未完成的一侧。
+//! 普通上传将模型候选应用到草稿，独立发布数据资源，两侧使用幂等子事务，允许部分成功；
+//! 后续发布跳过已完成的一侧。sourceKind=case 则在一个发布事务内替换完整模型、发布并激活版本、
+//! 切换配套资源，不允许模型和资源部分成功。确认认领、原文件入库和批次收尾另有各自事务。
 
 use std::collections::BTreeSet;
 use std::fs::File;
@@ -89,7 +91,8 @@ impl PublicationStrategy {
 }
 
 #[derive(Clone)]
-/// 以独立幂等子事务发布模型和数据资源候选的应用门面。
+/// 根据批次来源编排候选发布：普通上传分开提交模型草稿与资源，案例以单事务切换完整模型/资源集。
+/// 本门面还管理确认幂等认领、原文件提交和状态收尾，整个确认调用并非一个数据库事务。
 pub struct UploadConfirmationService {
     repo: DataResourceRepo,
     confirmation_repo: UploadConfirmationRepo,

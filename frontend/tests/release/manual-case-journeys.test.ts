@@ -55,7 +55,7 @@ function report(): ManualCaseReport {
 }
 
 describe('manual case journey prompts', () => {
-  test('keeps exactly the six published-case facade prompts equal to the tester guide', async () => {
+  test('keeps current and historical published-case facade prompts equal to the tester guide', async () => {
     expect(SUPPORTED_CASE_FACADES).toEqual([
       'ds_newton_raphson_pf',
       'ds_fault_study',
@@ -63,6 +63,9 @@ describe('manual case journey prompts', () => {
       'ds_radial_execution_plan',
       'ds_newton_raphson_execution_plan',
       'ds_harmonic_execution_plan',
+      'ds_radial_pf',
+      'ds_execution_plan',
+      'ds_study_sequence',
     ])
     expect(Object.keys(CASE_PROMPTS).sort()).toEqual([...SUPPORTED_CASE_FACADES].sort())
     const guide = await readFile(resolve(import.meta.dirname, '../../../docs/v4-tester-guide.md'), 'utf8')
@@ -73,7 +76,7 @@ describe('manual case journey prompts', () => {
   })
 
   test('rejects a case target function without a tester-guide prompt', () => {
-    expect(() => promptForFacade('ds_radial_pf')).toThrow('unsupported_case_facade:ds_radial_pf')
+    expect(() => promptForFacade('ds_unknown_study')).toThrow('unsupported_case_facade:ds_unknown_study')
   })
 })
 

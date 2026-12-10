@@ -3,8 +3,8 @@
 //! 异步领域请求中的 Diesel 操作由 repository 放入 `spawn_blocking`；开始监听前的迁移和恢复保持同步、失败关闭。
 //!
 //! 迁移 SQL 位于 `backend/migrations/`，编译期通过 [`embed_migrations`] 嵌入，
-//! 启动时用 [`run_migrations`] 应用。连接池用 r2d2，每个连接在检出时执行
-//! `PRAGMA`（WAL / 外键 / busy_timeout / synchronous），见 `docs/db-design.md` §3.2。
+//! 启动时用 [`run_migrations`] 应用。连接池用 r2d2，每个物理连接建立时执行
+//! `PRAGMA`（WAL / 外键 / busy_timeout / synchronous）；取出已有连接不会重复调用 on_acquire。
 
 pub mod models;
 pub mod repositories;
@@ -22,7 +22,7 @@ pub const MIGRATIONS: EmbeddedMigrations = embed_migrations!("migrations");
 /// 连接池类型别名。
 pub type DbPool = Pool<ConnectionManager<SqliteConnection>>;
 
-/// 每个池连接在检出时执行的 PRAGMA。
+/// r2d2 创建物理连接时执行的 PRAGMA；并非每次 pool.get() 都重新设置。
 ///
 /// `diesel::r2d2::Error`（enum）与 `diesel::r2d2::PoolError`（= `r2d2::Error`）是
 /// 两个不同类型：customizer 的 `E` 是前者（`ConnectionManager::Error`），`.build()`
@@ -51,7 +51,7 @@ pub fn establish_pool(database_url: &str) -> Result<DbPool, PoolError> {
         .build(manager)
 }
 
-/// 在给定连接上应用尚未执行的迁移。
+/// 在给定连接上按迁移顺序应用所有待执行项，包括 initial 之后的增量迁移。
 pub fn run_migrations(
     conn: &mut SqliteConnection,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {

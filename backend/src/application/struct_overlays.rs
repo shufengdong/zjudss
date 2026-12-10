@@ -11,7 +11,7 @@ use crate::db::repositories::{
 use crate::engine_resources::EngineResourceSnapshot;
 use crate::storage::{ArtifactStore, StageLimits, StagedArtifact};
 
-use super::data_resources::data_resource_parquet::struct_parquet;
+use super::data_resources::data_resource_parquet::effective_struct_parquet;
 use super::{
     ArtifactError, ArtifactMetadata, ArtifactService, DataResourceError, DataResourceService,
     PreparedStructOverlay, now_ms,
@@ -109,7 +109,17 @@ fn stage_struct_overlay(
     reusable_source: Option<(i32, &str)>,
     created_at_ms: i64,
 ) -> Result<StagedOverlayArtifact, StructOverlayError> {
-    let parquet = struct_parquet(contract, values).map_err(StructOverlayError::DataResource)?;
+    let parquet =
+        effective_struct_parquet(contract, values).map_err(StructOverlayError::DataResource)?;
+    stage_overlay_bytes(store, parquet, reusable_source, created_at_ms)
+}
+
+fn stage_overlay_bytes(
+    store: &ArtifactStore,
+    parquet: Vec<u8>,
+    reusable_source: Option<(i32, &str)>,
+    created_at_ms: i64,
+) -> Result<StagedOverlayArtifact, StructOverlayError> {
     let staged = store
         .stage(std::io::Cursor::new(parquet), StageLimits::default())
         .map_err(ArtifactError::from)?;
@@ -135,6 +145,90 @@ fn stage_struct_overlay(
         drafts: vec![draft],
         staged: vec![staged],
     })
+}
+
+fn stage_effective_overlay(
+    store: &ArtifactStore,
+    contract: &DataFrameSchemaContract,
+    values: &Value,
+    reusable_source: Option<(i32, &str)>,
+    created_at_ms: i64,
+) -> Result<StagedOverlayArtifact, StructOverlayError> {
+    if contract.schema_ref == "sequence_inputs.sequence_request"
+        && contract.kind == DataFrameContractKind::Data
+    {
+        return stage_overlay_bytes(
+            store,
+            sequence_selector_parquet(contract, values)?,
+            reusable_source,
+            created_at_ms,
+        );
+    }
+    let values = values.as_object().ok_or_else(|| {
+        StructOverlayService::invalid("structured_values_invalid", "Struct 参数必须是对象")
+    })?;
+    stage_struct_overlay(store, contract, values, reusable_source, created_at_ms)
+}
+
+fn sequence_selector_parquet(
+    contract: &DataFrameSchemaContract,
+    values: &Value,
+) -> Result<Vec<u8>, StructOverlayError> {
+    use crate::catalog::DataTypeContract;
+    use arrow_array::{ArrayRef, RecordBatch, StringArray, UInt64Array};
+    use arrow_schema::{DataType, Field, Schema};
+    let invalid = || {
+        StructOverlayService::invalid(
+            "configuration_stale",
+            "阶段结果请求必须符合目录的受控两列合同",
+        )
+    };
+    if contract.fields.len() != 2
+        || contract.fields[0].name != "study_index"
+        || contract.fields[1].name != "result"
+        || contract.fields[0].dtype != (DataTypeContract::Primitive { name: "u64".into() })
+        || contract.fields[1].dtype != (DataTypeContract::Primitive { name: "str".into() })
+    {
+        return Err(invalid());
+    }
+    let rows = values.as_array().ok_or_else(invalid)?;
+    let mut indices = Vec::new();
+    let mut results = Vec::new();
+    for row in rows {
+        let row = row
+            .as_object()
+            .filter(|row| row.len() == 2)
+            .ok_or_else(invalid)?;
+        indices.push(
+            row.get("study_index")
+                .and_then(Value::as_u64)
+                .ok_or_else(invalid)?,
+        );
+        let result = row
+            .get("result")
+            .and_then(Value::as_str)
+            .filter(|result| !result.is_empty() && !result.contains(['.', ',']))
+            .ok_or_else(invalid)?;
+        results.push(result);
+    }
+    let schema = Arc::new(Schema::new(vec![
+        Field::new("study_index", DataType::UInt64, contract.fields[0].nullable),
+        Field::new("result", DataType::Utf8, contract.fields[1].nullable),
+    ]));
+    let arrays: Vec<ArrayRef> = vec![
+        Arc::new(UInt64Array::from(indices)),
+        Arc::new(StringArray::from(results)),
+    ];
+    let batch = RecordBatch::try_new(schema.clone(), arrays).map_err(|_| invalid())?;
+    let properties = parquet::file::properties::WriterProperties::builder()
+        .set_compression(parquet::basic::Compression::SNAPPY)
+        .build();
+    let mut bytes = Vec::new();
+    let mut writer = parquet::arrow::ArrowWriter::try_new(&mut bytes, schema, Some(properties))
+        .map_err(|_| invalid())?;
+    writer.write(&batch).map_err(|_| invalid())?;
+    writer.close().map_err(|_| invalid())?;
+    Ok(bytes)
 }
 
 #[derive(Clone)]
@@ -168,9 +262,7 @@ impl StructOverlayService {
         let mut set = StagedOverlaySet::empty();
         for plan in plans {
             let contract = self.struct_contract(&plan.schema_ref)?;
-            let values = plan.effective_values.as_object().ok_or_else(|| {
-                Self::invalid("structured_values_invalid", "Struct 参数必须是对象")
-            })?;
+
             let source = if let Some(source_id) = plan.source_resource_id.as_deref() {
                 let source = self.resources.find(&user.id, source_id, false).await?;
                 let artifact_id = source.resource.normalized_artifact_id.ok_or_else(|| {
@@ -197,8 +289,13 @@ impl StructOverlayService {
             let reusable = source
                 .as_ref()
                 .map(|(_, artifact_id, hash, _)| (*artifact_id, hash.as_str()));
-            let staged =
-                stage_struct_overlay(self.artifacts.store(), contract, values, reusable, now_ms())?;
+            let staged = stage_effective_overlay(
+                self.artifacts.store(),
+                contract,
+                &plan.effective_values,
+                reusable,
+                now_ms(),
+            )?;
             self.push(
                 &mut set,
                 plan.input_id.clone(),
@@ -237,30 +334,49 @@ impl StructOverlayService {
                     "Struct overlay 来源已经变化",
                 ));
             }
-            let page = self
-                .data_resources
-                .rows(user, &request.source_resource_id, Some(1), None, Vec::new())
-                .await?;
-            let row = page.rows.first().ok_or_else(|| {
-                Self::invalid("structured_values_invalid", "Struct 参数缺少数据行")
-            })?;
-            let mut values = page
-                .columns
-                .iter()
-                .cloned()
-                .zip(row.iter().cloned())
-                .collect::<serde_json::Map<_, _>>();
-            let overrides = request.overrides.as_object().ok_or_else(|| {
-                Self::invalid("structured_values_invalid", "Struct 覆盖必须是对象")
-            })?;
-            for (field, value) in overrides {
-                values.insert(field.clone(), value.clone());
-            }
             let contract = self.struct_contract(&request.schema_ref)?;
-            let staged = stage_struct_overlay(
+            let effective_values = if contract.schema_ref == "sequence_inputs.sequence_request" {
+                if request.user_overrides != serde_json::json!({})
+                    || request.selector_overrides != request.overrides
+                {
+                    return Err(Self::invalid("configuration_stale", "阶段选择器覆盖无效"));
+                }
+                request
+                    .selector_overrides
+                    .get("rows")
+                    .filter(|rows| rows.is_array())
+                    .cloned()
+                    .ok_or_else(|| Self::invalid("configuration_stale", "阶段选择器行缺失"))?
+            } else {
+                let page = self
+                    .data_resources
+                    .rows(user, &request.source_resource_id, Some(1), None, Vec::new())
+                    .await?;
+                let row = page.rows.first().ok_or_else(|| {
+                    Self::invalid("structured_values_invalid", "Struct 参数缺少数据行")
+                })?;
+                let mut values = page
+                    .columns
+                    .iter()
+                    .cloned()
+                    .zip(row.iter().cloned())
+                    .collect::<serde_json::Map<_, _>>();
+                let overrides = request.overrides.as_object().ok_or_else(|| {
+                    Self::invalid("structured_values_invalid", "Struct 覆盖必须是对象")
+                })?;
+                for (field, value) in overrides {
+                    if value.is_null() {
+                        values.remove(field);
+                    } else {
+                        values.insert(field.clone(), value.clone());
+                    }
+                }
+                Value::Object(values)
+            };
+            let staged = stage_effective_overlay(
                 self.artifacts.store(),
                 contract,
-                &values,
+                &effective_values,
                 Some((request.source_artifact_id, &request.source_content_hash)),
                 now_ms(),
             )?;
@@ -275,7 +391,7 @@ impl StructOverlayService {
                 )),
                 request.schema_ref.clone(),
                 contract.schema_hash.clone(),
-                Value::Object(values).to_string(),
+                effective_values.to_string(),
                 request.user_overrides.to_string(),
                 request.selector_overrides.to_string(),
                 request.overrides.to_string(),
@@ -329,7 +445,10 @@ impl StructOverlayService {
             .schemas
             .resolve(schema_ref)
             .map_err(|error| Self::invalid("configuration_stale", error.to_string()))?;
-        if contract.kind != DataFrameContractKind::Struct {
+        if contract.kind != DataFrameContractKind::Struct
+            && !(contract.kind == DataFrameContractKind::Data
+                && contract.schema_ref == "sequence_inputs.sequence_request")
+        {
             return Err(Self::invalid(
                 "configuration_stale",
                 "研究参数 schema 不再是 Struct",
@@ -371,5 +490,45 @@ mod tests {
         assert_eq!(staged.drafts.len(), 1);
         assert_eq!(staged.staged.len(), 1);
         assert!(store.object_paths().unwrap().is_empty());
+    }
+    #[test]
+    fn frozen_overlay_does_not_restore_omitted_catalog_defaults() {
+        let root = tempfile::tempdir().unwrap();
+        let store = ArtifactStore::new(root.path().to_path_buf()).unwrap();
+        let snapshot = EngineResourceSnapshot::minimal(
+            "overlay-omitted-default",
+            "contract",
+            PathBuf::from("test"),
+        );
+        let mut contract = snapshot.schemas.resolve("frames.para").unwrap().clone();
+        let field = contract
+            .fields
+            .iter_mut()
+            .find(|field| field.name == "max_iter")
+            .unwrap();
+        field.explicit_default = Some(json!(100));
+        if let Some(card) = &mut field.card {
+            card.default.state = "value".into();
+            card.default.value = Some(json!(100));
+        }
+        let mut staged = stage_struct_overlay(
+            &store,
+            &contract,
+            json!({"base_frequency_hz":50.0}).as_object().unwrap(),
+            None,
+            1,
+        )
+        .unwrap();
+        let path = root.path().join("effective.parquet");
+        staged.staged.pop().unwrap().persist(&path).unwrap();
+        let metadata = crate::storage::ParquetInspector::metadata(&path).unwrap();
+        assert_eq!(
+            metadata
+                .columns
+                .iter()
+                .map(|column| column.name.as_str())
+                .collect::<Vec<_>>(),
+            vec!["base_frequency_hz"]
+        );
     }
 }

@@ -107,8 +107,9 @@ ExpControl完整原始五段已接入，使用 `dss_execution`／`ds_execution_p
 单相动态仅单PV相对中性点、Daily／Static、固定续算步长；PreferQ、电流限幅、零Qmax及其他调度组合拒绝。
 原生对标覆盖432000时点V/I/PQ、25最终节点及五段源／损耗；详见 `expcontrol_publication_evidence.md`。
 本轮引擎运行时投影审计为208启用、0禁用；
-这是上游证据，不能替代zjudss新snapshot的真实ProcessEngine投影或自然语言完整旅程。
-人工长测自动套件的六目标提示词映射尚未覆盖当前统一执行计划等入口，限制和人工提示词见
+这是上游证据。2026-12-10本项目另完成当前208/208真实ProcessEngine投影及8种profile代表运行；
+实际身份与报告见[开发状态](development-status.md#2026-12-10-新案例消费端同步与真实投影验收)，自然语言完整旅程仍单独验收。
+人工长测自动套件已补齐统一执行计划、径向静态潮流和多阶段研究，保留历史入口提示词；真实LLM全量结果仍单独验收，提示词与执行方式见
 [测试手册](v4-tester-guide.md#321-可选的全部案例自然语言长测)。
 
 ## 部署与验收边界
@@ -142,3 +143,5 @@ ExpControl完整原始五段已接入，使用 `dss_execution`／`ds_execution_p
 发布参数固定Newton／exact。可选 `zone_policy=native_snapshot` 仅单步、无计量采样的Snapshot，
 只支持Reset／只读ZoneList；Take、Save、自动采样及负荷调整拒绝。普通静态／纯PSA几何默认保持既有合同。
 已有208/208消费端投影记录不扩写为209/209；新增案例须在匹配引擎和新snapshot上验收。
+
+2026-12-10后续消费端验证已覆盖当前210/210案例及8类profile代表运行，包含DOC 1_1与1_2。执行输入树现已保留冻结Parquet字节，不再运行前覆盖line_model或重写列。此前增量段落保留历史口径；实际snapshot/binary及完整门禁边界见[最新状态](development-status.md#2026-12-10-明确代码缺陷修复与最终回归)。

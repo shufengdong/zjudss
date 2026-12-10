@@ -185,7 +185,11 @@ cd ..
 案例。套件使用独立临时 SQLite/`DATA_DIR`、单 worker 和多小时 timeout，逐案例原子写入脱敏的
 `target/manual-case-journeys/report.json`；浏览器痕迹也只写入本次临时目录，结束后一并清理。续跑前校验 engine snapshot、
 Agent bundle 和发现/选择的案例集合；输入与输出为同一路径时先保留原报告副本。失败提示词由人审阅修改映射与测试手册，再筛选重跑；
-测试不会让 LLM 自动改写提示词。完整执行前不得根据 `--list`、聚焦案例或仅有 projector 报告声称全案例语义链路通过。
+测试不会让 LLM 自动改写提示词。提示词按 `projection.target_function` 匹配，覆盖当前
+`ds_execution_plan`、`ds_study_sequence`、`ds_radial_pf`、`ds_newton_raphson_pf`、`ds_fault_study` 和
+`ds_network_dynamics`，另保留三个历史执行计划入口；Vitest 核对映射与测试手册一致，未知入口仍失败关闭。
+统一执行计划保留案例的 solver/algorithm/line_model 和完整 profile 输入，多阶段研究保留顺序与状态传递。
+仅 `disposition=diagnostic` 输出不进入运行，名称含 diagnostic 的 `facade_input` 仍是必需输入。完整执行前不得根据 `--list`、聚焦案例或仅有 projector 报告声称全案例语义链路通过。
 
 候选发布执行 `scripts/test-release-integration`。脚本缺省使用 DeepSeek，也可通过 `LLM_PROVIDER=bailian`、
 `LLM_MODEL`、`BAILIAN_API_KEY` 和 `BAILIAN_BASE_URL` 切换到百炼；endpoint 与 API Key 必须同地域。报告记录测试 ID、Agent bundle hash、用户 seed hash/数量、engine
@@ -215,14 +219,16 @@ schema v3 还由单元与当前资源树测试覆盖 stage 连续性、阶段结
 
 2026-12-09上游资源已增至208个bundle，新增CIM、低压网两例、单PV Watt-Var及Civanlar显式Snapshot。
 Watt-Var沿用静态Newton投影；十三个VARMAX工作点的引擎原生门禁与搬移证据不能替代服务验收。eig-rs的208入口运行时投影审计、
-原生数值与搬移验证是引擎证据；本次文档同步未执行zjudss的208案例ProcessEngine或真实LLM旅程。
+原生数值与搬移验证是引擎证据。2026-12-10本项目另以真实ProcessEngine完成208/208投影、0失败及8种profile代表运行；
+实际snapshot／binary身份和报告见[开发状态](development-status.md#2026-12-10-新案例消费端同步与真实投影验收)。真实LLM旅程未执行。
 新snapshot仍需本次 `projectedExamples`／`projectionFailures`／`caseProjections` 报告，
 不得把上游审计、既有202案例的zjudss报告或静态manifest计数替代该门禁。CIM与低压网三例可先按
 [测试手册](v4-tester-guide.md#新增cim与北美低压网案例)完成服务端导入及冻结参数冒烟。
 Civanlar新增专用Snapshot导入profile，仍复用40表执行门面；需在新snapshot中真实投影并验收
 51行相电压与三联络线断开的默认结果，上游原生／搬移证据不计为服务端旅程通过。
-现有人工长测自动套件仍只有六个历史目标，未覆盖 `ds_execution_plan`、`ds_radial_pf`、
-`ds_study_sequence`；发现阶段在筛选前拒绝未知目标。补齐映射前不能把该套件当作当前208案例全量入口。
+人工长测套件已覆盖当前六种目标并保留历史入口；发现阶段在筛选前拒绝未知目标。提示词映射与手册一致性通过，
+阶段结果配置现已按真实plan和请求实例化，确认冻结私有Data selector，retry/rerun沿显式血缘保留选择；
+仍须显式运行完整真实LLM旅程，才能证明当前案例全链路通过。不能以直接运行 `managed.rss` 的代表证据替代受管配置链。
 
 ## Failure policy
 
@@ -293,3 +299,29 @@ zjudss须在匹配引擎与新snapshot上执行真实ProcessEngine投影及所�
 本项目既有208/208 ProcessEngine投影与8种profile代表运行记录保留，新增案例须用匹配引擎和新snapshot
 独立补投影及必要研究旅程；上游门禁和本次文档同步均不能代替消费端测试。
 未修改本项目已有未提交的测试、Agent manifest或功能目录，也未将新增案例记为真实LLM长测已完成。
+
+## 明确缺陷修复回归
+
+AOE真实发布用例遵循当前引擎的普通状态末态投影：`bus_phase`只交付120秒最终求解位置的各母线结果，
+分别校验低压案例226.209936 V、开关案例224.650188 V，以及完整母线集合和精确末态schema/shape。
+`strategy_summary`和`strategy_step`在无故障路径验证30/60/90/120秒四步策略报告及精确扫描计数、事件/动作明细；开关正常路径保持五次咨询、
+延迟命令身份和60秒应用audit。故障路径保持四步完整且有序的solve trace、30秒故障前策略报告、同一命令的fault取消audit与最终失压结果；
+故障后没有可验证候选时暂停策略咨询，不声称故障策略也执行四次咨询，
+不要求trace生成未采样的40秒独立事件。这些证据不验证前3个时点或故障前的电压，也不声明逐时点电压历史已验收；普通末态表不能替代显式监测历史。
+
+执行输入身份回归直接比较源artifact与实际私有输入字节，覆盖显式/省略line_model、额外模型列、nullable和缺失字段，
+避免仅检查冻结元数据而漏过执行前改写。Struct codec与资源连续替换回归覆盖省略/显式null、默认值不重插、稀疏列名称对齐及零行零列元数据。
+Schema默认值身份回归覆盖继承、side schemas、门面传递、历史序列化兼容和失败alias候选跳过。
+
+`sequence_study_configurations.rs` 覆盖阶段选择、请求顺序/默认、确认冻结、源不变与retry/rerun血缘；两个真实ProcessEngine测试
+默认不进入确定性lane；`scripts/test-release-engine` 的 `release-test` lane默认执行。也可在e2e-test模式配置
+`TENSOREVAL_BIN` 与 `SPARROWZZ_DIR` 后显式执行 `real_` 用例（`--ignored`）。实际IEEE519六结果按精确输出合同验证；
+Harmonic→Snapshot未注册转换仍拒绝，不把合成的重复族配置测试当作上游新增物理能力。
+
+前端使用可控Promise和计时器验证旧请求晚到、关闭预览、会话/配置切换、上传失败保留编辑、响应丢失后恢复持久批次与稳定React key，
+并覆盖独立批次并行、慢轮询和删除后旧结果不复活。
+序列预算回归分别校验提前拒绝、低报元数据不能绕过physical footer、超长文本和重复结果选项、字典字符串展开的JSON预算，
+以及非投影大列不被解码；非法RSS公开名或不一致的族/模板仍拒绝。
+
+
+后续明确缺陷修复的消费端验证已覆盖当前210/210案例真实投影和8类profile代表运行；上述两个DOC增量的历史待验收记录已由本次报告补齐。真实LLM逐案例旅程仍独立验收，详见[最新状态](development-status.md#2026-12-10-明确代码缺陷修复与最终回归)。

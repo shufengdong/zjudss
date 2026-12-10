@@ -12,15 +12,16 @@ V4 是空库直接切换版本。系统由 React/TypeScript 工作台、Rust/Axu
 ## Runtime flow
 
 ```text
-固定用户登录 → 会话 → 统一上传批次 → 用途确认 ┬→ 模型表 → 可变草稿 → 生成并激活版本
+固定用户登录 → 会话 → 普通上传批次 → 用途确认 ┬→ 模型表 → 可变草稿 → 显式发布并激活版本
                                                 └→ 普通 Data/Struct 资源
+案例库 → 准备候选 → 确认切换 → 单事务发布并激活模型与配套资源
 自然语言研究需求 → 配置卡确认 → 受管脚本生成/执行/修正 → Snappy Parquet 结果
 已成功/手写/上传 RSS 脚本 → 用户点击运行 → 使用最新所需资源 → 新结果
 ```
 
 - `.dss`、DSS 目录、`.dssbundle`、`.rssbundle`、ZIP、CSV、Excel 和 Parquet 进入统一上传批次；确认前不发布。
-- 每个候选显式选择模型表、普通数据资源或跳过。模型候选进入草稿，Data/Struct 候选成为可替换的独立资源；静态导入的 `para` 属于普通资源。
-- `.rss` 是会话脚本资源，不属于模型版本。创建脚本不会运行；只有脚本卡片“运行”按钮能创建运行。
+- 普通上传候选显式选择模型表、普通数据资源或跳过；模型进入草稿，Data/Struct 发布为独立资源。案例按profile整体确认，直接发布并激活版本；静态导入的 `para` 属于普通资源。
+- `.rss` 是会话脚本资源，不属于模型版本。创建脚本不会运行；普通脚本经显式“运行”创建新运行；受管研究的首次运行则由最终配置确认创建。
 - 内置案例只来自 `SPARROWZZ_DIR/dss/rssbundle`。普通目录形成分类，直接包含
   `manifest.json` 的 `.rssbundle` 目录形成案例；`SPARROWZZ_DIR/dss` 其他位置的 `.rss` 不进入案例库。
 - 受管工作流冻结确认时的模型、资源、门面、结果合同和 engine snapshot；脚本再次“运行”时按其输入合同解析最新资源。
@@ -39,7 +40,9 @@ V4 是空库直接切换版本。系统由 React/TypeScript 工作台、Rust/Axu
 
 ## Consistency and recovery
 
-统一上传在最终确认前不改草稿或资源库；确认使用相互独立的模型和资源子事务，允许部分成功后只重试失败侧。
+上传在最终确认前不改草稿或资源库。普通上传确认采用独立的模型和资源子事务，允许部分成功后只重试失败侧；
+`sourceKind=case` 的最终发布则在一个事务中切换整个模型/资源集，任一发布步骤失败都回滚这次切换。
+claim、原文件入库、失败诊断和批次收尾有各自事务，不能将“案例原子发布”理解为整条HTTP处理只有一个事务。
 草稿写入比较 `{id, revision}`，发布、确认和运行使用 client id 幂等。服务重启恢复 upload batch 和受管工作流，
 无法继续的执行收敛为带稳定诊断的终态，已提交消息、版本、资源和结果保持不变。SSE 先持久化消息再广播。
 
@@ -47,6 +50,36 @@ V4 是空库直接切换版本。系统由 React/TypeScript 工作台、Rust/Axu
 到 `DATA_DIR/system/engine-resources/<snapshotId>`。案例导入只读取这个不可变发布树。源文件在扫描与发布之间变化、
 已发布目录损坏或 catalog 不兼容都会失败关闭。更新文档、catalog 或案例资源后必须重启以发布新 snapshot；
 单独替换 `TENSOREVAL_BIN` 无需重启，下一次 adapter 调用直接执行路径上的当前普通文件。
+
+## Startup and source navigation
+
+生产组合根是 `backend/src/main.rs::run`。正常启动依次执行RuntimeConfig读取、普通引擎功能探测、可选HELICS探测及
+资源发布、嵌入Agent包与工具注册校验、普通引擎资源加载/发布及SchemaCatalog校验；随后打开SQLite并执行待应用迁移、
+中断运行恢复和用户播种，登记当前snapshot，装配AppState、清理未引用artifact、恢复上传批次及重验资源alias，最后监听HTTP。
+资源目录发布与数据库登记分属不同步骤；开始监听之前失败，不代表磁盘上完全没有新建的目录或snapshot。
+`rebuild-search-index` 是独立维护入口，只执行数据库迁移与搜索索引重建，不启动HTTP或引擎预检。
+
+LLM配置在启动时读取，但provider客户端和凭据在构造请求Agent时才检查；启动不会发起真实模型问答。
+`GET /health` 只返回进程存活状态，不能替代LLM连通性、具体案例运行或正式发布验收。
+
+## Execution input preparation
+
+`application/execution_input_tree.rs` 在adapter之前建立每次执行的私有输入树，按当前用户校验artifact所有权，
+将RSS和普通Parquet逐字节复制到输入树。不会按alias推断schema、补齐列、丢弃额外列或覆盖 `para.line_model`；
+冻结文件中的物理类型、null、空表和显式算法/线路参数全部保留。输入是否合法由发布/确认及实际引擎合同各自验证，
+不能通过运行前补零或强制exact掩盖问题。AOE策略仍按独立合同解包、重建canonical ZIP校验hash并生成受控路径输入表。
+
+Struct资源替换和私有overlay均编码调用方提供的完整有效值：可选字段省略保持无列，显式nullable null保持有类型的null列，
+缺失必需字段或类型错误返回 `structured_values_invalid`。目录默认值由参数卡准备阶段显式选取，编码器不会在冻结后
+重新插入未提交的默认值。`userOverrides` 中的null是既有删除标记，retry/rerun合并时移除字段；它与完整有效值中的nullable null
+属于不同层次。资源元数据和差异预览由实际编码列及规范值构造，旧值按列名匹配，不能按完整合同位置拼接稀疏输入。
+
+Parquet无法表示一行零列：无字段且合同允许零行时编码规范零行零列；要求至少一行的合同拒绝这种输入，不能制造占位列。
+已发布Struct资源的行列元数据与真实Parquet一致，原资源保持不可变。
+
+`SchemaRegistry` 的原始目录、已解析合同缓存和字段推断摘要各司其职。alias回退只返回已成功解析的合同，避免坏候选
+遮挡后续有效候选；显式schemaRef仍失败关闭。字段顶层defaults保持内部字段，不增加公共DTO，但其有效默认值参加单个schema hash，
+并传递到继承、side schema和门面身份。无有效默认值合同保留原hash；历史合同保留已存hash，原始catalog字节继续参与snapshot身份。
 
 ## Result, analysis, comparison, and chart ownership
 
@@ -81,7 +114,7 @@ schema v3 还要求零基连续 stage、唯一稳定标识、合法状态衔接�
 兼容结果；发布详情保留 stages 与 compatibility aggregates，不把它们压回单研究。单个无效 manifest 仍形成
 带脱敏诊断的不可导入叶节点，不阻断其他案例。应用案例时先验证不可变快照中 `manifest.json` 和
 `manifest.files` 全部哈希，再由 adapter 在私有树内执行已发布 projector；有序输出按目录角色成为 Model/Data/Struct
-候选，diagnostic 只进入批次诊断，然后进入统一上传用途确认。bundle 内未声明文件不会被读取或暂存。HTTP、前端与
+候选，仅 `disposition=diagnostic` 的输出进入批次诊断，然后按案例整体切换合同确认。bundle 内未声明文件不会被读取或暂存。HTTP、前端与
 Agent 工具共享同一规范目录和 manifest 解释结果，并且都不返回物理路径。
 
 ## Backend code organization

@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useRequestGate } from '../../hooks/useRequestGate'
 import { selectableCandidateIds } from '../../hooks/useUploadBatches'
 import type { CandidateDecision, ReplacementAction, UploadBatchActions, UploadBatchView } from '../../types'
 
@@ -32,23 +33,38 @@ export default function UploadBatchDecisionCard({ batch, actions, notify }: {
   actions?: UploadBatchActions
   notify: (text: string) => void
 }) {
+  const { begin, isCurrent, invalidate } = useRequestGate()
+  // 案例按整套输入切换，选择、用途和 alias 必须保持服务端投影；普通上传才允许逐项编辑。
   const isCase = batch.sourceKind === 'case'
   const caseDetails = batch.diagnostics as { caseProjection?: { title?: string }; caseSwitch?: { retiringResources?: { id: string; displayName: string; normalizedAlias: string }[]; previousCase?: { batchId: number; title?: string } } } | null
   const retiring = caseDetails?.caseSwitch?.retiringResources ?? []
   const [decisions, setDecisions] = useState<CandidateDecision[]>(() => batch.candidates.map(defaultDecision))
   const [busy, setBusy] = useState(false)
+  const syncedBatch = useRef({id:batch.id,sessionId:batch.sessionId,revision:batch.revision})
+  useEffect(() => { invalidate(); setBusy(false) }, [batch.id, batch.sessionId, invalidate])
+  useEffect(() => {
+    const synced=syncedBatch.current
+    if (!busy && (synced.id!==batch.id || synced.sessionId!==batch.sessionId || synced.revision!==batch.revision)) {
+      syncedBatch.current={id:batch.id,sessionId:batch.sessionId,revision:batch.revision}
+      setDecisions(batch.candidates.map(defaultDecision))
+    }
+  }, [batch.id, batch.sessionId, batch.revision, batch.candidates, busy])
   const selectable = useMemo(() => selectableCandidateIds(batch.candidates), [batch.candidates])
   const diagnostics = useMemo(() => diagnosticMessages(batch.diagnostics), [batch.diagnostics])
   const selected = decisions.filter((item) => item.selected && selectable.includes(item.candidateId)).length
-  const act = async (work: () => Promise<unknown>) => {
+  const act = async (work: (current: () => boolean) => Promise<unknown>) => {
+    const ticket = begin()
     setBusy(true)
-    try { await work() } catch (cause) {
-      notify(cause instanceof Error ? cause.message : '批次操作失败')
-    } finally { setBusy(false) }
+    try { await work(() => isCurrent(ticket)) } catch (cause) {
+      if (isCurrent(ticket)) notify(cause instanceof Error ? cause.message : '批次操作失败')
+    } finally { if (isCurrent(ticket)) setBusy(false) }
   }
-  const publish = async (replacementAction?: ReplacementAction) => {
+  const publish = async (current: () => boolean, replacementAction?: ReplacementAction) => {
     await actions!.updateCandidates(batch.id, decisions)
+    if (!current()) return
     const result = await actions!.confirm(batch.id, decisions, replacementAction) as { status?: string; diagnostics?: { message?: string }[] } | undefined
+    if (!current() || result === undefined) return
+    // HTTP 成功也可能返回带诊断的失败批次；案例成功提示以领域状态为准。
     if (isCase && result?.status && result.status !== 'confirmed') {
       notify(result.diagnostics?.[0]?.message ?? '案例切换失败，当前模型和资源保持不变')
       return
@@ -103,12 +119,12 @@ export default function UploadBatchDecisionCard({ batch, actions, notify }: {
     {batch.replacementResourceId && <pre className="mt-3 max-h-32 overflow-auto whitespace-pre-wrap rounded border border-amber-200 bg-amber-50 p-2">{JSON.stringify(batch.candidates.map((candidate) => candidate.evidence), null, 2)}</pre>}
     {['awaiting_purpose', 'ready_to_confirm', 'partially_confirmed', 'failed'].includes(batch.status) && (batch.replacementResourceId
       ? <div className="mt-3 flex flex-wrap gap-2">
-        <button type="button" disabled={busy || !actions} onClick={() => void act(() => publish('replace'))} className="rounded bg-brand-500 px-3 py-1 text-white">覆盖当前资源</button>
-        <button type="button" disabled={busy || !actions} onClick={() => void act(() => publish('save_as_new'))} className="rounded border bg-white px-3 py-1">另存为新资源</button>
-        <button type="button" disabled={busy || !actions} onClick={() => void act(() => publish('cancel'))} className="rounded border bg-white px-3 py-1">取消替换</button>
+        <button type="button" disabled={busy || !actions} onClick={() => void act(current => publish(current, 'replace'))} className="rounded bg-brand-500 px-3 py-1 text-white">覆盖当前资源</button>
+        <button type="button" disabled={busy || !actions} onClick={() => void act(current => publish(current, 'save_as_new'))} className="rounded border bg-white px-3 py-1">另存为新资源</button>
+        <button type="button" disabled={busy || !actions} onClick={() => void act(current => publish(current, 'cancel'))} className="rounded border bg-white px-3 py-1">取消替换</button>
       </div>
       : <div className="mt-3 flex gap-2">
-        <button type="button" disabled={busy || !actions} onClick={() => void act(() => publish())} className="rounded bg-brand-500 px-3 py-1 text-white">{isCase ? '确认切换案例' : '确认用途并发布'}</button>
+        <button type="button" disabled={busy || !actions} onClick={() => void act(current => publish(current))} className="rounded bg-brand-500 px-3 py-1 text-white">{isCase ? '确认切换案例' : '确认用途并发布'}</button>
         <button type="button" disabled={busy || !actions} onClick={() => void act(() => actions!.discard(batch.id))} className="rounded border bg-white px-3 py-1">抛弃</button>
       </div>)}
   </section>

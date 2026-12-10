@@ -163,6 +163,15 @@ pub(crate) struct ResolvedFrozenStructInput {
     pub(super) snapshot: Value,
 }
 
+/// Only server-owned selector overlays use the private artifact path for Data inputs.
+pub(super) fn has_private_sequence_selector(snapshot: &WorkflowInputSnapshotRecord) -> bool {
+    snapshot.input_kind == "data"
+        && snapshot.schema_ref.as_deref() == Some("sequence_inputs.sequence_request")
+        && serde_json::from_str::<Value>(&snapshot.snapshot_json)
+            .ok()
+            .is_some_and(|value| value.pointer("/effective/selectorOverrides/rows").is_some())
+}
+
 pub(crate) fn resolve_frozen_struct_input_on(
     conn: &mut SqliteConnection,
     session_id: i32,
@@ -170,6 +179,23 @@ pub(crate) fn resolve_frozen_struct_input_on(
 ) -> RepoResult<ResolvedFrozenStructInput> {
     let frozen_snapshot: Value = serde_json::from_str(&snapshot.snapshot_json)
         .map_err(|error| RepoError::Storage(error.to_string()))?;
+    if has_private_sequence_selector(snapshot) {
+        let effective = &frozen_snapshot["effective"];
+        let selector = &effective["selectorOverrides"];
+        let rows = selector
+            .get("rows")
+            .filter(|rows| rows.is_array())
+            .ok_or_else(|| RepoError::InvalidState("sequence_selector_overlay_invalid".into()))?;
+        if selector.as_object().is_none_or(|object| object.len() != 1)
+            || effective["userOverrides"] != serde_json::json!({})
+            || effective["overrides"] != *selector
+            || effective["values"] != *rows
+        {
+            return Err(RepoError::InvalidState(
+                "sequence_selector_overlay_invalid".into(),
+            ));
+        }
+    }
     let frozen_source = frozen_snapshot.get("source").unwrap_or(&frozen_snapshot);
     let frozen_resource_id = frozen_source
         .get("resourceId")
@@ -328,11 +354,19 @@ impl WorkflowInputRepo {
             };
             let snapshots = schema::workflow_input_snapshots::table
                 .filter(schema::workflow_input_snapshots::workflow_id.eq(workflow_id))
-                .filter(schema::workflow_input_snapshots::input_kind.eq("struct"))
+                .filter(
+                    schema::workflow_input_snapshots::input_kind
+                        .eq("struct")
+                        .or(schema::workflow_input_snapshots::schema_ref
+                            .eq(Some("sequence_inputs.sequence_request"))),
+                )
                 .order(schema::workflow_input_snapshots::input_name.asc())
                 .load::<WorkflowInputSnapshotRecord>(&mut conn)?;
             let mut requests = Vec::new();
             for snapshot in snapshots {
+                if snapshot.input_kind != "struct" && !has_private_sequence_selector(&snapshot) {
+                    continue;
+                }
                 let resolved = resolve_frozen_struct_input_on(&mut conn, script.0, &snapshot)?;
                 if let Some(request) = resolved.request {
                     requests.push(request);
@@ -342,5 +376,40 @@ impl WorkflowInputRepo {
         })
         .await
         .map_err(RepoError::Join)?
+    }
+}
+
+#[cfg(test)]
+mod selector_tests {
+    use super::*;
+
+    #[test]
+    fn private_data_selector_requires_the_exact_schema_and_server_overlay_metadata() {
+        let mut snapshot = WorkflowInputSnapshotRecord {
+            id: 1,
+            workflow_id: 1,
+            input_name: "sequence_request".into(),
+            input_kind: "data".into(),
+            resource_id: Some("resource".into()),
+            model_version_id: None,
+            artifact_id: Some(1),
+            input_alias: Some("sequence_request".into()),
+            schema_ref: Some("sequence_inputs.sequence_request".into()),
+            schema_hash: Some("schema".into()),
+            content_hash: Some("hash".into()),
+            snapshot_json: "{}".into(),
+            created_at_ms: 1,
+        };
+        assert!(
+            !has_private_sequence_selector(&snapshot),
+            "historical Data stays ordinary Data"
+        );
+        snapshot.snapshot_json = serde_json::json!({"effective":{"values":[{"study_index":1,"result":"monitor"}],"userOverrides":{},"selectorOverrides":{"rows":[{"study_index":1,"result":"monitor"}]},"overrides":{"rows":[{"study_index":1,"result":"monitor"}]}}}).to_string();
+        assert!(has_private_sequence_selector(&snapshot));
+        snapshot.schema_ref = Some("frames.load_shape".into());
+        assert!(
+            !has_private_sequence_selector(&snapshot),
+            "other Data schemas never use this overlay path"
+        );
     }
 }

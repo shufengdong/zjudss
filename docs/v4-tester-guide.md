@@ -47,7 +47,7 @@ Data/Struct 输入、结果和可用函数均以本次启动加载的 eig-rs 动
 ### 1.3 主要交互原则
 
 - 模型修改、当前草稿发布并自动激活、研究选择、结果分析和比较优先通过自然语言提出。发布必须在当前消息中明确要求，
-  导入、修改或研究意图本身不会发布。
+  普通上传、修改或研究意图本身不会发布；案例“确认切换”会原子发布并激活案例模型。
 - 上传、案例浏览、参数确认、查看、下载、删除、运行、重新尝试和取消等高频无歧义操作使用固定按钮。
 - Agent 必须先把研究方法、所需模型、数据资源、Struct 参数和结果集合收集完整；用户点击“确认并生成脚本”后，
   才能生成并执行脚本。
@@ -61,9 +61,8 @@ Data/Struct 输入、结果和可用函数均以本次启动加载的 eig-rs 动
 2. 确认系统打开已有会话，或自动创建标题为“新会话”的会话。
 3. 打开“案例库”，选择一个状态有效的案例，查看详情中的研究类型、来源函数、目标门面和 projection profile。
 4. 点击“使用此案例”。完整导入确认卡应只出现在“模型工作区”，对话区只保留进度摘要和定位入口。
-5. 确认案例候选。模型候选进入可变草稿；Data/Struct 候选进入“数据文件”。`para` 不得进入模型草稿。
-6. 展开草稿并查看至少一张模型表；在对话中明确输入“请发布当前模型草稿并自动激活，版本描述为冒烟测试”。成功后
-   草稿清空且该版本成为当前模型。也应另测固定“生成版本”按钮仍可用。
+5. 点击“确认切换案例”。模型版本与配套Data/Struct在同一事务发布，模型自动激活且不留下草稿；`para` 只进入“数据文件”。
+6. 在模型工作区查看当前模型的至少一张表，并核对“数据文件”中的案例资源；若需修改模型，再通过自然语言修改、明确要求发布并激活。
 7. 在对话中输入与案例匹配的研究请求，例如“使用案例声明的方法计算，并采用推荐结果集合”。
 8. 检查 Agent 是否先显示研究配置卡；补齐资源和参数后，核对摘要并点击“确认并生成脚本”。
 9. 等待受管工作流结束。成功时应显示最终脚本和结果数据集列表；失败时应显示阶段、错误码和可读诊断，不能一直停留在
@@ -96,8 +95,8 @@ Data/Struct 输入、结果和可用函数均以本次启动加载的 eig-rs 动
 - 使用案例后不会直接发布模型、生成脚本或开始仿真；
 - 完整候选卡只出现在模型工作区，不在对话区重复展示；
 - “全选”只选择可见、可发布的候选，不应误选隐藏 sheet 或 diagnostic；
-- 模型、Data、Struct 和 diagnostic 按 manifest/profile 分类，diagnostic 不得成为运行输入；
-- 确认后模型表进入草稿，Data/Struct 进入“数据文件”，两侧部分失败时可只重试失败侧；
+- 模型、Data、Struct 和诊断输出按 manifest/profile 分类，仅 `disposition=diagnostic` 的输出不得成为运行输入；
+- “确认切换案例”在同一事务发布并激活模型、替换案例资源，不产生草稿；失败保留原有模型与资源，不允许部分切换；
 - 导入完成后，模型表和数据资源均能查看，且案例仍可由用户继续修改后再研究。
 
 2026-11-06历史发布基线曾有150个可导入案例，下面保留当时的覆盖分布。2026-12-09上游资源已增至208个，
@@ -150,16 +149,15 @@ CIM的第57个原生节点是消费者恢复的非零中性点，并未新增到
 
 ### 3.2.1 可选的全部案例自然语言长测
 
-测试人员需要验证全部当前案例的“导入确认 → 自然语言发布 → 本手册提示词 → 研究确认 → 脚本/修正 → 结果”时，必须从
+测试人员需要验证全部当前案例的“案例导入确认并激活 → 本手册提示词 → 研究确认 → 脚本/修正 → 结果”时，必须从
 仓库根显式运行 `./scripts/test-manual-case-journeys`。该命令耗时长且调用真实 LLM/引擎，不在自动回归、PR 或候选发布门禁中。
 可用 `CASE_JOURNEY_EXAMPLE_ID`、`CASE_JOURNEY_FACADE` 聚焦，或用 `CASE_JOURNEY_RESUME_REPORT` 只选先前失败/未运行案例；
 报告增量写入 `target/manual-case-journeys/report.json`。续跑要求 engine snapshot、Agent bundle 和案例集合与原报告一致；同路径
-覆盖前会保留原报告副本。测试代码原样使用下文带标记的六条手册提示词。
+覆盖前会保留原报告副本。测试代码原样使用下文带标记的九条手册提示词，覆盖当前六种目标入口，并保留三个历史执行计划入口。
 
-当前自动套件仍只登记这六个历史目标，尚未覆盖资源树中的 `ds_execution_plan`、`ds_radial_pf` 和
-`ds_study_sequence`。套件在案例筛选前检查全部发现目标，会返回 `unsupported_case_facade`，
-因此不能通过筛选参数绕过，也不能据此执行或宣称208案例完整长测已通过。补齐映射前，新增执行计划案例
-按上节人工界面流程和下文统一执行计划提示词验收；六个带标记提示词保留原文供既有测试合同与历史报告复核。
+当前资源树的 `ds_execution_plan`、`ds_radial_pf` 和 `ds_study_sequence` 已登记提示词；发现阶段仍检查全部
+可导入案例的目标函数，遇到未支持目标时返回 `unsupported_case_facade`，不能通过筛选参数绕过。
+提示词映射与单元测试通过只表示套件可接受这些目标，不代表208案例的真实LLM长测已经执行或通过。
 
 若提示词导致门面不匹配、资源缺失、配置无法完成或 workflow 失败，应保留脱敏报告，由测试人员审阅并修改对应提示词资料和
 本手册，然后筛选重跑；不允许让 LLM 自动改写提示词并静默重试。150/150 projector 成功只证明导入投影，不能据此宣称
@@ -203,7 +201,7 @@ CIM的第57个原生节点是消费者恢复的非零中性点，并未新增到
 
 ### 3.6 自然语言研究与确认卡
 
-当前 eig-rs 动态目录包含 18 个启用门面。下面的提示词用于逐门面验收，测试人员可以直接复制；其中反引号内的
+当前 eig-rs 动态目录包含 20 个启用门面，实际数量以服务启动加载的 snapshot 为准。下面的提示词用于逐门面验收，测试人员可以直接复制；其中反引号内的
 资源名表示当前会话中应选择的兼容资源，不要求实际资源必须使用同名 alias。资源不存在时，正确行为是显示上传或选择卡，
 测试人员补齐资源后继续，而不是 Agent 猜测数据、改用其他函数或提前生成脚本。
 
@@ -211,9 +209,11 @@ CIM的第57个原生节点是消费者恢复的非零中性点，并未新增到
 
 1. `ds_radial_pf`
 
+   <!-- CASE_JOURNEY_PROMPT:ds_radial_pf:start -->
    ```text
    请严格使用 ds_radial_pf 对当前 active 模型执行径向静态潮流，参数通过 para 参数卡确认，结果选择推荐的 bus_voltage。不要改用 Newton 法，也不要重新 import_dss。
    ```
+   <!-- CASE_JOURNEY_PROMPT:ds_radial_pf:end -->
 
 2. `ds_newton_raphson_pf`
 
@@ -315,11 +315,27 @@ CIM的第57个原生节点是消费者恢复的非零中性点，并未新增到
 
 当前 `dss_execution` 案例使用 `ds_execution_plan`；CIM和北美低压网三例可人工输入：
 
+<!-- CASE_JOURNEY_PROMPT:ds_execution_plan:start -->
 ```text
-请先检查当前工作区，再严格使用 ds_execution_plan 重放当前案例。使用案例导入产生、由当前 profile 声明的完整模型和 Data/Struct 输入，保留 epoch、continuation 和 mutation；diagnostic 不作为运行输入。保留案例 para 中已冻结的 solver、algorithm、line_model，通过参数卡确认，不自动改换算法；结果选择案例默认的 bus_phase 目标，发布名称遵循 manifest binding，不重新读取 DSS 路径。
+请先检查当前工作区，再严格使用 ds_execution_plan 重放当前案例。使用案例导入产生、由当前 profile 声明的完整模型和 Data/Struct 输入，保留 epoch、continuation 和 mutation；仅 disposition=diagnostic 的输出不作为运行输入。保留案例 para 中已冻结的 solver、algorithm、line_model，通过参数卡确认，不自动改换算法；结果选择推荐的 bus_phase，不重新读取 DSS 路径。
 ```
+<!-- CASE_JOURNEY_PROMPT:ds_execution_plan:end -->
 
-此提示词供当前人工操作使用，尚未登记到自动长测的六目标映射。
+按 `disposition` 区分诊断输出，不能只按名称排除：当前 `projection_diagnostic` 和 `sequence_diagnostic`
+均为 `facade_input`，必须保留。研究结果采用配置卡中的结果名；上游 bundle 原始执行的变量名另由 manifest binding 决定。
+
+#### 当前有序多阶段研究
+
+schema v3 案例按其 `dss_study_sequence_v1` profile 使用完整序列门面，保留各阶段的顺序与状态传递。
+配置链按绑定的 `sequence_plan` 展开实际阶段结果，已有非空 `sequence_request` 保留顺序；空请求按每个有结果阶段选择目录默认。
+确认冻结私有Data选择器，实际输出绑定为 `stage_<index>_<publicName>`。确定性确认/retry/rerun与真实IEEE519六结果已验证；
+仍须逐案例执行真实LLM旅程，不能用单案例引擎回归代替7个序列案例的全链路验收。
+
+<!-- CASE_JOURNEY_PROMPT:ds_study_sequence:start -->
+```text
+请先检查当前工作区，再严格使用 ds_study_sequence 重放当前案例的有序多阶段研究。使用案例导入产生、由当前 profile 声明的完整模型和 Data/Struct 输入，保留 sequence_plan、sequence_transition、各阶段输入和状态传递；仅 disposition=diagnostic 的输出不作为运行输入。保留案例 para 参数，通过参数卡确认，按当前目录选择可用的推荐结果；不要拆分阶段、改换门面或重新读取 DSS 路径。
+```
+<!-- CASE_JOURNEY_PROMPT:ds_study_sequence:end -->
 
 #### 历史固定路由执行计划提示词
 
@@ -682,3 +698,5 @@ ExpControl新增入口为 `Examples/ExpControl/Master.rssbundle`，原样五段D
 上游保留68保护器、77计量器和故障，实际最终Parquet为1170节点，原生门限1e-3。
 不使用删除计量／保护／故障的副本替代原始案例。Snapshot无自动能量样本，不能将空计量输出解读为研究失败。
 此处为新增验收要求，未把此前208案例ProcessEngine记录扩写为209案例或真实LLM长测通过。
+
+后续明确缺陷修复已完成当前210/210案例真实投影和8类profile代表运行，包含上述两个DOC增量；未执行逐案例真实LLM旅程，未重启生产服务。配置卡会按真实阶段展开序列结果并冻结私有选择器；最后的精确验证身份与发布门禁边界见[最新状态](development-status.md#2026-12-10-明确代码缺陷修复与最终回归)。
