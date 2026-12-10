@@ -782,6 +782,18 @@ Normal与Newton均通过两阶段各1170节点、源／损耗、68完整保护�
   `cargo doc --locked --offline --no-deps`成功生成Rust文档；未重跑完整Rust/Vitest/Playwright或真实依赖发布门禁。
   前次680通过/4失败及已单项复验的结果仍按上一节记录，不将本轮注释核对记为全仓测试通过。
 
+## 2026-12-10 DOC 1_2增量与后续停止条件
+
+上游原样新增DOC 1_2，当前210/62/576；参考清单494个case／848张受管理CSV。
+无需生产代码改动，Normal／Newton均以exact和固定1e-3门限通过两阶段各1170节点、源／损耗、
+68保护器绑定／终态、77计量定义、1315支路／624负荷归属和231边界相V/I/PQ。
+发布冻结Newton／exact，改名搬移实际Parquet一致，最终节点最大归一化复电压误差4.42e-6。
+详见[1_2证据](../../eig-rs/sparrowzz/dss/rssbundle/doc_1_2_publication_evidence.md)。
+继续2_1时，原始Open缺省端子被拒绝；诊断副本补原生端子2后在保护后计量失败，原生9个计量边界断开。
+需扩展活动端子和开断计量区域合同，达到用户停止条件，2_1／2_2未提升。
+本轮仅同步文档，既有208/208 ProcessEngine及8类profile代表运行记录不扩写为210/210；新增案例未做服务验收。
+
+
 ## 2026-12-10 明确代码缺陷修复与最终回归
 
 本节关闭前述代码审查中的已复现缺陷，历史日期记录保留当时状态。
@@ -801,3 +813,57 @@ Normal与Newton均通过两阶段各1170节点、源／损耗、68完整保护�
 完整 `scripts/test-release-engine` 首轮因AOE旧断言失败：真实引擎只输出最终时点的普通电压，策略仍完整执行四步；当前引擎 `qsts_output.rs` 和 `result_projection.rs` 已明确该末态语义，上游AOE示例文档仍写旧形状。测试已按精确末态与完整策略时间线对齐；故障场景只验证故障前咨询及取消audit，四步运行由solve trace证明。不再声称验证前三时点或故障前电压历史。12月3日HELICS大小写compose外部阻塞未在本轮重测或关闭。未重启生产服务、替换正式包或执行真实LLM全案例长测。
 
 最终 `scripts/test-release-engine` 全部5个测试目标/43项通过、0失败、0 ignored，包含AOE七种变体、210案例投影、8类profile代表运行、真实比较和有序阶段精确结果。`aoe-strategy-report.json` 七条case全部成功，binary身份与engine报告一致；最后的格式、全target/all-feature严格Clippy及PR追溯复验仍通过。该门禁不包含HELICS独立发行与真实LLM长测，不能替代正式部署验收。
+
+## 2026-12-10 DOC 2_1上游边界闭合
+
+此前暂缓的DOC 2_1已在上游原样接入，当前211/61/576；参考清单499个case／862张受管理CSV。
+没有新增电气模型或更换powerio版本：现有执行拦截接口下放已确认的Line活动端子，保留原始源和事件；
+共享native_snapshot区域支持开断边界；无故障、本地DOC的被动矩阵Snapshot在开断后继续求解；
+公开端口电压从原母线读取。两算法以exact和固定1e-3门限核对两阶段2340节点、源／损耗、
+68保护器和9个实际开断目标/端子、77计量定义、1314支路/624负荷、231边界相V/I/PQ。
+原位及改名搬移Parquet一致，最终1170节点误差1.35e-5。见[2_1证据](../../eig-rs/sparrowzz/dss/rssbundle/doc_2_1_publication_evidence.md)。
+未采样Snapshot的Take／Save等限制保留；2_2未提升。本轮仅同步文档，没有重启或部署，
+原有208/208消费端投影和8类profile代表运行记录不扩写为211/211。
+
+## 2026-12-10 DOC 2_2上游接入
+
+上游原始DOC四例现均已接入，资源累计212/60/576，参考清单500个case／873张受管理CSV。
+本轮仅三处生产文件局部补齐：DSS故障引用按大小写不敏感绑定实际母线ID；复用已有开断后重算，
+仅为被动矩阵Event Snapshot的单个永久同母线相间故障、本地全端子单次DOC／确定时限过流保护开放有界组合。
+没有新电气模型、依赖更换或门面/schema字段变化。Normal／Newton显式exact、固定1e-3，核对两阶段2340节点、
+源／损耗、76保护器、35个实际动作及0／0.1秒时刻、77计量定义、1315支路／624负荷与231边界相V/I/PQ。
+最终故障仍启用但隔离，电流为零；实际Parquet最大归一化电压误差1.47e-6，改名搬移一致。
+见[2_2证据](../../eig-rs/sparrowzz/dss/rssbundle/doc_2_2_publication_evidence.md)。本轮仅同步文档，未部署或重启，
+原有208/208消费端投影及8类profile代表运行记录不扩写为212/212。
+
+## 2026-12-10 Transmission候选最新复核
+
+DOC四例接入后，上游按顺序复核Transmission的Master／Run_IEEE30，两项仍未接入，资源数量保持212/60/576。
+原样CLI首阻断为事件／源文件顺序，历史Model 3旧诊断已更正；仅规范路径后拒绝activeactor。
+固定原生后端在Set ActiveActor=1报Actor不存在，首次3530节点Snapshot在官方100次迭代设置下未收敛。
+需要独立Actor／A-Diakoptics编排及可用完整原生参考，已达小改接入的停止边界；不以截取首Solve替代完整官方研究。
+见[上游复核证据](../../eig-rs/sparrowzz/dss/rssbundle/transmission_recheck_evidence.md)。本轮仅同步停止依据，
+未改引擎或服务资源、未部署／重启，既有208/208消费端验收记录不扩写。
+
+
+## 2026-12-10 上游剩余60项全量扫描
+
+上游冻结最新DOC门禁引擎，对60项原样入口完成120次转换／严格Newton探针，无超时；6项仅linked成功且均缺Circuit bootstrap，严格检查0通过。
+发布资源仍212／60／576，没有新bundle或消费端能力声明。按下一步工作分为6项优先验证、29项编排／器件／动态专项、
+20项会话／辅助／模板、2项缺外部资产、3项原生参考／求解合同阻断；不能将所有剩余项一律视为大改。
+建议先验证RunVplot缺失主文件别名与SeasonTarget季节映射，再评估Celso模型调用／BatchEdit及Storage InvControl扩展。
+补充原生只检查执行完成及最后状态，未宣称完整轨迹数值通过；VCCS／WindGen等仍有实际模型缺口。
+详见[逐项报告与机器证据](../../eig-rs/sparrowzz/dss/rssbundle/remaining60_scan_20261210.md)。
+本轮仅同步文档，没有修改服务资源或引擎、部署或重启，既有消费端投影和代表运行验收范围不扩写。
+
+
+## 2026-12-10 RunVplot与基础SeasonTarget上游接入
+
+上游按60项扫描建议顺序新增两项，当前214个bundle、58个未发布入口及576个片段，正式参考502个case／882张受管理CSV。
+RunVplot原归档缺Master.dss，本例显式补同目录官方Master_ckt5.dss的同字节别名；原入口与其他资产保持字节，不提供通用缺文件回退。
+基础SeasonTarget保留SeasonRating／SeasonSignal及XYCurve，仅无StorageController／EnergyMeter的单步Snapshot准入，季节过载CSV不生成。
+两例Normal／Newton exact通过原生门禁，实际Parquet原位／改名搬移一致；全目录运行时投影214启用／0禁用、完整性零诊断，相关Rust664项及目录Python98项通过。
+见[RunVplot证据](../../eig-rs/sparrowzz/dss/rssbundle/runvplot_ckt5_publication_evidence.md)与[基础SeasonTarget及年度停止](../../eig-rs/sparrowzz/dss/rssbundle/season_base_publication_evidence.md)。
+年度临时候选虽然约12秒完成，完整轨迹失败：原生储能即时动作可重采样取消Reg2升档，PSA普通路径先完成调压后采样储能。
+需共同控制队列专项改造；年度默认步数、季节目标数组和内部曲线下放候选已撤回，年度不发布，后续候选未继续。
+本轮仅同步上游事实，未改服务资源、部署或重启，既有消费端投影及代表运行验收范围不扩写为214/214。
