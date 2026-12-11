@@ -172,7 +172,32 @@ Sparrowzz新增原始 `Examples/DOCTechNote/1_1.dss`，上游现为209个bundle�
 本项目已有208/208真实ProcessEngine投影记录保持原口径；新增1_1尚需匹配binary重启、发布新snapshot并单独验收，
 不把上游209案例证据改写成消费端209/209已通过。
 
+## 2026-12-10 上游DOC 1_2与自动接入边界
+
+上游Sparrowzz原样新增 `Examples/DOCTechNote/1_2.rssbundle`，当前210个bundle、62个未支持独立入口、576个片段。
+复用既有模型和 `dss_execution`／40表，冻结Newton／exact；Normal／Newton完整原生门禁通过，
+原位／改名搬移Parquet一致，最终1170节点最大归一化复电压误差4.42e-6。
+下一项2_1需要扩展省略Open端子的活动上下文和保护后开断计量区域，按用户指定边界暂停新增案例，2_2未提升。
+见[发布证据](../eig-rs/sparrowzz/dss/rssbundle/doc_1_2_publication_evidence.md)。消费端既有208/208验证口径保留；
+本轮未重启服务、发布消费端snapshot或执行新增案例的ProcessEngine／LLM验收。
+
 2026-12-10后续消费端验证已补齐当前210/210案例投影（含DOC 1_1/1_2）与8类profile代表运行；前述增量段落保留当时记录。真实LLM长测与生产重启未执行，详见[最新验证](docs/development-status.md#2026-12-10-明确代码缺陷修复与最终回归)。
+
+## 2026-12-10 上游DOC 2_1接入
+
+上游Sparrowzz已原样新增 `Examples/DOCTechNote/2_1.rssbundle`，当前211个bundle、61个未支持独立入口、576个片段。
+保留缺省Open、68保护器和77计量器；复用既有模型与40表执行门面，冻结Newton／exact。
+Normal／Newton完整原生门禁、9个实际DOC动作和改名搬移已通过，最终1170节点最大归一化复电压误差1.35e-5。
+见[发布证据](../eig-rs/sparrowzz/dss/rssbundle/doc_2_1_publication_evidence.md)。需匹配本轮修复的binary并重启产生新snapshot；
+本轮未部署或执行消费端新增案例服务／LLM验收，不扩写此前208/208 ProcessEngine记录。2_2未提升。
+
+## 2026-12-10 上游DOC 2_2接入
+
+上游Sparrowzz已原样新增 `Examples/DOCTechNote/2_2.rssbundle`，当前212个bundle、60个未支持独立入口、576个片段。
+保留p105相间故障、76保护器和77计量器，Normal／Newton原生门禁核对35个实际开断及0／0.1秒时刻。
+冻结Newton／exact，最终1170节点最大归一化复电压误差1.47e-6，原位与改名搬移Parquet一致。
+见[发布证据](../eig-rs/sparrowzz/dss/rssbundle/doc_2_2_publication_evidence.md)。需匹配本轮故障绑定与保护重算修复的binary，
+重启产生新snapshot后另行验收；本轮未部署、未执行新增案例服务／LLM验收，不扩写此前208/208记录。
 
 
 ## 2026-12-11 214案例消费端同步
