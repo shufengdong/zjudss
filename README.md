@@ -83,7 +83,7 @@ cp .env.example .env
 # 必填：TENSOREVAL_BIN、SPARROWZZ_DIR，以及所选 provider 的 LLM 配置
 # DeepSeek：LLM_PROVIDER=deepseek、DEEPSEEK_API_KEY
 # 百炼：LLM_PROVIDER=bailian、LLM_MODEL、BAILIAN_API_KEY、BAILIAN_BASE_URL
-# 可选：AGENT_BUNDLE_VERSION（缺省 v5.2.0）、DATABASE_URL、DATA_DIR 等
+# 可选：AGENT_BUNDLE_VERSION（缺省 v5.2.1）、DATABASE_URL、DATA_DIR 等
 cargo run --release
 ```
 
@@ -137,8 +137,8 @@ git diff --check
 ```
 
 逐案例脱敏报告写入 `target/manual-case-journeys/report.json`；失败后由人审阅手册提示词并筛选重跑，不自动让 LLM 改写。
-当前210案例的真实投影与8种profile代表运行通过；多阶段结果选择、后端/前端回归和格式/Clippy已修复通过。
-真实引擎发布门禁含AOE七变体已通过；HELICS既有外部阻塞与真实LLM长测独立验收，见[当前验证记录](docs/development-status.md#2026-12-10-明确代码缺陷修复与最终回归)。
+当前214案例的真实投影与8种profile代表运行通过；案例按启动snapshot动态发现，无需固定修改数量。
+完整引擎门禁已在AOE字段修复后通过；HELICS既有外部阻塞与真实LLM长测独立验收，见[当前验证记录](docs/development-status.md#2026-12-11-aoe-control_models格式修复)。
 
 普通 PR 使用 Scripted LLM 和 ScenarioEngine 走生产前后端代码路径；候选发布另以 `LLM_PROVIDER` 选择的真实模型和运行时构建的
 eig-rs 当前默认分支验证外部依赖。测试分层、覆盖率定义和当前数量见
@@ -173,3 +173,9 @@ Sparrowzz新增原始 `Examples/DOCTechNote/1_1.dss`，上游现为209个bundle�
 不把上游209案例证据改写成消费端209/209已通过。
 
 2026-12-10后续消费端验证已补齐当前210/210案例投影（含DOC 1_1/1_2）与8类profile代表运行；前述增量段落保留当时记录。真实LLM长测与生产重启未执行，详见[最新验证](docs/development-status.md#2026-12-10-明确代码缺陷修复与最终回归)。
+
+
+## 2026-12-11 214案例消费端同步
+
+当前214/214案例已通过本项目真实ProcessEngine投影，8类profile代表运行通过；相比210案例新增DOC 2_1、DOC 2_2、RunVplot和基础SeasonTarget。运行中的服务须使用匹配binary重启才能加载新snapshot。
+AOE包现已统一为 `control_models`，完整引擎门禁通过；Agent bundle为 `v5.2.1`，显式版本配置须匹配。逐案例真实LLM旅程与正式部署未执行，见[验收与边界](docs/development-status.md#2026-12-11-aoe-control_models格式修复)。

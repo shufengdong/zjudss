@@ -700,3 +700,19 @@ ExpControl新增入口为 `Examples/ExpControl/Master.rssbundle`，原样五段D
 此处为新增验收要求，未把此前208案例ProcessEngine记录扩写为209案例或真实LLM长测通过。
 
 后续明确缺陷修复已完成当前210/210案例真实投影和8类profile代表运行，包含上述两个DOC增量；未执行逐案例真实LLM旅程，未重启生产服务。配置卡会按真实阶段展开序列结果并冻结私有选择器；最后的精确验证身份与发布门禁边界见[最新状态](development-status.md#2026-12-10-明确代码缺陷修复与最终回归)。
+
+
+## 2026-12-11 214案例与新增两例验收
+
+当前214案例的真实投影及8类profile代表运行已通过，新增四例均使用本手册现有 `ds_execution_plan` 提示词。测试服务仍须以匹配binary重启并确认新snapshot；本轮未执行四例逐一Agent旅程，详见[消费端验收记录](development-status.md#2026-12-11-214案例消费端同步验收)。
+
+- RunVplot入口 `EPRITestCircuits/ckt5/RunVplot_ckt5.rssbundle`：保留bundle内有明确来源的官方同字节 `Master.dss` 别名，不把该补充资产解读为任意缺文件自动回退；检查案例声明的完整输入及最终电压。
+- 基础SeasonTarget入口 `Examples/StoCtrl_SeasonTarget/IEEE13NodecktMOD.rssbundle`：保留SeasonRating／SeasonSignal与XYCurve，执行单步Snapshot；没有StorageController／EnergyMeter，不要求季节过载CSV或计量积分。年度 `Run_example.dss` 未发布，不作为本案例的可用运行方式。
+
+DOC 2_1／2_2按前述原始两阶段与完整保护/计量输入要求验收。AOE字段差异已修复并通过完整真实引擎门禁；逐案例Agent、真实LLM和正式部署仍需各自验收。
+
+
+## AOE包字段升级验收
+
+使用当前 `v5.2.1` 服务，上传manifest中模型声明必须为非空有序 `control_models`；只有旧 `models` 或新旧字段并存均应失败且不发布资源。从Agent创建策略包后，下载ZIP核对 `control_models` 与 `aoes/*.csv`，再按实际声明路径读取模型；列表摘要和工具参数仍用 `models` 表示模型列表。旧已发布包可下载原文件，更新应创建新资源并重新绑定，不期待旧包被静默改写或自动恢复执行。
+当前已完成确定性上传/生成/读取回归及真实AOE七变体，记录见[开发状态](development-status.md#2026-12-11-aoe-control_models格式修复)；本节没有将真实LLM对话或人工页面验收记为通过。

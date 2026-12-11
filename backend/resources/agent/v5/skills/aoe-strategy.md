@@ -17,15 +17,16 @@ strategy/
 ├── manifest.json
 ├── points.csv
 ├── case.json（可选）
-└── models/*.csv
+└── aoes/*.csv
 ```
 
 - manifest 使用唯一 schema `psa.aoe.strategy.bundle`、`schema_version=1` 和 `policy_version=1`；
-  `points` 必需，`models` 是非空有序数组，顺序即加载顺序。旧 `.v1`/`.v2` schema、`files` 映射和未知字段被拒绝。
+  `points` 必需，`control_models` 是非空有序数组，顺序即加载顺序。旧 `models` 字段、新旧字段混用、
+  `.v1`/`.v2` schema、`files` 映射和未知字段被拒绝；服务端生成模型路径使用 `aoes/`。
 - 每个文件必须声明 SHA-256；模型 AOE ID 跨文件唯一，总数不超过 64。
 - `case` 可省略；存在时只作为哈希校验和复现身份，不覆盖研究的网络、solution 或 para。
 - 上传入口接受单个 ZIP；Agent 通过 `create_strategy_bundle` 提交受控文本，由服务端生成 manifest 和
-  canonical ZIP。
+  canonical ZIP。工具参数 `models` 与资源摘要的 `models` 保持现有语义，服务端映射为包内的 `control_models`。
 
 ## 模型 CSV
 
@@ -95,7 +96,7 @@ cap,capacitor_states,Capacitor.cap1,,true,60
 zjudss 当前以单个稳定策略资源 ID 绑定本地 canonical ZIP；不接受客户端目录、显式服务器根、URL 或命令。
 引擎文档的多行来源表、strategy_id、远程 HTTPS、strategy_root 是引擎能力，不等同于 Agent 已获对应输入权限。
 Rust projected stream 和 continuation/checkpoint 也不是本应用工具；不能承诺跨进程恢复或主动构造这些入口。
-上传旧 schema 的包须按当前 manifest 重新发布新资源，不能修改已发布包或静默改写其 hash。
+使用旧 schema 或旧 `models` manifest的包须按当前合同重新发布新资源，不能修改已发布包或静默改写其 hash。
 
 ## 工具流程
 

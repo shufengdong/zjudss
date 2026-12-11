@@ -20,7 +20,7 @@ fn sha(bytes: &[u8]) -> String {
 fn manifest() -> Value {
     json!({
         "schema": "psa.aoe.strategy.bundle", "schema_version": 1, "policy_version": 1,
-        "models": [{"path": "model.csv", "sha256": sha(MODEL.as_bytes())}],
+        "control_models": [{"path": "model.csv", "sha256": sha(MODEL.as_bytes())}],
         "points": {"path": "observations/points.csv", "sha256": sha(POINTS.as_bytes())},
     })
 }
@@ -47,7 +47,7 @@ fn tree(manifest: &Value, points: &str) -> (tempfile::TempDir, ExtractedTree) {
 fn accepts_current_schema_without_case_and_preserves_model_order() {
     let mut manifest = manifest();
     let second = MODEL.replace("70001", "70002");
-    manifest["models"] = json!([
+    manifest["control_models"] = json!([
         {"path": "nested/second.csv", "sha256": sha(second.as_bytes())},
         {"path": "model.csv", "sha256": sha(MODEL.as_bytes())},
     ]);
@@ -77,16 +77,34 @@ fn accepts_current_schema_without_case_and_preserves_model_order() {
 }
 
 #[test]
+fn rejects_legacy_models_field_even_when_control_models_is_present() {
+    for include_current in [false, true] {
+        let mut manifest = manifest();
+        let models = manifest["control_models"].clone();
+        manifest["models"] = models;
+        if !include_current {
+            manifest.as_object_mut().unwrap().remove("control_models");
+        }
+        let (_root, tree) = tree(&manifest, POINTS);
+        assert!(is_aoe_strategy_bundle(&tree));
+        assert_eq!(
+            validate_aoe_bundle(&tree).unwrap_err().code(),
+            "strategy_manifest_invalid"
+        );
+    }
+}
+
+#[test]
 fn rejects_legacy_schema_names() {
     for schema in ["psa.aoe.strategy.bundle.v1", "psa.aoe.strategy.bundle.v2"] {
         let mut manifest = manifest();
         manifest["schema"] = json!(schema);
         // Keep the legacy v2 layout valid so rejection tests the schema boundary.
-        manifest["models"][0]["path"] = json!("models/one.csv");
+        manifest["control_models"][0]["path"] = json!("models/one.csv");
         manifest["case"] = json!({"path":"case.json", "sha256":sha(b"{}")});
         if schema.ends_with(".v1") {
             manifest.as_object_mut().unwrap().remove("schema_version");
-            manifest.as_object_mut().unwrap().remove("models");
+            manifest.as_object_mut().unwrap().remove("control_models");
             manifest.as_object_mut().unwrap().remove("points");
             manifest.as_object_mut().unwrap().remove("case");
             manifest["files"] = json!({
@@ -131,7 +149,7 @@ fn rejects_unknown_manifest_fields_and_invalid_versions() {
         match target {
             "root" => manifest["surprise"] = json!(true),
             "points" => manifest["points"]["surprise"] = json!(true),
-            "model" => manifest["models"][0]["surprise"] = json!(true),
+            "model" => manifest["control_models"][0]["surprise"] = json!(true),
             "case" => {
                 manifest["case"] = json!({"path":"case.json", "sha256":sha(b"{}"), "surprise":true})
             }
@@ -168,7 +186,7 @@ fn rejects_explicit_zero_delay_on_read_only_points() {
 #[test]
 fn rejects_uri_declarations_before_file_lookup() {
     let mut manifest = manifest();
-    manifest["models"][0]["path"] = json!("https:evil.csv");
+    manifest["control_models"][0]["path"] = json!("https:evil.csv");
     let (_root, tree) = tree(&manifest, POINTS);
     assert_eq!(
         validate_aoe_bundle(&tree).unwrap_err().code(),
@@ -210,6 +228,20 @@ async fn generated_bundle_omits_unsupplied_case_and_records_schema_version() {
     .unwrap();
     assert_eq!(manifest["schema"], "psa.aoe.strategy.bundle");
     assert_eq!(manifest["schema_version"], 1);
+    assert!(manifest.get("models").is_none());
+    assert_eq!(manifest["control_models"][0]["path"], "aoes/observe.csv");
+    assert_eq!(
+        manifest["control_models"][0]["sha256"],
+        sha(MODEL.as_bytes())
+    );
+    assert_eq!(
+        app.state
+            .data_resource_service
+            .read_strategy_file(&user, &resource.id, "aoes/observe.csv")
+            .await
+            .unwrap(),
+        MODEL
+    );
     assert!(manifest.get("case").is_none());
     assert_eq!(resource.schema["schemaVersion"], 1);
     assert!(resource.schema.get("case").is_none());
@@ -221,6 +253,14 @@ async fn generated_bundle_omits_unsupplied_case_and_records_schema_version() {
         .unwrap();
     let mut zip = zip::ZipArchive::new(download.file).unwrap();
     assert!(zip.by_name("case.json").is_err());
+    let mut manifest_bytes = Vec::new();
+    zip.by_name("manifest.json")
+        .unwrap()
+        .read_to_end(&mut manifest_bytes)
+        .unwrap();
+    let saved_manifest: Value = serde_json::from_slice(&manifest_bytes).unwrap();
+    assert_eq!(saved_manifest, manifest);
+    assert!(zip.by_name("aoes/observe.csv").is_ok());
 }
 
 #[tokio::test]
@@ -237,9 +277,12 @@ async fn uploaded_bundle_reads_only_declared_models_and_points() {
     manifest["case"] = json!({"path":"models/private.csv", "sha256":sha(b"{}")});
     manifest["points"]["path"] = json!("observations//points.csv");
     let second = MODEL.replace("70001", "70002");
-    manifest["models"].as_array_mut().unwrap().push(json!({
-        "path": "nested/./second.csv", "sha256": sha(second.as_bytes()),
-    }));
+    manifest["control_models"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({
+            "path": "nested/./second.csv", "sha256": sha(second.as_bytes()),
+        }));
     let mut bytes = Cursor::new(Vec::new());
     {
         let mut zip = zip::ZipWriter::new(&mut bytes);

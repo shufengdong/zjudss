@@ -325,3 +325,16 @@ Harmonic→Snapshot未注册转换仍拒绝，不把合成的重复族配置测�
 
 
 后续明确缺陷修复的消费端验证已覆盖当前210/210案例真实投影和8类profile代表运行；上述两个DOC增量的历史待验收记录已由本次报告补齐。真实LLM逐案例旅程仍独立验收，详见[最新状态](development-status.md#2026-12-10-明确代码缺陷修复与最终回归)。
+
+
+## 2026-12-11 214案例消费端验收
+
+`release_engine_cases` 使用当前真实binary与只读资源树，214/214案例投影、0失败及8类profile代表运行通过，资源加载45项、投影兼容8项与手册提示词/续跑报告8项通过；身份与报告见[开发状态](development-status.md#2026-12-11-214案例消费端同步验收)。新增DOC 2_1、DOC 2_2、RunVplot、基础SeasonTarget均复用已有统一执行计划合同和提示词，没有新增公共合同或固定案例数断言。
+首轮完整 `scripts/test-release-engine` 因AOE manifest字段差异返回 `strategy_manifest_invalid`，该问题随后由下述格式修复关闭。未执行逐案例真实LLM、生产重启或新增四例各自的受管工作流旅程；历史完整后端、Vitest及Playwright数量仍属于12月10日记录。
+
+
+## AOE control_models修复回归
+
+`strategy_bundle_contract` 以当前引擎字段构造真实上传包，覆盖无case、有序多模型、受控模型读取、别名路径规范化及canonical ZIP逐字节声明；新增回归拒绝仅旧 `models` 字段及新旧字段混用。生成包回归检查实际下载的manifest含 `control_models`、文件落在 `aoes/`，并通过服务读取该模型；资源摘要与工具参数的 `models` 保持现有语义。修复前新包被未知字段拒绝、旧包误接受及生成包仍用旧字段均已复现。
+
+当前真实 `scripts/test-release-engine` 全5目标/43项通过，含AOE七变体、214/214案例投影与8类profile代表运行。Agent bundle `v5.2.1`、AOE skill `1.2.1` 的嵌入hash、启动默认值与工具合同同步验证，权限集合保持36工具；详见[当前验证](development-status.md#2026-12-11-aoe-control_models格式修复)。

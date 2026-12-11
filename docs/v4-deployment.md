@@ -17,7 +17,7 @@ V4 不提供V3或不兼容开发schema的迁移兼容层。从这类数据库切
 
 ## Required configuration
 
-当前 Agent bundle 为 `v5.2.0`（`aoe-strategy@1.2.0`）；显式设置 `AGENT_BUNDLE_VERSION` 时须匹配。
+当前 Agent bundle 为 `v5.2.1`（`aoe-strategy@1.2.1`）；显式设置 `AGENT_BUNDLE_VERSION` 时须匹配。
 本轮 AOE 文档/catalog 与包合同更新后必须重启以发布新的不可变 engine snapshot。旧 `.v1`/`.v2` 策略包需按
 统一 `psa.aoe.strategy.bundle`、`schema_version=1` 重新发布新资源，不能原地改包或复用旧 hash。
 应用仍不接受远程策略 URL/服务器根；不得因为引擎存在可选 remote feature 就扩大当前产品权限。
@@ -79,7 +79,7 @@ HELICS 报告目录独立限制为 10,000 条目、单文件 2 GiB、合计 8 Gi
 | `DATABASE_URL` | `sqlite://backend.db` |
 | `DATA_DIR` | `data` |
 | `LLM_PROVIDER` / `LLM_MODEL` | `deepseek` / `deepseek-v4-pro` |
-| `AGENT_BUNDLE_VERSION` | `v5.2.0` |
+| `AGENT_BUNDLE_VERSION` | `v5.2.1` |
 | `SESSION_TTL_DAYS` / `SESSION_COOKIE_SECURE` | `30` / `false` |
 | `AGENT_MAX_CONCURRENT_RUNS` / `AGENT_MAX_USER_RUNS` / `AGENT_QUEUE_CAPACITY` | `8` / `2` / `32` |
 | `AGENT_MODEL_RETRY_MAX` | `2` |
@@ -351,3 +351,16 @@ CSV/stub。运行中断会在重启后收敛失败；已发布模型、脚本、
 原有208/208投影及profile代表运行记录不自动覆盖新案例。本轮未部署、重启服务或变更既有不可变资产。
 
 2026-12-10后续修复验收已用当前匹配binary完成210/210案例ProcessEngine投影和8类profile代表运行；报告身份与发布门禁剩余边界见[最新状态](development-status.md#2026-12-10-明确代码缺陷修复与最终回归)。此前208/209/210增量段落保留当时尚未验收的记录；本次仍未重启生产服务或执行真实LLM长测。
+
+
+## 2026-12-11 214案例部署前提与验证范围
+
+消费端已完成当前214/214真实ProcessEngine投影及8类profile代表运行，见[实际snapshot与binary](development-status.md#2026-12-11-214案例消费端同步验收)。新增DOC 2_1／2_2、RunVplot和基础SeasonTarget不需要新环境变量、数据库迁移或清库；部署时配置具备相应能力的当前binary，重启后只读发布新snapshot，既有配置和结果保留冻结身份。
+214案例同步首轮遇到的AOE字段差异已由[格式修复](development-status.md#2026-12-11-aoe-control_models格式修复)关闭，当前完整引擎门禁通过。该结果仍不代表真实LLM、HELICS或正式部署已验收。本轮未部署、重启或修改 `.env`，真实LLM和HELICS发行仍独立验收。
+
+
+## AOE control_models格式修复后的升级
+
+当前Agent bundle为 `v5.2.1`，`aoe-strategy@1.2.1`，默认配置与 `.env.example` 已同步；若部署显式设置 `AGENT_BUNDLE_VERSION=v5.2.0`，升级前须改为 `v5.2.1`，否则启动按版本不匹配失败关闭。本轮不改本机 `.env`，也不重启生产服务。
+
+上传manifest要求非空有序 `control_models`；旧 `models` 字段及混用拒绝。旧包应按当前合同发布新资源；历史artifact/hash和冻结输入不原地改写，旧格式下载仍保持原字节，旧格式模型读取与执行不自动迁移。Agent生成包的模型目录使用 `aoes/`，工具参数及资源摘要的 `models` 不改名，不能将其误当成manifest旧字段。部署无需数据库迁移或清库；当前真实引擎门禁与待独立验证范围见[开发状态](development-status.md#2026-12-11-aoe-control_models格式修复)。

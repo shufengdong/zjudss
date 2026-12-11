@@ -119,7 +119,7 @@ pub fn validate_aoe_bundle(
             "policy_version",
             "points",
             "case",
-            "models",
+            "control_models",
         ],
     )?;
     let schema = required_string(manifest, "schema")?;
@@ -381,13 +381,18 @@ fn declared_files(
 ) -> Result<Vec<(String, String, String)>, IngestionFormatError> {
     let mut declared = Vec::new();
     let models = manifest
-        .get("models")
+        .get("control_models")
         .and_then(Value::as_array)
-        .ok_or_else(|| strategy_error("strategy_manifest_invalid", "manifest 缺少 models 数组"))?;
+        .ok_or_else(|| {
+            strategy_error(
+                "strategy_manifest_invalid",
+                "manifest 缺少 control_models 数组",
+            )
+        })?;
     if models.is_empty() {
         return Err(strategy_error(
             "strategy_manifest_invalid",
-            "models 不能为空",
+            "control_models 不能为空",
         ));
     }
     if models.len() > AOE_STRATEGY_MAX_MODELS {
@@ -397,10 +402,10 @@ fn declared_files(
         ));
     }
     for model in models {
-        let model = model
-            .as_object()
-            .ok_or_else(|| strategy_error("strategy_manifest_invalid", "models 元素必须是对象"))?;
-        let path = declared_file_path(model, "models")?;
+        let model = model.as_object().ok_or_else(|| {
+            strategy_error("strategy_manifest_invalid", "control_models 元素必须是对象")
+        })?;
+        let path = declared_file_path(model, "control_models")?;
         if !path.to_ascii_lowercase().ends_with(".csv") {
             return Err(strategy_error(
                 "strategy_path_invalid",
@@ -969,7 +974,7 @@ fn content_hash(
         "schema": schema,
         "schemaVersion": SCHEMA_VERSION,
         "policyVersion": AOE_STRATEGY_POLICY_VERSION,
-        "models": models.iter().map(|file| serde_json::json!({
+        "control_models": models.iter().map(|file| serde_json::json!({
             "path": file.path,
             "sha256": file.sha256,
         })).collect::<Vec<_>>(),
@@ -1039,7 +1044,7 @@ mod tests {
             "policy_version": AOE_STRATEGY_POLICY_VERSION,
             "points": {"path": "points.csv", "sha256": sha(points)},
             "case": {"path": "case.json", "sha256": sha(case)},
-            "models": models,
+            "control_models": models,
         }))
         .unwrap()
     }
@@ -1128,7 +1133,7 @@ mod tests {
             "policy_version": 1,
             "points": {"path": "../points.csv", "sha256": sha(POINTS)},
             "case": {"path": "case.json", "sha256": sha(CASE)},
-            "models": [{"path": "models/01.csv", "sha256": sha(MODEL)}],
+            "control_models": [{"path": "models/01.csv", "sha256": sha(MODEL)}],
         }))
         .unwrap();
         let (_root, tree) = tree(&[

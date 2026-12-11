@@ -1,10 +1,10 @@
 {
-  "bundleVersion": "v5.2.0",
+  "bundleVersion": "v5.2.1",
   "skills": [
     {
       "id": "model-intake",
       "version": "1.1.0",
-      "description": "\u6574\u7406\u4e0a\u4f20\u3001\u8868\u5934\u63a8\u65ad\u3001\u66ff\u6362\u4e0e\u6a21\u578b\u7248\u672c",
+      "description": "整理上传、表头推断、替换与模型版本",
       "triggers": [
         "upload",
         "replace",
@@ -27,21 +27,21 @@
     {
       "id": "study-planning",
       "version": "1.7.0",
-      "description": "\u7ed3\u5408 active \u6a21\u578b\u89c4\u5212\u6f6e\u6d41\u3001QSTS\u3001\u77ed\u8def\u3001\u8c10\u6ce2\u4e0e\u6682\u6001\u7814\u7a76",
+      "description": "结合 active 模型规划潮流、QSTS、短路、谐波与暂态研究",
       "triggers": [
         "simulate",
-        "\u4eff\u771f",
+        "仿真",
         "power-flow",
-        "\u6f6e\u6d41",
+        "潮流",
         "short-circuit",
-        "\u77ed\u8def",
+        "短路",
         "fault",
         "qsts",
-        "\u65f6\u5e8f",
+        "时序",
         "harmonic",
-        "\u8c10\u6ce2",
+        "谐波",
         "transient",
-        "\u6682\u6001"
+        "暂态"
       ],
       "requiredTools": [
         "inspect_workspace",
@@ -59,16 +59,16 @@
     },
     {
       "id": "aoe-strategy",
-      "version": "1.2.0",
-      "description": "\u7f16\u5199\u3001\u53d1\u5e03\u5e76\u7ed1\u5b9a AOE \u81ea\u5b9a\u4e49\u63a7\u5236\u7b56\u7565\u5305",
+      "version": "1.2.1",
+      "description": "编写、发布并绑定 AOE 自定义控制策略包",
       "triggers": [
         "aoe",
         "strategy",
-        "\u7b56\u7565",
-        "\u63a7\u5236\u7b56\u7565",
-        "\u81ea\u5b9a\u4e49\u7b56\u7565",
-        "\u7535\u5bb9\u5668\u6295\u5207",
-        "\u4f4e\u538b"
+        "策略",
+        "控制策略",
+        "自定义策略",
+        "电容器投切",
+        "低压"
       ],
       "requiredTools": [
         "search_engine_docs",
@@ -84,24 +84,24 @@
         "docs/dataframe_schema_reference.md"
       ],
       "path": "skills/aoe-strategy.md",
-      "sha256": "3aa2f838200f12b883e461cf92c94e5d667e1c8d56930ba862acba1830f0119e"
+      "sha256": "3d1d2d3fcf607e4c36f6e8fa6e718637511d2af646b45db20448a536b34fa623"
     },
     {
       "id": "result-analysis",
       "version": "1.3.0",
-      "description": "\u4ece Parquet dataset \u751f\u6210\u53d7\u63a7\u7b5b\u9009\u3001\u805a\u5408\u548c\u6d3e\u751f\u7ed3\u679c",
+      "description": "从 Parquet dataset 生成受控筛选、聚合和派生结果",
       "triggers": [
         "analysis",
-        "\u5206\u6790",
-        "\u7b5b\u9009",
-        "\u6392\u5e8f",
-        "\u805a\u5408",
-        "\u7edf\u8ba1",
-        "\u900f\u89c6",
-        "\u5173\u8054",
-        "\u5c55\u5f00",
-        "\u8d8a\u9650",
-        "\u6d3e\u751f",
+        "分析",
+        "筛选",
+        "排序",
+        "聚合",
+        "统计",
+        "透视",
+        "关联",
+        "展开",
+        "越限",
+        "派生",
         "query-result",
         "aggregate",
         "filter",
@@ -131,12 +131,12 @@
     {
       "id": "comparison",
       "version": "1.2.0",
-      "description": "\u6309\u7a33\u5b9a\u952e\u548c\u5355\u4f4d\u6bd4\u8f83\u4e24\u4e2a\u4eff\u771f\u8fd0\u884c\u6216\u4e24\u4e2a\u7ed3\u679c\u6570\u636e\u96c6",
+      "description": "按稳定键和单位比较两个仿真运行或两个结果数据集",
       "triggers": [
         "compare",
         "before-after",
         "dataset-compare",
-        "\u8054\u5408\u4eff\u771f"
+        "联合仿真"
       ],
       "requiredTools": [
         "compare_simulations"
@@ -152,7 +152,7 @@
     {
       "id": "troubleshooting",
       "version": "1.0.0",
-      "description": "\u6309\u7a33\u5b9a\u9519\u8bef\u7801\u548c\u5f15\u64ce\u6587\u6863\u5b9a\u4f4d\u5931\u8d25",
+      "description": "按稳定错误码和引擎文档定位失败",
       "triggers": [
         "failed",
         "diagnose"

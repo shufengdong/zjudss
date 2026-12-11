@@ -178,7 +178,8 @@ schemaRef、规范字段和 expected content hash，确认前不创建资源，�
 AOE 策略包是会话级不可变 `data_resources`，`resourceKind=aoe_strategy_bundle`、
 `declaredSchemaRef=frames.strategy`。上传入口接受根目录（或单层包裹目录）含 `manifest.json` 及其声明文件的 ZIP；
 manifest 使用 `schema=psa.aoe.strategy.bundle`、`schema_version=1`、
-`policy_version=1`，`points` 与非空有序 `models` 必需，`case` 可选。模型可为任意安全相对 `.csv` 路径。
+`policy_version=1`，`points` 与非空有序 `control_models` 必需，`case` 可选。模型可为任意安全相对 `.csv` 路径。
+旧 `models` 字段或新旧字段混用拒绝；创建工具参数及资源摘要中的 `models` 继续表示模型列表，由服务端映射为manifest的 `control_models`，生成文件置于 `aoes/`。
 旧 `.v1`/`.v2` schema、旧 `files` 映射和未知字段拒绝；文件集合/路径/哈希、points
 （`kind`/`element` 必需，`alias` 可选并自动生成，其余列按名匹配；command 接受 true/false、1/0、yes/no；
 delay_s 有限非负，非 command 行必须留空，不能填写 0）与模型七列（事件 `Timeout(ms)` 必须为 0）由服务端在发布前校验，

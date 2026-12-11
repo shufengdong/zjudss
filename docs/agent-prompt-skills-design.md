@@ -2,7 +2,7 @@
 
 ## Bundle
 
-生产 bundle 位于 `backend/resources/agent/v5/`，版本 `v5.2.0`；`backend/resources/agent/v4/` 保留为历史 bundle。manifest 固定 system prompt、skill index、
+生产 bundle 位于 `backend/resources/agent/v5/`，版本 `v5.2.1`；`backend/resources/agent/v4/` 保留为历史 bundle。manifest 固定 system prompt、skill index、
 engine contract、允许工具和文件 SHA-256；启动时完整验证。修改包内文件时应按skill正文→skill-index→manifest
 顺序重算哈希：skill-index保存各正文的SHA-256，manifest保存system与skill-index的SHA-256，计算对象均为文件实际字节，
 包含换行。只修改注释或文案也不能跳过校验。可用 `agent_knowledge` 测试验证嵌入包，禁止通过关闭hash校验恢复启动。
@@ -10,13 +10,14 @@ Agent prompt 只常驻策略，不常驻整套引擎文档。
 
 ## Skills
 
-按需 skill 为 `model-intake@1.1.0`、`study-planning@1.7.0`、`aoe-strategy@1.2.0`、`result-analysis@1.3.0`、
+按需 skill 为 `model-intake@1.1.0`、`study-planning@1.7.0`、`aoe-strategy@1.2.1`、`result-analysis@1.3.0`、
 `comparison@1.2.0` 和 `troubleshooting@1.0.0`。AOE 策略的创建、读取和 QSTS 绑定工具受 `aoe-strategy` skill gate 约束。
 读取和绑定还校验当前会话，同用户其他会话的 ID 统一返回 `not_found`；绑定/解绑后持久化并发送最新 revision 的研究配置卡。
 结果分析和比较要求先加载对应 skill；实际引用保存在资源/运行/
 分析快照中。
 
-`aoe-strategy@1.2.0` 使用当前统一包 schema/schema_version，case 可选、非 command delay 必须留空，
+`aoe-strategy@1.2.1` 使用当前统一包 schema/schema_version及有序 `control_models`，拒绝旧 `models` manifest；
+工具入参和资源摘要的 `models` 保持模型列表语义，服务端生成文件使用 `aoes/`。case 可选、非 command delay 必须留空，
 TIME/STATIC/EVENT、策略故障与轨迹组合、audit/source 区别均按当前文档执行。应用只绑定稳定资源 ID 的本地 ZIP；
 引擎多来源/远程/显式根及 Rust-only stream/continuation 能力不授予对话 Agent 额外权限。
 

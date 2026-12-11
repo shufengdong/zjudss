@@ -8,7 +8,7 @@
 > 当前 eig-rs 已提供全部门面的完整传递输入、Struct 参数卡和结果 schema，外部机器合同门禁已经满足。V4 Task 1
 > 的空库持久化合同、Task 2 的动态研究门面目录、Task 3 的有界进程执行边界、Task 4 的可恢复统一上传批次和
 > Task 5 的独立数据资源发布/管理、Task 6 的目录驱动研究配置、Task 7 的 durable 工作流消息、历史锚定与会话删除合同、Task 8 的 V4 对话 Agent bundle、Task 9 的受管工作流持久状态机、Task 10 的生成/执行/自动修正、Task 11 的脚本重跑、失败重试和运行删除、Task 12 的统一上传与数据文件工作台、Task 13 的研究确认与受管执行前端、Task 14 的确定性全链路验收，以及 Task 15 的真实依赖发布门禁已经实现。
-> 当前运行合同为V4，Agent bundle为V5 `v5.2.0`，两者版本含义不同。下方带日期记录保留当时的验收口径；
+> 当前运行合同为V4，Agent bundle为V5 `v5.2.1`，两者版本含义不同。下方带日期记录保留当时的验收口径；
 > 当前能力以源码、manifest和当前设计文档为准，历史plans/spec仅保留实施记录。
 
 ## V4 implementation progress
@@ -25,11 +25,11 @@
 | Task 10：脚本生成、执行与自动修正 | complete | RSS 必需语法章节优先注入 generation/repair、结构合同强制多结果方括号解构、冻结输入树、共享调度与会话取消、tensoreval 立即执行、3 次修正/4 次执行上限、原样修复只审计不重跑、64 KiB 脱敏 stdout/stderr、带日志引用的结构化失败分析、精确结果合同、独占原子结果发布与崩溃孤儿回收 |
 | Task 11：脚本重跑、失败重试与运行删除 | complete | 最新所需输入冻结、用户/selector overlay 按显式 replacement 血缘跨 retry/rerun 重建、source-less 与旧 snapshot 兼容、开放/精确结果合同、派生 retry workflow、输入差异确认、普通 run 持久失败日志/智能分析、run/result 原子 tombstone、artifact 引用释放 |
 | Task 7：durable 消息、历史锚定与会话删除 | complete | 3 种 revisioned 操作卡、`messageId:revision` SSE、连续 around window、影响 token 删除与统一取消 |
-| Task 8：V4 Agent bundle 与受控工具 | complete | `v5.2.0`、6 个按需 skills（含 `study-planning@1.7.0`、`aoe-strategy@1.2.0`）、36 个对话工具；对话 Agent 可按需读取 active 模型、当前结果和本地 DataFrame 后直接生成受控 RSS，最多四次分析调用、12 轮对话；无聊天普通脚本创建、图表创建、自动确认或旧规划权限 |
+| Task 8：V4 Agent bundle 与受控工具 | complete | `v5.2.1`、6 个按需 skills（含 `study-planning@1.7.0`、`aoe-strategy@1.2.1`）、36 个对话工具；对话 Agent 可按需读取 active 模型、当前结果和本地 DataFrame 后直接生成受控 RSS，最多四次分析调用、12 轮对话；无聊天普通脚本创建、图表创建、自动确认或旧规划权限 |
 | Task 12：统一上传与数据文件工作台 | complete | 旧模型导入前端已移除、durable batch 摘要恢复、用途/隐藏 sheet/双子事务确认；案例完整卡归入模型工作区，普通上传完整卡归入数据文件页；资源分页预览/下载/删除/replacement、模型版本描述 |
 | Task 13：研究确认与受管执行前端 | complete | 对话内上传摘要与可按配置记忆收起状态的研究配置卡、只呈现待处理输入、参数模板只读与运行覆盖提示、server-owned selector 隐藏、错误自动展开、目录类型参数、revision stale 刷新、attempt/取消/失败重试、精确脚本定位、run 删除影响确认 |
 | Task 14：确定性全链路测试与功能追溯 | complete | 34 条 Playwright 旅程；当前门禁数量以 `check-functional-coverage` 本次输出为准 |
-| Task 15：文档、真实依赖门禁与发布切换 | implemented / gate blocked | 210案例真实投影与8类profile运行通过；确定性后端/前端门禁通过；真实引擎门禁含AOE七变体通过，12月3日HELICS大小写compose失败尚未关闭；真实LLM、正式包及部署独立验收 |
+| Task 15：文档、真实依赖门禁与发布切换 | implemented / gate blocked | 214案例真实投影与8类profile运行通过；AOE格式修复后完整真实引擎43项通过；12月3日HELICS大小写compose失败尚未关闭；真实LLM、正式包及部署独立验收 |
 | 用户配置图表工作台 | complete | 六类受控配置、capability/预览/保存/会话发现/删除七条 API、不可变 Snappy Parquet Plot Data、来源删除后恢复、390px 与跨用户浏览器旅程；不授予 LLM 图表权限 |
 | HELICS 联合仿真 | implemented / compose identity blocked | `PSA_HELICS_BIN` 可选；独立 `CosimEngine` 完成 project/validate/compose/run、Parquet 清单/哈希与进程组取消；多网络配置、运行/结果 API、前端工作台与 8 个 Agent 工具已接入。V5 起成功结果同时发布为普通 `result_datasets`（带 `datasetId` 与 `result_dataset_sources`），可进入统一结果工作台；比较支持运行对与显式 dataset-pair（含 cosim 同名结果）。真实 one-MG 配置→组合→运行→结果回归通过；Agent 可发现最新研究与运行；终态运行删除支持影响预览、token 校验、artifact/工作目录清理和会话删除统计 |
 
@@ -293,12 +293,12 @@ V4 已直接替换未上线的旧版本。当前产品合同是模型版本、�
 | 统一上传 | complete | DSS/ZIP/CSV/Excel/Parquet/案例的可恢复候选、解析设置/用途确认、model/resource 双发布、部分成功重试与确认幂等 |
 | 独立数据资源 | complete | 会话唯一 alias、原文件/规范 Parquet、Struct 覆盖预览、重新上传替换、删除影响、结果提升和分析输入 |
 | 草稿与版本 | complete | expected revision、整表覆盖、显式发布/激活、影响预览删除 |
-| 案例库 | complete | 当前snapshot的210案例资源合同及真实ProcessEngine投影通过，8种profile代表运行通过；有序阶段结果选择已修复，真实LLM长测独立验收 |
+| 案例库 | complete | 当前snapshot的214案例资源合同及真实ProcessEngine投影通过，8种profile代表运行通过；有序阶段结果选择已修复，真实LLM长测独立验收 |
 | 脚本与运行 | complete | 受管 Agent 脚本已实现候选持久化、直接执行、自动修正和冻结结果合同；所有生产 tensoreval 调用默认运行到完成，普通运行与工作流可由用户取消并终止进程组；两者共用脱敏日志/失败分析器，失败进度卡可恢复展示诊断；成功脚本单次运行读取最新所需输入，失败脚本可比较输入后派生“重新尝试”，手写/上传脚本开放结果合同且不修正；终态 run 支持影响预览和原子删除 |
 | 结果与派生 | complete | 单结果删除、active 模型/结果/本地数据混合分析、完整 RSS 与冻结输入详情、用户配置图表、比较和 tombstone 血缘；跨 active 版本结果失败关闭，图表冻结来源快照与自己的 Plot Data |
 | 前端 | complete | 三列/窄屏、模型详细说明先于研究配置卡、配置卡按浏览器会话记忆收起状态且错误自动展开、Struct 参数显示只读模板身份与本次运行覆盖、运行摘要与失败原因/耗时/全结果选择、排队/运行中取消入口及中性“已取消”终态、普通运行与研究工作流共用失败诊断面板、成功研究的脚本/运行结果成果归组与脚本锚定、pending-only 轮询、结果数据表、用户配置图表工作台、active/draft/历史模型表只读工作台、登录用户菜单 |
-| Agent bundle | complete | V5 `v5.2.0`、6 个按需 skill（含 `study-planning@1.7.0`、`aoe-strategy@1.2.0`）、36 个受控工具；DeepSeek/百炼 provider；结果分析可读取有界实际数据并直接生成 RSS，普通仿真脚本仍由隔离 ScriptAuthor/固定入口管理；发布、研究结果修改与最终确认权限保持原边界 |
-| 发布门禁 | not fully verified | 12月10日210案例投影通过；后端722项、前端367项、Playwright34项及fmt/Clippy/PR追溯通过；真实引擎43项含AOE七变体通过；HELICS大小写compose保留失败记录，真实LLM、正式包和部署独立验收 |
+| Agent bundle | complete | V5 `v5.2.1`、6 个按需 skill（含 `study-planning@1.7.0`、`aoe-strategy@1.2.1`）、36 个受控工具；DeepSeek/百炼 provider；结果分析可读取有界实际数据并直接生成 RSS，普通仿真脚本仍由隔离 ScriptAuthor/固定入口管理；发布、研究结果修改与最终确认权限保持原边界 |
+| 发布门禁 | not fully verified | 12月11日214案例投影、8类profile和完整真实引擎43项通过，AOE格式差异已关闭；HELICS、真实LLM、正式包和部署独立验收 |
 
 ## 2026-12-04 Normal 门面合同修复
 
@@ -402,7 +402,7 @@ V4 已直接替换未上线的旧版本。当前产品合同是模型版本、�
 
 - 后端 Cargo package 与 library crate 均为 `zjudss`；`backend/` 只是仓库目录名，Rust 调用点使用
   `zjudss::`。
-- Agent bundle：`v5.2.0`，目录 `backend/resources/agent/v5`；研究规划 skill 为 `study-planning@1.7.0`，结果分析 skill 为 `result-analysis@1.3.0`，比较 skill 为 `comparison@1.2.0`，AOE 策略 skill 为 `aoe-strategy@1.2.0`。
+- Agent bundle：`v5.2.1`，目录 `backend/resources/agent/v5`；研究规划 skill 为 `study-planning@1.7.0`，结果分析 skill 为 `result-analysis@1.3.0`，比较 skill 为 `comparison@1.2.0`，AOE 策略 skill 为 `aoe-strategy@1.2.1`。
 - LLM provider：缺省为 DeepSeek；也可通过 `LLM_PROVIDER=bailian`、显式模型、同地域 API Key 和 OpenAI-compatible endpoint 使用百炼。两者共用同一 Agent、工具和 ScriptAuthor 合同。
 - HELICS engine contract：`psa-helics-parquet-v1`。配置 `PSA_HELICS_BIN` 时启动预检
   `capabilities --json` 与 `cosim contract --json`，对已发布 QSTS 案例执行 project + 全部命名 Parquet validate + 实际 run，再加载
@@ -877,3 +877,26 @@ RunVplot原归档缺Master.dss，本例显式补同目录官方Master_ckt5.dss�
 需独立处理低阻抗支路数值稳定性与参考精度，不删除失败端口或放宽门限。三处小修候选已撤回，Celso未发布。
 详见[上游复核与独立复现](../../eig-rs/sparrowzz/dss/rssbundle/celso_recheck_evidence.md)。本轮只同步文档，
 未修改引擎或服务资源、部署或重启，消费端历史验收范围不扩写。
+
+
+## 2026-12-11 214案例消费端同步验收
+
+- 只读核对当前Sparrowzz的214个已发布rssbundle、58个未发布入口和576个片段。相较12月10日消费端210案例snapshot，新增DOC 2_1、DOC 2_2、RunVplot与基础SeasonTarget。四例均沿用 `dss_execution`／`ds_execution_plan`，没有新门面、profile、上传格式或公共DTO。案例从启动snapshot动态发现，无需固定修改数量或复制上游bundle。
+- 显式使用当前引擎与资源树，真实 `release_engine_cases` 2/2测试通过：214/214案例可导入且投影成功，0不可导入、0投影失败；20/20门面启用，8种被引用profile代表运行成功。逐例核验有序Snappy Parquet输出及Model/Data/Struct/diagnostic合同。
+- 报告为 `target/release-integration/engine-report.json`，snapshot `ers_55c4eb9b8dbee616c9dce1649cd9c7e1`，binary SHA-256 `9f48bcda562523c486fafd33d3bea25e98d659d2a538098bc60ac3d1f91d5dba`；实际binary为 `../eig-rs/target/psa-full-regression-cache-20261204/release/tensoreval`。先前210案例和AOE报告保留为 `engine-report-before-214.json`、`aoe-strategy-report-before-214.json`。
+- 资源加载45项、投影兼容8项、手册提示词与续跑报告8项通过；PR功能追溯32/32条目、436/436功能证据、381/381公共合同、100%。新增四例均复用既有统一执行计划提示词；没有把代表运行当成四例逐一受管工作流或真实LLM验收。
+- 当前完整 `scripts/test-release-engine` 在AOE门禁失败，诊断 `strategy_manifest_invalid`。已核对上游本地策略manifest和 `aoe_custom_strategy.md`：当前字段为有序 `control_models`，旧 `models` 明确拒绝；本项目 `ingestion/aoe_bundle.rs` 校验及canonical生成仍用 `models`。这是独立策略包合同变化，214案例投影通过不关闭该缺口；本轮不修改AOE上传格式或放宽失败断言。
+- RunVplot只在其bundle内显式补官方同字节主文件别名；基础SeasonTarget只准入无StorageController／EnergyMeter的单步Snapshot。年度共同控制队列、Celso精度和Transmission Actor等既有未发布范围保持当前上游边界。
+- 本轮仅更新当前验收文档与报告，保留已有未提交DOC文档增量；未改生产代码、引擎资源工作树、配置或不可变历史资产，未部署或重启生产服务，也未执行收费LLM全案例长测、完整Rust/Vitest/Playwright或独立HELICS发行门禁。运行中的服务需要配置匹配binary并重启后才会加载214案例的新snapshot。
+
+
+## 2026-12-11 AOE control_models格式修复
+
+- 关闭上节同步验收发现的AOE manifest不兼容。上传校验及canonical内容身份使用非空有序 `control_models`，拒绝旧 `models` 及混用；不接受未知字段，也不放宽路径、哈希、模型顺序、数量、点表或同步策略规则。
+- Agent创建包也写入 `control_models`，模型文件生成到 `aoes/`；受控模型读取按该声明白名单执行。工具参数、资源摘要和持久化内部模型列表仍使用 `models`，保持原公共DTO与权限集合。旧包需重新发布新资源，不修改既有artifact/hash或冻结输入；manifest、points及下载继续按存储字节读取，旧格式模型读取和执行失败关闭。
+- Agent bundle升为 `v5.2.1`、AOE skill为 `1.2.1`，依次更新skill正文→index→manifest哈希链；启动默认值、环境模板、合同和e2e构造均同步。显式设置旧 `AGENT_BUNDLE_VERSION` 的部署需更新配置，不自动修改本机 `.env`。
+- 红绿回归覆盖新格式上传、有序多模型/可选case、旧/混用字段拒绝、生成ZIP实际manifest、`aoes/`模型读取与canonical下载。修复前6项失败已捕获，修复后AOE资源9项、包合同8项均通过；AOE/知识/启动/合同/工具聚焦共6目标53项通过。独立复核未发现Critical/Important，完整hash链已核对。
+- 当前真实 `scripts/test-release-engine` 全5目标43项通过、0失败、0 ignored，AOE七条变体全部成功；214/214案例投影、8类profile代表运行、比较和多阶段精确结果通过。实际binary与snapshot身份仍为上节记录，报告已更新。
+- 未重启或部署生产服务，未执行真实LLM全案例长测或独立HELICS发行门禁；此前HELICS大小写compose阻塞不在本轮声明关闭。已有用户DOC文档增量保留。
+
+- 最终完整 `cargo test --locked --offline --features e2e-test --no-fail-fast`：66个结果目标，723通过、0失败、2 ignored（真实引擎专用用例已在上述release门禁实际执行通过）。Rust格式、全target/all-feature零警告Clippy、PR功能追溯32/32条目、436/436功能证据、381/381公共合同及Markdown相对链接检查均通过。前端代码未改，本轮不重复此前Vitest/Playwright或生产构建。

@@ -35,7 +35,7 @@ fn strategy_zip() -> Vec<u8> {
         "policy_version": 1,
         "points": {"path": "points.csv", "sha256": sha(POINTS)},
         "case": {"path": "case.json", "sha256": sha(CASE)},
-        "models": [{"path": "models/01.csv", "sha256": sha(MODEL)}],
+        "control_models": [{"path": "models/01.csv", "sha256": sha(MODEL)}],
     });
     let mut bytes = Cursor::new(Vec::new());
     {

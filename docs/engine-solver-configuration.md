@@ -206,3 +206,9 @@ RunVplot包内显式补充同字节官方主文件别名，不表示引擎会替
 相关候选已撤回，没有新增求解器参数、活动DataPath支持、PV debugtrace准入或发布引擎要求。
 不要把诊断副本、节点电压通过或临时可运行bundle计为新增受支持案例；后续需数值稳定性／参考精度专项。
 见[停止证据](../../eig-rs/sparrowzz/dss/rssbundle/celso_recheck_evidence.md)。本轮无服务配置或部署变更。
+
+
+## 2026-12-11 214案例消费端验证
+
+当前214个bundle均经真实ProcessEngine投影验证，8类profile代表运行通过，实际snapshot与binary身份见[开发状态](development-status.md#2026-12-11-214案例消费端同步验收)。新增四例均复用 `dss_execution`／40表／`ds_execution_plan`，无需新增门面、schema字段或参数卡；生产案例数量仍由启动snapshot决定。
+匹配引擎已具备DOC动作／故障处理和基础季节设置所需能力；AOE策略包已同步为 `control_models`，当前binary的完整引擎门禁通过，见[修复记录](development-status.md#2026-12-11-aoe-control_models格式修复)。年度SeasonTarget、Celso和Transmission停止边界保持上文记录。

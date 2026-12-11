@@ -382,7 +382,7 @@ impl DataResourceService {
         } else {
             let relative = crate::ingestion::safe_relative(logical_name)
                 .map_err(|error| Self::invalid(error.code(), &error.to_string()))?;
-            let declared = manifest["models"].as_array().is_some_and(|models| {
+            let declared = manifest["control_models"].as_array().is_some_and(|models| {
                 models
                     .iter()
                     .filter_map(|model| model["path"].as_str())
@@ -505,7 +505,7 @@ impl DataResourceService {
             std::fs::remove_dir_all(&work).map_err(DataResourceError::Io)?;
         }
         let files_root = work.join("files");
-        std::fs::create_dir_all(files_root.join("models")).map_err(DataResourceError::Io)?;
+        std::fs::create_dir_all(files_root.join("aoes")).map_err(DataResourceError::Io)?;
         let result = async {
             let mut model_entries = Vec::new();
             let mut paths = Vec::new();
@@ -523,7 +523,7 @@ impl DataResourceService {
                         "模型文件名必须是唯一的单元格 CSV 文件名",
                     ));
                 }
-                let relative = format!("models/{name}");
+                let relative = format!("aoes/{name}");
                 let path = files_root.join(&relative);
                 std::fs::write(&path, csv.as_bytes()).map_err(DataResourceError::Io)?;
                 let sha = hex::encode(Sha256::digest(csv.as_bytes()));
@@ -541,7 +541,7 @@ impl DataResourceService {
                 "schema_version": 1,
                 "policy_version": crate::ingestion::AOE_STRATEGY_POLICY_VERSION,
                 "points": {"path": "points.csv", "sha256": hex::encode(Sha256::digest(points_csv.as_bytes()))},
-                "models": model_entries,
+                "control_models": model_entries,
             });
             if let Some(case_json) = &case_json {
                 let case_path = files_root.join("case.json");
