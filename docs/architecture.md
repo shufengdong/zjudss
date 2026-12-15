@@ -1,7 +1,7 @@
 # 配电网仿真智能体 V4 架构
 
-> V4 使用与模型版本分离的数据资源库和受管研究工作流，并以空数据库作为新基线；需求见
-> [`2026-10-26-independent-data-resources-design.md`](superpowers/specs/2026-10-26-independent-data-resources-design.md)。
+> V4 使用与模型版本分离的数据资源库和受管研究工作流，并以空数据库作为新基线；架构决策与已归档设计摘要见
+> [`ARCHITECTURE_DECISIONS.md`](ARCHITECTURE_DECISIONS.md)。
 
 ## Scope
 

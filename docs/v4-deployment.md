@@ -18,7 +18,7 @@ V4 不提供V3或不兼容开发schema的迁移兼容层。从这类数据库切
 ## Required configuration
 
 当前 Agent bundle 为 `v5.2.1`（`aoe-strategy@1.2.1`）；显式设置 `AGENT_BUNDLE_VERSION` 时须匹配。
-本轮 AOE 文档/catalog 与包合同更新后必须重启以发布新的不可变 engine snapshot。旧 `.v1`/`.v2` 策略包需按
+AOE 文档/catalog 或包合同更新后必须重启以发布新的不可变 engine snapshot。旧 `.v1`/`.v2` 策略包需按
 统一 `psa.aoe.strategy.bundle`、`schema_version=1` 重新发布新资源，不能原地改包或复用旧 hash。
 应用仍不接受远程策略 URL/服务器根；不得因为引擎存在可选 remote feature 就扩大当前产品权限。
 
@@ -58,8 +58,7 @@ PSA_HELICS_BIN=/path/to/psa-helics-federate SPARROWZZ_DIR=/path/to/sparrowzz \
 project/validate/run/replay；`--pcc-bindings` 是隐藏内部参数，二进制必须与当前 zjudss adapter 匹配。
 
 `PSA_HELICS_BIN` 指向解压包的 `bin/psa-helics-federate`，保留其相邻 `lib/` 运行库，不能使用普通
-`tensoreval` 代替。最新引擎的 named model input 已支持母线 ID 大小写等价，但 2026-12-03 的真实回归发现
-应用使用的 `cosim compose` 路径尚未完成同样的身份物化。发行旅程包含大写模型母线 ID 的确认/组合/运行回归；
+`tensoreval` 代替。最新引擎的 named model input 已支持母线 ID 大小写等价，但应用使用的 `cosim compose` 路径在历史真实回归中暴露了大小写身份物化缺口。发行旅程包含大写模型母线 ID 的确认/组合/运行回归；
 此项失败时不能用普通工作流或启动探测通过宣称该兼容性已交付。实际诊断见开发状态当日记录。
 
 HELICS 报告目录独立限制为 10,000 条目、单文件 2 GiB、合计 8 GiB，机器清单另限 1 MiB；
@@ -198,65 +197,11 @@ git diff --check
 
 ## Published case facade coverage
 
-2026-10-30 起以 `dss/docs/catalog/case_projections.json` schema v2，以及 rssbundle manifest schema v2 单研究和
-schema v3 有序多阶段研究为唯一合同，不保留 schema v1 兼容。目录中的 profile、manifest 和引用数量都由本次资源 snapshot 动态发现；正式接收
-不固定 profile 或案例数量，只要求目录计数自洽、所有 manifest 引用启用 profile 且本次真实 projector 零失败。
+案例资源以 `dss/docs/catalog/case_projections.json` schema v2、rssbundle manifest schema v2 单研究/schema v3 有序多阶段为唯一合同，不保留 schema v1 兼容。profile、manifest 与引用数量由本次资源 snapshot 动态发现；正式接收不固定 profile/案例数量，但要求目录计数自洽、所有 manifest 引用启用 profile 且本次真实 projector 零失败。当前基线（2026-12-11）为 214 个 bundle、214/214 ProcessEngine 投影与 8 类 profile 代表运行；实际数量随 snapshot 变化，不写死为门槛。
 
-2026-12-09当前上游清单已增至208个bundle，新增CIM IEEE13及北美低压网Master／SecPar。
-三例沿用 `dss_execution`，同时冻结Newton算法与精确线路模型。
-同日新增单PV Watt-Var显式Snapshot，沿用 `dss_static_newton_v1`／`ds_newton_raphson_pf` 与 `exact`。必须配套包含初始开关排序和
-LineCode快照及单PV WATTVAR／VARMAX Snapshot修复的新 `tensoreval`；仅复制新案例并继续使用旧binary不足以证明可执行。
-同日新增Civanlar的 `project_dss_snapshot_execution_plan`／`dss_snapshot_execution`，
-需要包含显式调用方Snapshot导入与普通线路控制修复的新binary；复用既有40表门面。
-新增ExpControl完整五段要求包含Clear声明作用域和单相动态Static状态修复的binary；
-复用既有 `dss_execution`，不能只复制bundle而继续使用旧引擎。
-重启后由loader从显式 `SPARROWZZ_DIR` 只读加载并发布新snapshot，运行中的旧snapshot不热更新，
-既有运行和配置保留冻结身份；无需为新增案例清空数据库或修改历史artifact。
-2026-12-10本项目已完成当前208入口真实ProcessEngine投影及8种profile代表运行，报告与实际snapshot／binary
-身份见[开发状态](development-status.md#2026-12-10-新案例消费端同步与真实投影验收)。后续候选仍须按其实际资源和binary重新验收。完整范围与未支持入口见[引擎配置对照](engine-solver-configuration.md#官方案例资源与导入边界)。
+manifest 的 `study.results` 是原生结果全集，`projection.results` 是受管门面实际选择的有序子集：每个 source 按原生顺序出现并精确匹配 profile 的 `bundleResultMap`、target 与 `result_<source>` binding，未知/重复/重排/错误映射失败关闭；Dynamic V13 GFL 案例以 16 个原生结果/15 个受管结果通过。schema v3 `study_sequence` 发布零基连续 stages、阶段状态与 compatibility aggregates；projection source 可引用 `stageIndex.result`、`study_status` 或兼容 aggregate，binding 保留稳定别名；Data 型 `sequence_request` 由 projector 生成，门面 `ordered_stage_selection` 仍执行最少结果数量/阶段字段约束。
 
-2026-10-30 当次已接受的候选证据中有 9 个投影 profile（7 个启用、2 个以稳定诊断禁用）和 144 个
-manifest 案例，可导入覆盖为 **144/144**。案例实际引用 6 个 profile；启用但当时没有案例的
-`dss_static_radial_v1` 仍可供后续 bundle 使用。`AutoAdd` 和 `RelCalc` profile 保持禁用，不会被伪装成可执行门面。
-该次候选发布门禁对 144 个案例逐一调用当时的真实 binary，证据为 **144/144 投影成功、0 失败**，而不是仅根据
-manifest/profile 静态匹配推断可导入。下表也是该次证据分布，不是未来 snapshot 的固定门槛。
-
-| manifest 来源函数 | 目标 DataFrame 门面 | 案例数 |
-|---|---|---:|
-| `ds_newton_raphson_pf` | `ds_newton_raphson_pf` | 1 |
-| `ds_radial_dss_plan` | `ds_radial_execution_plan` | 121 |
-| `ds_newton_raphson_dss_plan` | `ds_newton_raphson_execution_plan` | 10 |
-| `ds_dss_fault_study` | `ds_fault_study` | 3 |
-| `ds_dss_harmonic_plan` | `ds_harmonic_execution_plan` | 3 |
-| `ds_dss_dynamic_plan` | `ds_network_dynamics` | 6 |
-
-2026-11-06 当前候选使用 binary SHA-256
-`c7dce676f954d090780a6f9ff7b4f81382e4d16e047d8292169c74cb0742a369` 和资源 snapshot
-`ers_7d30a9cba13a8bf2ba4741e4fa2010df` 重新生成证据：150/150 manifest 可导入、150/150
-真实 projector 成功、0 失败，6 个被引用 profile 的代表 `managed.rss` 全部成功。当前分布为静态 Newton 1、
-径向执行计划 123、Newton 执行计划 13、故障研究 3、谐波 3、网络动态 7；目录仍有 9 个 profile，
-其中 7 个启用、2 个以稳定诊断禁用。该数量仍是本次 snapshot 的证据，不是固定接收门槛。
-
-manifest 的 `study.results` 是原生 bundle 结果全集，`projection.results` 是受管门面实际选择的有序子集。
-后端要求子集中的每个 source 按原生顺序出现，并精确匹配 profile 的 `bundleResultMap`、target 和
-`result_<source>` binding；未知、重复、重排或错误映射仍失败关闭。Dynamic V13 GFL 案例因此以 16 个原生结果和
-15 个受管结果通过，代表运行也实际返回 15 个 dataset。
-
-schema v3 的 `study_sequence` 额外发布零基连续 stages、阶段状态和 compatibility aggregates；projection source
-可以引用 `stageIndex.result`、`study_status` 或只合并同一目标结果的兼容 aggregate，binding 可以保留资源发布时的
-稳定别名。其 Data 型 `sequence_request` 已由 projector 生成，release 代表运行不再按 Struct selector 重写该输入；
-门面的 `ordered_stage_selection` 仍对用户选择的最少结果数量和阶段字段执行服务端约束。
-
-启动时后端同时校验 projection profile 与目标 facade 的输入、结果、schema kind、顺序及映射；每个 manifest
-还必须逐字段匹配 profile 的 source/projector/target/managed entry/结果映射。案例应用时，后端在私有 staging 树内
-以 `.rssbundle` 结尾的 acquisition root 保留完整案例树，再调用 profile 指定的 projector；这保证 DSS redirect 仍按
-bundle 根解析。后端严格接收 `projectorOutputs` 声明的全部有序 Snappy Parquet：`model` 成为模型表候选，
-`data`/`struct` 成为普通本地资源候选，diagnostic 输出只进入批次诊断。浏览器、LLM 和 `managed.rss` 都不会获得
-DSS 路径或 projector 调用；用户确认发布后，门面脚本只使用稳定 alias 对应的 DataFrame。
-
-普通用户上传的 DSS 仍使用静态/单次 Solve 分类器；只有来自不可变 engine snapshot 的 Case 批次使用
-`project_case`。更新 eig-rs 后必须重启服务以发布新 snapshot。`Run_Scan` 等谐波案例由 harmonic profile 提供
-频率轴、频谱、监视器、计划和快照等独立 Data/Struct 输入，不再退回路径型函数。
+后端启动时校验 projection profile 与目标 facade 的输入/结果/schema kind/顺序/映射；案例应用在私有 staging 树内以 `.rssbundle` 为 acquisition root 调用 projector，严格接收声明的有序 Snappy Parquet：`model` 入模型候选、`data`/`struct` 入普通资源候选、diagnostic 仅进批次诊断；浏览器/LLM/`managed.rss` 不获得 DSS 路径或 projector 调用。普通用户 DSS 上传仍走静态/单次 Solve 分类器，只有不可变 engine snapshot 的 Case 批次使用 `project_case`；更新 eig-rs 后必须重启发布新 snapshot。
 
 ## Candidate real-dependency gate
 
@@ -302,17 +247,10 @@ Agent bundle 报告版本与工具轨迹权限都必须读取本次 `backend/res
 集合写入指定 Struct 字段；因此真实门禁同时覆盖每个当前 study family、案例结果选择和实际输出数量，而不写死
 门面数、profile 数或案例数。
 
-2026-11-15 当前 binary SHA-256 为
-`5e9cadcee2f805fa159645749a79c1b024e8ce65640a0e59ca8b633514204c03`，snapshot 为
-`ers_e55e78361140561635c393a41c4f5010`。真实百炼旅程已通过：逐相分析产生 12 行、标量 `phase`、
-完整脚本与精确两源 lineage，后续比较和 tombstone 恢复也通过。但全案例引擎门禁为
-193 可导入、171 成功投影、22 失败，故本 snapshot 仍不是可发布候选；不得删除失败案例或放宽零失败断言。
-
 ## Opt-in all-case semantic journey
 
 候选发布门禁的全案例 projector 通过只证明该次 snapshot 的 projector 与目录合同可用，不证明后续对话发布、提示词、
-研究配置、脚本和结果链路。上文 144/144 和 150/150 都是有日期、有 binary/snapshot 身份的候选证据，不能代替
-下一次 snapshot 的报告。
+研究配置、脚本和结果链路。历史 144/144、150/150 等快照数字仅作当时证据，不能代替下一次 snapshot 的报告。
 需要该证据时，由已知会把案例/工作区上下文发送给所选真实 LLM provider 的测试人员显式运行：
 
 ```bash
@@ -344,42 +282,10 @@ checkpoint 和按门面汇总写入 `target/manual-case-journeys/report.json`。
 自校验或已发布 snapshot 损坏。应修复当前 eig-rs/配置或正式更新应用协议与测试，不得放宽校验或退回
 CSV/stub。运行中断会在重启后收敛失败；已发布模型、脚本、结果和分析不回滚。
 
-## 2026-12-10 DOC 1_1资源增量
+## 案例与 AOE 资源升级边界
 
-上游209个bundle包含新增 `Examples/DOCTechNote/1_1.rssbundle`。不能只复制bundle并沿用旧binary；
-须按本章既有流程使用匹配tensoreval重启并生成新资源snapshot，再验收新增案例。
-原有208/208投影及profile代表运行记录不自动覆盖新案例。本轮未部署、重启服务或变更既有不可变资产。
+2026-12-10/12-11 上游案例增至 214 个发布 bundle（数量随启动 snapshot 动态发现）：DOC 1_1、DOC 1_2、DOC 2_1、DOC 2_2、RunVplot 与基础 SeasonTarget 均复用 `dss_execution`／40 表／`ds_execution_plan` 与 Newton/exact，无新增环境变量、数据库迁移、清库或新门面/schema/参数卡要求；需使用包含对应修复的匹配 binary 重启并发布新 snapshot，既有配置和结果保留冻结身份。消费端已完成 214/214 真实 ProcessEngine 投影及 8 类 profile 代表运行，见[当前验证基线](development-status.md#当前验证基线)。
 
-## 2026-12-10 DOC 1_2资源同步范围
-
-上游210个bundle新增 `Examples/DOCTechNote/1_2.rssbundle`，复用1_1所需引擎能力与Newton／exact。
-按本章流程重启匹配binary并生成新资源snapshot，再独立验收新增案例；本轮只改文档，没有部署或重启。
-2_1在活动端子与保护后开断计量区域合同处停止，未作为可运行案例发布。
-
-
-2026-12-10后续修复验收已用当前匹配binary完成210/210案例ProcessEngine投影和8类profile代表运行；报告身份与发布门禁剩余边界见[最新状态](development-status.md#2026-12-10-明确代码缺陷修复与最终回归)。此前208/209/210增量段落保留当时尚未验收的记录；本次仍未重启生产服务或执行真实LLM长测。
-
-## 2026-12-10 DOC 2_1资源增量部署边界
-
-上游211个bundle包含新增 `Examples/DOCTechNote/2_1.rssbundle`。部署时需匹配本轮端子、保护重算、
-计量区域与端口电压修复的binary，重启并生成新资源snapshot后再验收新增案例。既有运行保留冻结身份。
-本轮仅同步文档，没有部署、重启或变更服务端不可变资产；208/208旧验证不自动覆盖新增案例。
-
-## 2026-12-10 DOC 2_2资源部署边界
-
-新增 `Examples/DOCTechNote/2_2.rssbundle` 后上游共212个bundle。部署须匹配本轮故障母线绑定与保护重算的binary，
-重启生成新资源snapshot，再独立验收新增案例；既有运行保留冻结身份。
-本轮仅同步文档，没有部署、重启或变更服务端不可变资产；208/208旧验证不自动覆盖新增入口。
-
-
-## 2026-12-11 214案例部署前提与验证范围
-
-消费端已完成当前214/214真实ProcessEngine投影及8类profile代表运行，见[实际snapshot与binary](development-status.md#2026-12-11-214案例消费端同步验收)。新增DOC 2_1／2_2、RunVplot和基础SeasonTarget不需要新环境变量、数据库迁移或清库；部署时配置具备相应能力的当前binary，重启后只读发布新snapshot，既有配置和结果保留冻结身份。
-214案例同步首轮遇到的AOE字段差异已由[格式修复](development-status.md#2026-12-11-aoe-control_models格式修复)关闭，当前完整引擎门禁通过。该结果仍不代表真实LLM、HELICS或正式部署已验收。本轮未部署、重启或修改 `.env`，真实LLM和HELICS发行仍独立验收。
-
-
-## AOE control_models格式修复后的升级
-
-当前Agent bundle为 `v5.2.1`，`aoe-strategy@1.2.1`，默认配置与 `.env.example` 已同步；若部署显式设置 `AGENT_BUNDLE_VERSION=v5.2.0`，升级前须改为 `v5.2.1`，否则启动按版本不匹配失败关闭。本轮不改本机 `.env`，也不重启生产服务。
-
-上传manifest要求非空有序 `control_models`；旧 `models` 字段及混用拒绝。旧包应按当前合同发布新资源；历史artifact/hash和冻结输入不原地改写，旧格式下载仍保持原字节，旧格式模型读取与执行不自动迁移。Agent生成包的模型目录使用 `aoes/`，工具参数及资源摘要的 `models` 不改名，不能将其误当成manifest旧字段。部署无需数据库迁移或清库；当前真实引擎门禁与待独立验证范围见[开发状态](development-status.md#2026-12-11-aoe-control_models格式修复)。
+- 新案例仍需按实际资源树与 binary 重新执行 `projectedExamples`/`projectionFailures`/`caseProjections` 门禁；上游发布证据不代替消费端验收，真实 LLM 长测、HELICS 发行与正式部署独立验收。
+- AOE 策略包统一使用 `psa.aoe.strategy.bundle`、`schema_version=1` 与有序 `control_models`；旧 `models` 字段及混用拒绝，旧包应重新发布新资源，历史 artifact/hash 和旧格式下载保持原字节，不会自动迁移执行。Agent bundle 当前默认 `v5.2.1`（`aoe-strategy@1.2.1`）；若显式配置 `AGENT_BUNDLE_VERSION=v5.2.0` 等旧值，部署前需改为匹配值，否则启动失败关闭。上传 manifest 变化无需数据库迁移或清库；Agent 生成包的模型目录为 `aoes/`，工具参数与资源摘要的 `models` 仍表示模型列表。
+- 上游案例/停止边界（Transmission、Celso、SeasonTarget 年度等）见 [引擎算法与产品配置对照](engine-solver-configuration.md) 与 `ARCHITECTURE_DECISIONS.md`。

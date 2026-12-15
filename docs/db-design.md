@@ -1,8 +1,8 @@
 # V4 数据库设计
 
 > 当前 initial migration 已切换为 V4 空库 schema，不迁移或兼容 V3 数据。数据资源、运行输入绑定、可空
-> run→script message 锚点、运行/直接结果 tombstone 删除的完整产品要求见
-> [`2026-10-26-independent-data-resources-design.md`](superpowers/specs/2026-10-26-independent-data-resources-design.md)；
+> run→script message 锚点、运行/直接结果 tombstone 删除的完整产品要求与决策见
+> [`ARCHITECTURE_DECISIONS.md`](ARCHITECTURE_DECISIONS.md)；
 > 不为 V3 数据库设计迁移或兼容层。
 
 `engine_resource_snapshots` 保存四个独立 catalog 版本、组合 catalog hash、诊断/门面数量摘要和 `is_current`。

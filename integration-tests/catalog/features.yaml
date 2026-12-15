@@ -400,7 +400,7 @@
     - "error:upload_state_invalid"
 
 - id: DATA-RESOURCE-001
-  source: docs/superpowers/specs/2026-10-26-independent-data-resources-design.md#resource-identity-and-naming
+  source: docs/ARCHITECTURE_DECISIONS.md#adr-02-资源身份与命名
   title: Independent DataFrame resources publish, replace, read, analyze, promote, and delete by stable ID
   layers: [api, application, agent, database, browser]
   lanes: [pr]
@@ -1317,7 +1317,7 @@
     - "error:stderr_audit_failed"
 
 - id: ENGINE-FACADE-CATALOG-001
-  source: docs/superpowers/plans/2026-10-27-v4-independent-data-resources-managed-studies.md#task-2-从引擎-snapshot-发布全部可用-dataframe-研究门面
+  source: docs/ARCHITECTURE_DECISIONS.md#adr-03-引擎快照与-dataframe-研究门面
   title: Engine snapshots publish independently versioned DataFrame facade contracts
   layers: [database, application, agent]
   lanes: [pr, release]

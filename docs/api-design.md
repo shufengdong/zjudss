@@ -1,8 +1,8 @@
 # V4 HTTP 与 SSE API
 
 > 本文跟随已实现的 V4 公共接口更新。Tasks 1–12 的统一上传、独立资源、研究配置、受管执行、重试和删除接口已实现；
-> 对话内完整配置卡和运行到脚本消息定位界面已经接入。已确认的行为边界见
-> [`2026-10-26-independent-data-resources-design.md`](superpowers/specs/2026-10-26-independent-data-resources-design.md)；
+> 对话内完整配置卡和运行到脚本消息定位界面已经接入。已确认的行为边界与架构决策见
+> [`ARCHITECTURE_DECISIONS.md`](ARCHITECTURE_DECISIONS.md)；
 > 当前接口表只记录已经实现并可验证的能力。
 
 ## Conventions
@@ -252,7 +252,7 @@ ECharts option，不执行后端 formatter、JavaScript 或任意 option。默�
 
 门面选择、配置创建/切换和旧研究规划都保留显式算法；只有旧规划的 `solverPreference=auto` 可依据拓扑推荐。
 显式偏好的门面不可用时返回澄清；即使只剩其他算法的一个门面，也不能替换。
-拓扑不适用时由后续引擎物理校验报错，不换成另一门面。**产品配置以本次启动加载的 catalog 为准**。本轮同步的
+拓扑不适用时由后续引擎物理校验报错，不换成另一门面。**产品配置以本次启动加载的 catalog 为准**。当前目录合同的
 通用 `ds_pf` / `ds_qsts` 参数卡接受 `normal|current_injection|radial|newton`，去除首尾空白并忽略 ASCII 大小写；
 前两者均为 Normal 电流注入，通用静态与 QSTS 入口省略时采用 Normal。绑定模板时保留源值；
 普通字段的完整 `values` 更新中删除 `algorithm` 表示本次有效参数省略它，并冻结 `userOverrides.algorithm=null`
@@ -263,7 +263,7 @@ DSS execution/sequence 的 `para.solver` 接受 `normal|radial|newton`，忽略 
 缺省保留省略字段。显式 `normal`、`radial` 路由强制对应算法并拒绝冲突；旧 `newton` 是可配合 Normal/Newton
 的兼容矩阵路由。无 `solver` 且显式 `algorithm=radial` 时走辐射状，其余按显式算法、DSS 源设置、Normal
 默认值依次选择。参数卡不能默认填 `newton`，以免覆盖无 solver 的辐射状自动路由。
-本轮目录已登记通用 `qsts` 的完整输入、结果及策略条件，消费端同步其策略绑定、冻结与轨迹处理；
+当前目录已登记通用 `qsts` 的完整输入、结果及策略条件，消费端同步其策略绑定、冻结与轨迹处理；
 实际运行服务仍须重启加载匹配 binary 与新 snapshot，并以真实方法结果验收。详见
 [引擎算法与产品配置对照](engine-solver-configuration.md)。
 

@@ -99,21 +99,7 @@ Data/Struct 输入、结果和可用函数均以本次启动加载的 eig-rs 动
 - “确认切换案例”在同一事务发布并激活模型、替换案例资源，不产生草稿；失败保留原有模型与资源，不允许部分切换；
 - 导入完成后，模型表和数据资源均能查看，且案例仍可由用户继续修改后再研究。
 
-2026-11-06历史发布基线曾有150个可导入案例，下面保留当时的覆盖分布。2026-12-09上游资源已增至208个，
-服务可见数量以实际snapshot为准；自动发布门禁必须逐个投影本次全部案例并零失败，人工测试至少按每种研究族抽取代表：
-
-| 历史研究族 | 当时目标门面 | 当时案例数 |
-|---|---|---:|
-| Newton 潮流 | `ds_newton_raphson_pf` | 1 |
-| 辐射状执行计划 | `ds_radial_execution_plan` | 123 |
-| Newton 执行计划 | `ds_newton_raphson_execution_plan` | 13 |
-| 短路研究 | `ds_fault_study` | 3 |
-| 谐波执行计划 | `ds_harmonic_execution_plan` | 3 |
-| 网络动态 | `ds_network_dynamics` | 7 |
-
-上述数量和门面名仅是历史snapshot的证据；当前普通执行计划统一使用 `ds_execution_plan` 和 `dss_execution`。
-本轮实际数量与可用门面以服务发布报告和已加载目录为准。案例覆盖的
-研究族不等于动态目录中的全部门面；对其他启用门面，应使用与目录 schema 兼容的模型和资源另行抽测。
+服务可见案例数量以实际启动 snapshot 为准；自动发布门禁必须逐个投影本次全部案例并零失败，人工测试至少按每种研究族抽取代表。当前普通执行计划统一使用 `ds_execution_plan`/`dss_execution`，有序多阶段使用 `ds_study_sequence`，其余研究族涵盖静态 Newton、故障、谐波和网络动态；实际可用门面以已加载目录为准。案例覆盖的研究族不等于动态目录中的全部门面；对其他启用门面，应使用与目录 schema 兼容的模型和资源另行抽测。
 
 ### 新增 Civanlar 案例
 
@@ -157,10 +143,10 @@ CIM的第57个原生节点是消费者恢复的非零中性点，并未新增到
 
 当前资源树的 `ds_execution_plan`、`ds_radial_pf` 和 `ds_study_sequence` 已登记提示词；发现阶段仍检查全部
 可导入案例的目标函数，遇到未支持目标时返回 `unsupported_case_facade`，不能通过筛选参数绕过。
-提示词映射与单元测试通过只表示套件可接受这些目标，不代表208案例的真实LLM长测已经执行或通过。
+提示词映射与单元测试通过只表示套件可接受这些目标，不代表当前 snapshot 的真实 LLM 长测已经执行或通过。
 
 若提示词导致门面不匹配、资源缺失、配置无法完成或 workflow 失败，应保留脱敏报告，由测试人员审阅并修改对应提示词资料和
-本手册，然后筛选重跑；不允许让 LLM 自动改写提示词并静默重试。150/150 projector 成功只证明导入投影，不能据此宣称
+本手册，然后筛选重跑；不允许让 LLM 自动改写提示词并静默重试。历史 projector 成功只证明导入投影，不能据此宣称
 全部案例的自然语言链路通过；只有一次默认全量执行全部通过才可作该结论。
 
 ### 3.3 手动上传与重新上传
@@ -341,7 +327,6 @@ schema v3 案例按其 `dss_study_sequence_v1` profile 使用完整序列门面�
 
 下面两条固定路由函数及带标记原文属于历史snapshot，不适用于当前统一执行计划案例。
 
-
 16. `ds_radial_execution_plan`
 
     <!-- CASE_JOURNEY_PROMPT:ds_radial_execution_plan:start -->
@@ -366,222 +351,9 @@ schema v3 案例按其 `dss_study_sequence_v1` profile 使用完整序列门面�
     ```
     <!-- CASE_JOURNEY_PROMPT:ds_harmonic_execution_plan:end -->
 
-#### 历史150个发布案例对应的提示词
+#### 历史发布案例分组说明
 
-案例与提示词的对应关系以实际snapshot的 `manifest.json` 中的 `projection.target_function` 为准。
-以下仅保留2026-11-06历史150案例、6门面的分组和路径，不作为当前208案例的提示词选择表：
-
-| 提示词 | 目标门面 | 案例数 |
-|---:|---|---:|
-| 2 | `ds_newton_raphson_pf` | 1 |
-| 6 | `ds_fault_study` | 3 |
-| 14 | `ds_network_dynamics` | 7 |
-| 16 | `ds_radial_execution_plan` | 123 |
-| 17 | `ds_newton_raphson_execution_plan` | 13 |
-| 18 | `ds_harmonic_execution_plan` | 3 |
-
-测试人员应先导入下列案例并完成模型/资源确认，再使用其所在分组标注的提示词。路径从案例库根目录开始；同名案例
-必须用完整相对路径区分。
-
-<details>
-<summary>提示词 2：ds_newton_raphson_pf（1 个）</summary>
-
-```text
-IEEETestCases/IEEE 30 Bus/Run_IEEE30.rssbundle
-```
-
-</details>
-
-<details>
-<summary>提示词 6：ds_fault_study（3 个）</summary>
-
-```text
-IEEETestCases/ShortCircuitCases/IEEE123Master-SC.rssbundle
-IEEETestCases/ShortCircuitCases/ieee34Mod2_SC_Case_II.rssbundle
-IEEETestCases/ShortCircuitCases/ieee37_SC_Currents.rssbundle
-```
-
-</details>
-
-<details>
-<summary>提示词 14：ds_network_dynamics（7 个）</summary>
-
-```text
-Examples/DistanceRelays/DistanceRelayTest.rssbundle
-Examples/DistanceRelays/ReverseDistanceRelayTest.rssbundle
-Examples/DistanceRelays/ReverseTD21RelayTest.rssbundle
-Examples/DistanceRelays/TD21RelayTest.rssbundle
-Examples/IBRDynamics_Cases/GFL_IEEE123/Run_IEEE123Bus_GFLDaily.rssbundle
-Examples/InductionMachine/Run.rssbundle
-Examples/Scripts/59NRelayDemo.rssbundle
-```
-
-</details>
-
-<details>
-<summary>提示词 16：ds_radial_execution_plan（123 个）</summary>
-
-```text
-EPRITestCircuits/epri_dpv/J1/Master_noPV.rssbundle
-EPRITestCircuits/epri_dpv/J1/Master_withPV.rssbundle
-Examples/AutoTrans/AutoHLT.rssbundle
-Examples/InverterModels/PVSystem/InvControl/DRC/Daily_DRC-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/DRC/Daily_DRC_avg-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/DRC/Daily_DRC_kVAlimitation_P-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/DRC/Daily_DRC_kVAlimitation_Q-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/DRC/Daily_DRC_kvarlimitation-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/MonitoredVoltage/Local_voltage_2-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/MonitoredVoltage/Local_voltage_average-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/MonitoredVoltage/Local_voltage_max-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/MonitoredVoltage/Local_voltage_min-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/MonitoredVoltage/Mon_voltage_MAX_Mix-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/MonitoredVoltage/Mon_voltage_MAX_Mix_avg-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/MonitoredVoltage/Mon_voltage_MAX_Mix_avg_VVDRC-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/MonitoredVoltage/Mon_voltage_MAX_Mix_ravg-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/MonitoredVoltage/Mon_voltage_average-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/MonitoredVoltage/Mon_voltage_average_LL-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/MonitoredVoltage/Mon_voltage_average_Mix-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/VV_DRC/Daily_VVDRC-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/VV_DRC/Daily_VVDRC_avg-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/VV_DRC/Daily_VVDRC_kVAlimitation_P-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/VV_DRC/Daily_VVDRC_kVAlimitation_Q-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/VV_DRC/Daily_VVDRC_kvarlimitation-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/VV_DRC/Daily_VVDRC_ravg-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/VV_VW/Daily_VVVW_VWnooperation-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/VV_VW/Daily_VVVW_varAval_PMPPPU_kvarlimit-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/VV_VW/Daily_VVVW_varMax_PMPPPU-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/VV_VW/Daily_VVVW_varMax_PMPPPU_kVAlimitation_Ppriority-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/VV_VW/Daily_VVVW_varMax_PMPPPU_kVAlimitation_Qpriority-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/VV_VW/Daily_VVVW_varMax_PMPPPU_pctPmpp60-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/VV_VW/Daily_voltvar_pctPmpp60-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/VV_VW/SnapShot_VVVW_VWnooperation-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/VV_VW/SnapShot_VVVW_varAval_PMPPPU_kvarlimit-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/VV_VW/SnapShot_VVVW_varMax_PMPPPU-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/VV_VW/SnapShot_VVVW_varMax_PMPPPU_kVAlimitation_Ppriority-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/VV_VW/SnapShot_VVVW_varMax_PMPPPU_kVAlimitation_Qpriority-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/VV_VW/SnapShot_VVVW_varMax_PMPPPU_pctPmpp60-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/volt-var/Daily_voltvar_Standard-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/volt-var/Daily_voltvar_avg-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/volt-var/Daily_voltvar_greater_kVA_ppriority-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/volt-var/Daily_voltvar_greater_kVA_qpriority-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/volt-var/Daily_voltvar_kvarlimit-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/volt-var/Daily_voltvar_pctPmpp60-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/volt-var/Daily_voltvar_ravg-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/volt-var/SnapShot_voltvar_Standard-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/volt-var/SnapShot_voltvar_Standard_varaval-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/volt-var/SnapShot_voltvar_Standard_varaval_kvarlimitation-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/volt-var/SnapShot_voltvar_greater_kvA_ppriority-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/volt-var/SnapShot_voltvar_greater_kvA_qpriority-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/volt-var/SnapShot_voltvar_pctPmpp60-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/volt-watt/Daily_voltwatt_PAVAILABLEPU-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/volt-watt/Daily_voltwatt_PAVAILABLEPU_pctPmpp60-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/volt-watt/Daily_voltwatt_PCTPMPPPU-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/volt-watt/Daily_voltwatt_PMPPPU-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/volt-watt/Daily_voltwatt_PMPPPU_PF-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/volt-watt/Daily_voltwatt_PMPPPU_PFP_kVAlimitation-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/volt-watt/Daily_voltwatt_PMPPPU_PFP_kvarlimitation-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/volt-watt/Daily_voltwatt_PMPPPU_pctPmpp60-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/volt-watt/Daily_voltwatt_PMPPPU_pctPmpp60_PF-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/volt-watt/Daily_voltwatt_PMPPPU_wattP_kVAlimitation-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/volt-watt/Daily_voltwatt_noOperation-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/volt-watt/Daily_voltwatt_noOperation_PF-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/volt-watt/SnapShot_voltwatt_KVARATINGPU-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/volt-watt/SnapShot_voltwatt_PAVAILABLEPU-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/volt-watt/SnapShot_voltwatt_PAVAILABLEPU_PF-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/volt-watt/SnapShot_voltwatt_PAVAILABLEPU_pctPmpp60-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/volt-watt/SnapShot_voltwatt_PCTPMPPPU-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/volt-watt/SnapShot_voltwatt_PCTPMPPPU_PF-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/volt-watt/SnapShot_voltwatt_PMPPPU-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/volt-watt/SnapShot_voltwatt_PMPPPU_PF-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/volt-watt/SnapShot_voltwatt_PMPPPU_PFP_kVAlimitation-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/volt-watt/SnapShot_voltwatt_PMPPPU_PFP_kvarlimitation-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/volt-watt/SnapShot_voltwatt_PMPPPU_pctPmpp60-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/volt-watt/SnapShot_voltwatt_PMPPPU_pctPmpp60_PF-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/volt-watt/SnapShot_voltwatt_PMPPPU_pmpp_greater_kva-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/volt-watt/SnapShot_voltwatt_PMPPPU_varP_kVAlimitation-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/volt-watt/SnapShot_voltwatt_PMPPPU_wattP_kVAlimitation-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/volt-watt/SnapShot_voltwatt_noOperation-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/volt-watt/SnapShot_voltwatt_noOperation_PF-2.rssbundle
-Examples/InverterModels/PVSystem/InvControl/volt-watt/SnapShot_voltwatt_pf-2.rssbundle
-Examples/InverterModels/PVSystem/NewFeatures/ConstantPF/SnapShot_PFP_Standard-PV2.rssbundle
-Examples/InverterModels/PVSystem/NewFeatures/ConstantPF/SnapShot_PFP_kVAlimitation-PV2.rssbundle
-Examples/InverterModels/PVSystem/NewFeatures/ConstantPF/SnapShot_PFP_kvarlimitation-PV2.rssbundle
-Examples/InverterModels/PVSystem/NewFeatures/ConstantPF/SnapShot_PFP_pctPmpplimitation-PV2.rssbundle
-Examples/InverterTechNote/kVA/11_1_kVAViolation.rssbundle
-Examples/Scripts/IEEE-TIA-LV Model/Split-Phase_IEEE_TIA.rssbundle
-Examples/Scripts/IEEE-TIA-LV Model/master_large.rssbundle
-Examples/Scripts/IEEE-TIA-LV Model/master_large_1phase.rssbundle
-Examples/Scripts/IEEE-TIA-LV Model/master_small.rssbundle
-Examples/Scripts/IEEE-TIA-LV Model/master_small_1phase.rssbundle
-Examples/StorageControllerTechNote/Follow/FollowRun.rssbundle
-Examples/StorageControllerTechNote/LoadShape/LoadShapeRun.rssbundle
-Examples/StorageControllerTechNote/PeakShave/PeakShaveMonPhaseRun.rssbundle
-Examples/StorageControllerTechNote/PeakShave/PeakShaveRun.rssbundle
-Examples/StorageControllerTechNote/PeakShaveDch_PeakShaveLow_Ch/PeakShaveDch_PeakShaveLow_ChRun.rssbundle
-Examples/StorageControllerTechNote/Schedule/ScheduleRun.rssbundle
-Examples/StorageControllerTechNote/Support/SupportRun.rssbundle
-Examples/StorageControllerTechNote/Time/TimeRun.rssbundle
-Examples/StorageTechNote/Example_9_1_Default/Storage_default.rssbundle
-Examples/StorageTechNote/Example_9_2_Follow/Storage_follow.rssbundle
-Examples/StorageTechNote/Example_9_3_Price/Storage_price.rssbundle
-Examples/StorageTechNote/Example_9_4_External/Storage_external.rssbundle
-Examples/StorageTechNote/Example_9_5_ReactivePower/ConstantPF_9_5_2/Storage_follow_PF.rssbundle
-Examples/StorageTechNote/Example_9_5_ReactivePower/Constantkvar_9_5_1/Storage_follow_kvar.rssbundle
-Examples/VSConverter/SG2012.rssbundle
-Examples/WampServer/testcommandline.rssbundle
-IEEETestCases/123Bus/P174_Run_SolarRamp.rssbundle
-IEEETestCases/123Bus/P174_Run_VoltageProfile.rssbundle
-IEEETestCases/123Bus/Run_IEEE123Bus.rssbundle
-IEEETestCases/123Bus/SolarRamp-Mack.rssbundle
-IEEETestCases/123Bus/SolarRamp.rssbundle
-IEEETestCases/13Bus/IEEE13Nodeckt.rssbundle
-IEEETestCases/34Bus/Run_IEEE34Mod1.rssbundle
-IEEETestCases/34Bus/Run_IEEE34Mod2.rssbundle
-IEEETestCases/37Bus/ieee37.rssbundle
-IEEETestCases/4Bus-DY-Bal/4Bus-DY-Bal.rssbundle
-IEEETestCases/4Bus-GrdYD-Bal/4Bus-GrdYD-Bal.rssbundle
-IEEETestCases/4Bus-OYOD-Bal/4Bus-OYOD-Bal.rssbundle
-IEEETestCases/4Bus-YD-Bal/4Bus-YD-Bal.rssbundle
-IEEETestCases/4Bus-YY-Bal/4Bus-YY-Bal.rssbundle
-IEEETestCases/8500-Node/P174_Run_360kW_PV.rssbundle
-IEEETestCases/LVTestCase/Master.rssbundle
-```
-
-</details>
-
-<details>
-<summary>提示词 17：ds_newton_raphson_execution_plan（13 个）</summary>
-
-```text
-EPRITestCircuits/ckt7/RunDSS_ckt7.rssbundle
-Examples/Microgrid/GridFormingInverter/GFM_IEEE123/Run_IEEE123Bus_GFMSnap-A.rssbundle
-Examples/Microgrid/GridFormingInverter/GFM_IEEE123/Run_IEEE123Bus_GFMSnap-B.rssbundle
-Examples/Microgrid/GridFormingInverter/GFM_IEEE8500/Run_8500Node_Unbal.rssbundle
-Examples/Microgrid/GridFormingInverter/GFM_IEEE8500/Run_RecloserSiting.rssbundle
-Examples/StoCtrl_Current_PeakShave/master.rssbundle
-Examples/Stevenson/StevensonPflow-3ph.rssbundle
-IEEETestCases/123Bus/RevRegTest.rssbundle
-IEEETestCases/4Bus-YYD/YYD-Master-step1.rssbundle
-IEEETestCases/8500-Node/P174_Run_Voltage_Profile.rssbundle
-IEEETestCases/8500-Node/Run_8500Node.rssbundle
-IEEETestCases/8500-Node/Run_8500Node_Unbal.rssbundle
-IEEETestCases/8500-Node/Run_RecloserSiting.rssbundle
-```
-
-</details>
-
-<details>
-<summary>提示词 18：ds_harmonic_execution_plan（3 个）</summary>
-
-```text
-Examples/FreqScan/Run_Scan.rssbundle
-Examples/HarmonicsTMode/IEEE_519.rssbundle
-Examples/HarmonicsVariableLoad/IEEE_519.rssbundle
-```
-
-</details>
-
-提示词 1、3、4、5、7、8、9、10、11、12、13 和 15 当前没有发布案例直接对应。测试这些门面时必须另行准备符合
+历史 150 案例的提示词分组、目标门面与路径清单已归档（原文可从 git 历史恢复），不作为当前 snapshot 的固定案例清单或接收门槛；当前案例与提示词的对应关系以启动 snapshot 的 `manifest.json` 中 `projection.target_function` 为准，案例导入后在详情或对话中按实际门面测试。提示词 1、3、4、5、7、8、9、10、11、12、13 和 15 当前没有发布案例直接对应。测试这些门面时必须另行准备符合
 当前目录 schema 的 active 模型和 Data/Struct 资源，不能拿上述案例强行套用，也不能把“无案例”误报为门面不可用。
 
 还应补充一轮不指定函数名的自然语言测试，例如“计算当前模型的潮流”或“对 Run_Scan 案例做谐波扫描”。当多个门面
@@ -685,58 +457,16 @@ Examples/HarmonicsVariableLoad/IEEE_519.rssbundle
 - 验收报告保存版本与 snapshot 证据，但不保存 secret、密码、Cookie、物理路径、原始 stderr 或完整脚本正文。
 
 自动化的 100% 功能追溯与人工业务验收是互补关系：自动化门禁通过不能替代人工交互和数值合理性检查，人工抽测也不能
-替代 150 个案例投影、公共合同和回归测试门禁。
+替代当前 snapshot 的全部案例投影、公共合同和回归测试门禁。
 
 ExpControl新增入口为 `Examples/ExpControl/Master.rssbundle`，原样五段Daily／Static各86400步。
 可请求“导入ExpControl官方案例并按内置完整研究运行，报告电压和原始五段结果”。必须先确认匹配binary及新snapshot，
 不以缩短步数、删除控制器或改零动态参数的副本替代原始案例验收。
 
-## 2026-12-10 DOC 1_1新增案例验收
+## 案例与 AOE 资源验收说明
 
-新入口为 `Examples/DOCTechNote/1_1.rssbundle`。确认匹配binary及新snapshot后，
-可请求“导入DOC 1_1官方原始案例并按内置两阶段研究运行，报告故障后电压与保护状态”。
-上游保留68保护器、77计量器和故障，实际最终Parquet为1170节点，原生门限1e-3。
-不使用删除计量／保护／故障的副本替代原始案例。Snapshot无自动能量样本，不能将空计量输出解读为研究失败。
-此处为新增验收要求，未把此前208案例ProcessEngine记录扩写为209案例或真实LLM长测通过。
+当前验证基线（2026-12-11）为 214 个已发布 bundle 的 214/214 真实 ProcessEngine 投影及 8 类 profile 代表运行；新增 DOC 1_1/DOC 1_2/DOC 2_1/DOC 2_2、RunVplot 与基础 SeasonTarget 均复用本手册现有 `ds_execution_plan` 提示词，无新增门面/schema/参数卡。测试服务必须使用匹配 binary 重启并确认新 snapshot；本轮未执行四例逐一 Agent 旅程或真实 LLM 长测，详情见[当前验证基线](development-status.md#当前验证基线)。
 
-## 2026-12-10 DOC 1_2增量验收要求
-
-新入口为 `Examples/DOCTechNote/1_2.rssbundle`，保留S203单相接地故障、68保护器和77计量器。
-使用匹配binary及新snapshot导入并运行原始两阶段研究，最终电压Parquet应有1170节点；原生门限1e-3。
-未采样Snapshot不要求能量积分输出；不能删除保护或计量器后替代验收。
-上游已完成完整原生及改名搬移门禁；本项目新增案例服务／LLM旅程尚未执行，208/208旧记录保持原口径。
-
-
-后续明确缺陷修复已完成当前210/210案例真实投影和8类profile代表运行，包含上述两个DOC增量；未执行逐案例真实LLM旅程，未重启生产服务。配置卡会按真实阶段展开序列结果并冻结私有选择器；最后的精确验证身份与发布门禁边界见[最新状态](development-status.md#2026-12-10-明确代码缺陷修复与最终回归)。
-
-## 2026-12-10 DOC 2_1新增案例验收要求
-
-新入口为 `Examples/DOCTechNote/2_1.rssbundle`。使用匹配binary及新snapshot，导入并按原始两阶段研究运行；
-保留缺省 `Open Line.10_sw`、68保护器和77计量器，不删除设备或补写源端子来替代验收。
-最终电压Parquet应有1170节点；上游另已核对9个实际DOC开断目标/端子、完整区域与边界相量。
-未采样Snapshot没有能量积分输出，不能将空能量表当成失败；同轮内部动作先后和原生详细日志文本不作相同承诺。
-上游门禁不替代本项目新增案例ProcessEngine／LLM旅程，本轮未执行该消费端验收。
-
-## 2026-12-10 DOC 2_2新增案例验收
-
-新入口 `Examples/DOCTechNote/2_2.rssbundle` 需匹配binary和新snapshot，按原始两阶段运行，保留p105相间故障、
-76保护器和77计量器，不通过改写母线拼写、删除保护或计量器替代验收。最终电压Parquet为1170节点。
-上游门禁另核对35个实际开断及0／0.1秒执行时刻、完整计量区域和边界相量；故障仍启用但隔离，电流为零。
-未采样Snapshot能量表为空，不作积分承诺；同轮内部先后和原生详细EventLog文本不作一致承诺。
-本轮未执行本项目新增案例ProcessEngine／LLM旅程，上游门禁不替代该消费端验收。
-
-
-## 2026-12-11 214案例与新增两例验收
-
-当前214案例的真实投影及8类profile代表运行已通过，新增四例均使用本手册现有 `ds_execution_plan` 提示词。测试服务仍须以匹配binary重启并确认新snapshot；本轮未执行四例逐一Agent旅程，详见[消费端验收记录](development-status.md#2026-12-11-214案例消费端同步验收)。
-
-- RunVplot入口 `EPRITestCircuits/ckt5/RunVplot_ckt5.rssbundle`：保留bundle内有明确来源的官方同字节 `Master.dss` 别名，不把该补充资产解读为任意缺文件自动回退；检查案例声明的完整输入及最终电压。
-- 基础SeasonTarget入口 `Examples/StoCtrl_SeasonTarget/IEEE13NodecktMOD.rssbundle`：保留SeasonRating／SeasonSignal与XYCurve，执行单步Snapshot；没有StorageController／EnergyMeter，不要求季节过载CSV或计量积分。年度 `Run_example.dss` 未发布，不作为本案例的可用运行方式。
-
-DOC 2_1／2_2按前述原始两阶段与完整保护/计量输入要求验收。AOE字段差异已修复并通过完整真实引擎门禁；逐案例Agent、真实LLM和正式部署仍需各自验收。
-
-
-## AOE包字段升级验收
-
-使用当前 `v5.2.1` 服务，上传manifest中模型声明必须为非空有序 `control_models`；只有旧 `models` 或新旧字段并存均应失败且不发布资源。从Agent创建策略包后，下载ZIP核对 `control_models` 与 `aoes/*.csv`，再按实际声明路径读取模型；列表摘要和工具参数仍用 `models` 表示模型列表。旧已发布包可下载原文件，更新应创建新资源并重新绑定，不期待旧包被静默改写或自动恢复执行。
-当前已完成确定性上传/生成/读取回归及真实AOE七变体，记录见[开发状态](development-status.md#2026-12-11-aoe-control_models格式修复)；本节没有将真实LLM对话或人工页面验收记为通过。
+- **DOC 1_1/1_2/2_1/2_2**：使用匹配 binary 和新 snapshot 导入并按原始两阶段研究运行；保留原始保护器/计量器/故障，不删除设备、保护或补写源端子替代验收。1_1 保留 68 保护器、77 计量器与故障，最终 1170 节点；1_2 保留 S203 单相接地故障及 68/77 计数；2_1 保留缺省 `Open Line.10_sw`、68/77 与 9 个实际 DOC 开断目标/端子；2_2 保留 p105 相间故障、76 保护器/77 计量器、35 个实际开断及 0/0.1 秒执行时刻。未采样 Snapshot 没有自动能量样本，空能量/计量表不应当成失败；同轮内部动作先后与原生详细日志文本不作相同承诺。
+- **RunVplot / SeasonTarget**：RunVplot `EPRITestCircuits/ckt5/RunVplot_ckt5.rssbundle` 保留包内有明确来源的官方同字节 `Master.dss` 别名，不表示任意缺文件回退，需检查完整声明输入及最终电压；基础 SeasonTarget `Examples/StoCtrl_SeasonTarget/IEEE13NodecktMOD.rssbundle` 保留 SeasonRating/SeasonSignal 与 XYCurve，仅执行单步 Snapshot（无 StorageController/EnergyMeter，不要求季节过载 CSV 或计量积分），年度 `Run_example.dss` 未发布，不作为可用运行方式。
+- **AOE 包字段升级**：当前 `v5.2.1` 服务上传策略包时 manifest 模型声明必须为非空有序 `control_models`；只有旧 `models` 或新旧并存均应失败且不发布资源。Agent 创建策略包后下载 ZIP 核对 `control_models` 与 `aoes/*.csv`，再按声明路径读取；列表摘要和工具参数仍用 `models` 表示模型列表。旧已发布包可下载原文件，更新需创建新资源并重新绑定，不期待旧包被静默改写或自动恢复执行；真实 LLM 对话/人工页面验收未因此记为通过。

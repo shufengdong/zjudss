@@ -26,12 +26,9 @@ TypeScript、Vite 和 ECharts。仿真及派生分析结果统一保存为 Snapp
 - AOE 策略包管理与 QSTS 绑定；可选 HELICS 多网络研究、运行和统一结果工作台。
 - 功能目录驱动的 Rust、Vitest、Playwright 和真实 LLM provider/tensoreval 发布验收；通过状态以当次报告为准。
 
-引擎与机器目录现已提供 Normal、辐射状、Newton 三种算法的通用 `ds_pf` / `ds_qsts` 入口；本轮已同步目录 fixture、四值算法参数卡、DSS solver 三值、固定门面参数隐藏与通用 QSTS 消费链路。产品的研究发现与参数卡仍以启动时加载的 snapshot 为准，运行服务需用匹配 binary 和资源树重启后生效。入口、默认值、参数优先级与部署验收边界见[引擎算法与产品配置对照](docs/engine-solver-configuration.md)。
+引擎与机器目录提供 Normal、辐射状、Newton 三算法的通用 `ds_pf` / `ds_qsts` 入口，DSS 执行路由、固定门面 `ignoredParameters` 与消费端同步状态见 [引擎算法与产品配置对照](docs/engine-solver-configuration.md)。产品的研究发现与参数卡以启动时加载的 snapshot 为准，资源树更新后需用匹配 binary 重启生效。
 
-2026-12-09 上游资源树新增 CIM IEEE13 和北美低压网 Master／SecPar，官方 bundle 共208个。同日新增单 PV Watt-Var 的显式 Snapshot，沿用静态 Newton 投影；单成员 VARAVAL 和新 QSTS 仍拒绝。同日新增Civanlar原始模型的显式调用方Snapshot，使用专用导入投影并复用40表执行门面。
-上述新增案例的原生数值与搬移门禁已在 eig-rs 通过；zjudss 的可见案例仍取决于已加载 snapshot，
-须使用包含本轮导入修复的匹配引擎重启并验收，不能只更新资源树就宣称服务已接入。
-当前案例范围及验收边界见[引擎配置对照](docs/engine-solver-configuration.md#官方案例资源与导入边界)。
+2026-12-11 验证基线为 214 个已发布 bundle 的 214/214 真实 `ProcessEngine` 投影与 8 类 profile 代表运行；DOC 1_1/1_2/2_1/2_2、RunVplot 与基础 SeasonTarget 均复用既有 `dss_execution`／40 表门面，AOE 策略包使用 `control_models`、Agent bundle 为 `v5.2.1`。实际案例数量由启动 snapshot 动态发现；真实 LLM 旅程、HELICS 与正式部署独立验收，详见 [当前验证基线](docs/development-status.md#当前验证基线)。
 
 ## 目录结构
 
@@ -137,8 +134,7 @@ git diff --check
 ```
 
 逐案例脱敏报告写入 `target/manual-case-journeys/report.json`；失败后由人审阅手册提示词并筛选重跑，不自动让 LLM 改写。
-当前214案例的真实投影与8种profile代表运行通过；案例按启动snapshot动态发现，无需固定修改数量。
-完整引擎门禁已在AOE字段修复后通过；HELICS既有外部阻塞与真实LLM长测独立验收，见[当前验证记录](docs/development-status.md#2026-12-11-aoe-control_models格式修复)。
+当前验证基线与停止边界见 [开发状态](docs/development-status.md#当前验证基线)；HELICS、真实 LLM 长测与正式部署独立验收。
 
 普通 PR 使用 Scripted LLM 和 ScenarioEngine 走生产前后端代码路径；候选发布另以 `LLM_PROVIDER` 选择的真实模型和运行时构建的
 eig-rs 当前默认分支验证外部依赖。测试分层、覆盖率定义和当前数量见
@@ -147,6 +143,7 @@ eig-rs 当前默认分支验证外部依赖。测试分层、覆盖率定义和�
 ## 文档入口
 
 - [开发状态与关键决策](docs/development-status.md)：当前实现、硬边界和已验证结果。
+- [架构决策、踩坑与文档清理记录](docs/ARCHITECTURE_DECISIONS.md)：从历史计划和设计规格提炼的长期决策、约束与教训。
 - [系统架构](docs/architecture.md)：分层、身份、调度、存储和引擎资源机制。
 - [HTTP/SSE 契约](docs/api-design.md)：前后端公共接口的权威说明。
 - [数据库设计](docs/db-design.md)：V4 空库 schema、固定用户、不可变记录和血缘。
@@ -158,49 +155,5 @@ eig-rs 当前默认分支验证外部依赖。测试分层、覆盖率定义和�
 - [自动化集成测试设计](docs/integration-testing-design.md)：功能目录和各测试层职责。
 - [V4 测试人员须知](docs/v4-tester-guide.md)：已部署环境的人工冒烟、完整业务验收、案例提示词和错误归类。
 
-`docs/superpowers/plans/` 保存已经执行的历史实施计划，不作为当前运行契约；发生差异时以上述当前文档
-和代码为准。
-
-同日新增原样 `Examples/ExpControl/Master.dss`：五段Daily／Static共432000步，复用 `dss_execution`／40表执行门面，冻结Newton／exact。完整原生轨迹及搬移验证已由引擎完成；消费端仍须使用匹配binary重启并验收新snapshot。
-
-## 2026-12-10 上游DOC 1_1案例增量
-
-Sparrowzz新增原始 `Examples/DOCTechNote/1_1.dss`，上游现为209个bundle、63个待支持独立入口和576个片段。
-保留68个Relay、77个EnergyMeter及故障，复用 `dss_execution`／40表执行门面，冻结Newton／exact。
-两阶段完整原生门禁及原位／改名搬移已通过，最终1170节点实际Parquet最大归一化复电压误差约1.12e-6。
-详见[引擎发布证据](../eig-rs/sparrowzz/dss/rssbundle/doc_1_1_publication_evidence.md)。
-本项目已有208/208真实ProcessEngine投影记录保持原口径；新增1_1尚需匹配binary重启、发布新snapshot并单独验收，
-不把上游209案例证据改写成消费端209/209已通过。
-
-## 2026-12-10 上游DOC 1_2与自动接入边界
-
-上游Sparrowzz原样新增 `Examples/DOCTechNote/1_2.rssbundle`，当前210个bundle、62个未支持独立入口、576个片段。
-复用既有模型和 `dss_execution`／40表，冻结Newton／exact；Normal／Newton完整原生门禁通过，
-原位／改名搬移Parquet一致，最终1170节点最大归一化复电压误差4.42e-6。
-下一项2_1需要扩展省略Open端子的活动上下文和保护后开断计量区域，按用户指定边界暂停新增案例，2_2未提升。
-见[发布证据](../eig-rs/sparrowzz/dss/rssbundle/doc_1_2_publication_evidence.md)。消费端既有208/208验证口径保留；
-本轮未重启服务、发布消费端snapshot或执行新增案例的ProcessEngine／LLM验收。
-
-2026-12-10后续消费端验证已补齐当前210/210案例投影（含DOC 1_1/1_2）与8类profile代表运行；前述增量段落保留当时记录。真实LLM长测与生产重启未执行，详见[最新验证](docs/development-status.md#2026-12-10-明确代码缺陷修复与最终回归)。
-
-## 2026-12-10 上游DOC 2_1接入
-
-上游Sparrowzz已原样新增 `Examples/DOCTechNote/2_1.rssbundle`，当前211个bundle、61个未支持独立入口、576个片段。
-保留缺省Open、68保护器和77计量器；复用既有模型与40表执行门面，冻结Newton／exact。
-Normal／Newton完整原生门禁、9个实际DOC动作和改名搬移已通过，最终1170节点最大归一化复电压误差1.35e-5。
-见[发布证据](../eig-rs/sparrowzz/dss/rssbundle/doc_2_1_publication_evidence.md)。需匹配本轮修复的binary并重启产生新snapshot；
-本轮未部署或执行消费端新增案例服务／LLM验收，不扩写此前208/208 ProcessEngine记录。2_2未提升。
-
-## 2026-12-10 上游DOC 2_2接入
-
-上游Sparrowzz已原样新增 `Examples/DOCTechNote/2_2.rssbundle`，当前212个bundle、60个未支持独立入口、576个片段。
-保留p105相间故障、76保护器和77计量器，Normal／Newton原生门禁核对35个实际开断及0／0.1秒时刻。
-冻结Newton／exact，最终1170节点最大归一化复电压误差1.47e-6，原位与改名搬移Parquet一致。
-见[发布证据](../eig-rs/sparrowzz/dss/rssbundle/doc_2_2_publication_evidence.md)。需匹配本轮故障绑定与保护重算修复的binary，
-重启产生新snapshot后另行验收；本轮未部署、未执行新增案例服务／LLM验收，不扩写此前208/208记录。
-
-
-## 2026-12-11 214案例消费端同步
-
-当前214/214案例已通过本项目真实ProcessEngine投影，8类profile代表运行通过；相比210案例新增DOC 2_1、DOC 2_2、RunVplot和基础SeasonTarget。运行中的服务须使用匹配binary重启才能加载新snapshot。
-AOE包现已统一为 `control_models`，完整引擎门禁通过；Agent bundle为 `v5.2.1`，显式版本配置须匹配。逐案例真实LLM旅程与正式部署未执行，见[验收与边界](docs/development-status.md#2026-12-11-aoe-control_models格式修复)。
+历史实施计划与设计规格已归档清理，关键决策与踩坑见 [架构决策与文档清理记录](docs/ARCHITECTURE_DECISIONS.md)；
+发生差异时以上述当前文档和代码为准，原计划/规格原文可从 git 历史恢复。

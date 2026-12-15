@@ -1,7 +1,6 @@
 # 引擎算法与产品配置对照
 
-本文记录 2026-12-09 的源码与目录审计及本轮机器合同修复，区分资源树当前合同和 zjudss 已加载 snapshot。产品可发现的门面、可编辑字段、
-合法枚举与结果集合均由本次启动发布的不可变 snapshot 决定；引擎增加函数不会自动注册研究门面。
+本文对照引擎直接调用能力、机器目录与 zjudss 消费端配置合同，区分资源树当前合同和已加载 snapshot。产品可发现的门面、可编辑字段、合法枚举与结果集合均由启动时发布的不可变 snapshot 决定；引擎增加函数不会自动注册研究门面。
 
 ## 引擎直接调用能力
 
@@ -51,10 +50,9 @@ cargo build -p mems --release --no-default-features \
 
 ## 机器合同与消费端同步状态
 
-2026-12-09 审计时发现通用 QSTS 未注册、算法仍是三值敏感枚举、DSS solver 缺少 normal 等缺口；
-本轮已按引擎语义修复：
+以下通用算法、DSS solver 与固定门面合同已按引擎语义同步：
 
-| 合同位置 | 本轮当前状态 |
+| 合同位置 | 当前状态 |
 |---|---|
 | `functions.json` / `study_facades.json` | `ds_qsts` 33/34 参数已登记，门面 `id=qsts`、`family=qsts`；完整输入、结果及条件与固定 QSTS 一致 |
 | `dataframes.json` 的通用、execution、sequence `algorithm` 卡 | 四值 `normal\|current_injection\|radial\|newton`，`caseInsensitive=true`；解析去除首尾空白并忽略 ASCII 大小写 |
@@ -66,14 +64,11 @@ cargo build -p mems --release --no-default-features \
 算法字段额外按引擎规则去除首尾空白，不对 solver 应用同样处理。前端与 Agent 搜索、`prepare_study`
 均继续使用服务端 snapshot，不能绕过已加载的合同。
 
-机器目录本轮验证为 33 个 DSA 函数、20 个门面、208 个 bundle、0 个完整性诊断，98 项 Python 测试通过。
-这些结果证明资源树机器合同校验通过，不能据此宣称正在运行的服务已加载新目录或真实发布 lane 已通过。
+机器目录上游审计为 33 个 DSA 函数、20 个门面、0 个完整性诊断，98 项 Python 测试通过；当前案例数量以启动 snapshot 动态发现（2026-12-11 验证基线为 214 个 bundle），不能据此宣称正在运行的服务已加载新目录或真实发布 lane 已通过。
 
 ## 官方案例资源与导入边界
 
-2026-12-09的Sparrowzz资源树包含208个已发布bundle、64个未支持独立入口及576个模型片段。
-本轮新增的CIM与北美低压网三例沿用 `dss_execution` profile，无需新增研究门面；固定参数同时包含
-`solver=newton`、`algorithm=newton`、`line_model=exact`，不能被通用入口的Normal缺省值覆盖。
+Sparrowzz 资源树的官方案例包含 CIM IEEE13、北美低压网 Master/SecPar、单 PV Watt-Var、Civanlar 等入口（历史审计为 208 个已发布 bundle、64 个未支持独立入口、576 个模型片段；当前数量以启动 snapshot 动态发现为准）。CIM 与北美低压网三例沿用 `dss_execution` profile，无需新增研究门面；固定参数同时包含 `solver=newton`、`algorithm=newton`、`line_model=exact`，不能被通用入口的 Normal 缺省值覆盖。
 
 | 官方源入口 | 原生数值验证范围 | 默认相电压目标 |
 |---|---|---|
@@ -106,9 +101,7 @@ IEEE9500及四个DOCTechNote入口仍未发布，不能因底层对象已有部�
 ExpControl完整原始五段已接入，使用 `dss_execution`／`ds_execution_plan`，无新增门面。
 单相动态仅单PV相对中性点、Daily／Static、固定续算步长；PreferQ、电流限幅、零Qmax及其他调度组合拒绝。
 原生对标覆盖432000时点V/I/PQ、25最终节点及五段源／损耗；详见 `expcontrol_publication_evidence.md`。
-本轮引擎运行时投影审计为208启用、0禁用；
-这是上游证据。2026-12-10本项目另完成当前208/208真实ProcessEngine投影及8种profile代表运行；
-实际身份与报告见[开发状态](development-status.md#2026-12-10-新案例消费端同步与真实投影验收)，自然语言完整旅程仍单独验收。
+引擎运行时投影审计（上游证据）为 208 启用、0 禁用；zjudss 消费端当前基线为 214/214 真实 ProcessEngine 投影与 8 类 profile 代表运行，实际身份与报告见[当前验证基线](development-status.md#当前验证基线)。自然语言完整旅程仍单独验收。
 人工长测自动套件已补齐统一执行计划、径向静态潮流和多阶段研究，保留历史入口提示词；真实LLM全量结果仍单独验收，提示词与执行方式见
 [测试手册](v4-tester-guide.md#321-可选的全部案例自然语言长测)。
 
@@ -121,7 +114,7 @@ ExpControl完整原始五段已接入，使用 `dss_execution`／`ds_execution_p
 3. 以真实 Parquet `summary.method` 证明实际算法；通用 QSTS 同时验收投影、轨迹、故障保护与策略结果，
    保留相应组合的拒绝断言。真实 LLM、候选发布和全量回归按各自实际报告记账。
 
-本轮源码与目录同步不表示服务已重启或部署已生效；未执行的服务、真实 binary/snapshot 发布验证不记为通过。
+源码与目录同步不表示服务已重启或部署已生效；未执行的服务、真实 binary/snapshot 发布验证不记为通过。
 
 ## 审计证据
 
@@ -133,82 +126,13 @@ ExpControl完整原始五段已接入，使用 `dss_execution`／`ds_execution_p
   `backend/src/application/study_configuration_policy.rs` 与 `backend/tests/study_configurations.rs` 的
   `generic_algorithm_enum_and_freezing_preserve_explicit_values_and_omission`。
 
-目录验证结果见上文；消费端新增验证以本轮实际命令报告为准。2026-12-04 的既有验证结果保留在
-[开发状态](development-status.md)，其三值合同是历史记录，不替代本轮新合同的部署与产品验收。
+目录验证结果见上文；消费端验证以当次实际报告为准，历史三值合同记录不再作为现行合同，部署与产品验收按当前四值合同执行。
 
-## 2026-12-10 DOC 1_1引擎版本要求
+## 后续案例与停止边界
 
-上游资源树增至209个bundle；新增DOC 1_1复用 `dss_execution`／`ds_execution_plan`，无新增门面。
-需包含Relay DebugTrace批量下放、未采样Snapshot完整身份区域、故障工作点和原生ExecutionProfile几何默认修复的binary。
-发布参数固定Newton／exact。可选 `zone_policy=native_snapshot` 仅单步、无计量采样的Snapshot，
-只支持Reset／只读ZoneList；Take、Save、自动采样及负荷调整拒绝。普通静态／纯PSA几何默认保持既有合同。
-已有208/208消费端投影记录不扩写为209/209；新增案例须在匹配引擎和新snapshot上验收。
+2026-12-10/12-11 上游资源从 208 增至 214 个发布 bundle（数量随启动 snapshot 动态发现）：DOC 1_1、DOC 1_2、DOC 2_1、DOC 2_2、RunVplot 与基础 SeasonTarget 均复用 `dss_execution`／40 表／`ds_execution_plan` 与 Newton/exact，无新增研究门面、schema 字段或参数卡；消费端以 214/214 真实 ProcessEngine 投影与 8 类 profile 代表运行验收（见[当前验证基线](development-status.md#当前验证基线)）。
 
-## 2026-12-10 DOC 1_2资源增量
-
-上游现为210个bundle，新增1_2沿用1_1匹配引擎、既有40表执行门面和Newton／exact冻结参数。
-不增加新求解器、profile或schema；Snapshot未自动计量采样，空能量输出符合原始合同。
-2_1涉及省略Open端子与保护后的开断计量边界，仍拒绝，不应通过改写源或删除计量绕过。
-消费端须使用匹配binary并重启产生新snapshot，既有208/208验证记录不自动覆盖新增案例。
-
-
-2026-12-10后续消费端验证已覆盖当前210/210案例及8类profile代表运行，包含DOC 1_1与1_2。执行输入树现已保留冻结Parquet字节，不再运行前覆盖line_model或重写列。此前增量段落保留历史口径；实际snapshot/binary及完整门禁边界见[最新状态](development-status.md#2026-12-10-明确代码缺陷修复与最终回归)。
-
-## 2026-12-10 DOC 2_1匹配引擎要求
-
-上游资源增至211个bundle。新增2_1仍为 `dss_execution`／40表，冻结Newton／exact，无新profile或schema字段。
-必须使用包含本轮活动端子下放、开断计量区域、DOC分闸后重算及公开端口电压修复的tensoreval，
-不能只复制资源沿用旧binary。缺省端子的未知控制/模式上下文仍拒绝，原始源不改写。
-分闸后重算本轮仅验证无故障、无复杂控制的本地DOC被动矩阵Snapshot；不扩大混合保护或复杂故障合同。
-native_snapshot仍只允许未采样单步Snapshot及Reset/ZoneList，Take／Save／自动采样和负荷调整拒绝。
-
-## 2026-12-10 DOC 2_2匹配引擎要求
-
-上游资源增至212个bundle；新增2_2仍为 `dss_execution`／40表，冻结Newton／exact，无新profile或schema字段。
-引擎须包含故障母线引用规范绑定及相间故障保护重算修复；仅复制资源沿用旧binary会在p105／P105绑定处失败，
-或只执行首批28个开断而缺少后续7个。正式门禁为35个实际动作、目标／端子和相对0／0.1秒时刻。
-新增重算准入仅限被动矩阵Event Snapshot、单个从0投入且无退出的永久同母线LL故障，
-本地全端子单次DOC／确定时限过流保护；Current还须无相／地曲线和非零瞬时定值，其余组合保留既有开断前工作点合同。
-不扩大Fuse/Recloser、复杂控制、其他故障或外部策略组合。
-未采样Snapshot的Take／Save／自动采样和积分限制保持；保护时刻不等同原生Snapshot时钟推进。
-
-## 2026-12-10 Transmission候选能力边界
-
-本轮没有新binary或bundle，上游仍212个发布入口。Transmission两入口尚无activeactor的无损ExecutionStudy映射，
-完整A-Diakoptics还需要分区编排和可运行原生研究参考；首Snapshot虽可通过CLI，原生在100次迭代后未收敛。
-Generator Model 3已有单Snapshot Newton能力，不能继续以历史Model 3拒绝解释完整案例未接入。
-不通过忽略Actor设置、截段或改变原生算法／容差来声称官方完整研究通过；后续应单独设计Actor研究合同及对标。
-
-
-## 2026-12-10 剩余入口扫描与运行边界
-
-上游60项复扫没有发布新bundle，资源数量保持212；6项linked成功均不含Circuit bootstrap，不能作为独立网络执行。
-RunVplot补官方主文件别名、SeasonTarget季节映射是下一轮优先验证方向，尚未通过正式数值与发布门禁；
-Storage已有器件模型不等于InvControl DRC／VoltWatt已覆盖Storage，Celso仅Compile／CalcV也不能代替有控制的实际Solve。
-VCCS／WindGen／DynamicEq越过Monitor首阻断后仍有模型缺口；Actor完整研究不能由串行忽略或截首Solve代替。
-IEEE118／9500及NCIM Kundur在固定原生环境尚无收敛参考。不要把补充诊断副本的成功转成受支持案例或更改默认求解器。
-见[60项证据及顺序](../../eig-rs/sparrowzz/dss/rssbundle/remaining60_scan_20261210.md)。本轮无新引擎配置或部署要求。
-
-
-## 2026-12-10 新增两例与季节设置范围
-
-上游资源增至214个bundle，RunVplot和基础SeasonTarget均复用dss_execution／40表与Newton／exact，无新schema字段。
-RunVplot包内显式补充同字节官方主文件别名，不表示引擎会替任意输入寻找缺失主文件。
-基础SeasonTarget须使用包含SeasonRating／SeasonSignal合法值校验、跨Clear保留和单步Snapshot范围检查的匹配tensoreval；
-复制新资源沿用旧binary仍会拒绝这两个设置。允许范围仅无StorageController／EnergyMeter的单步Snapshot，原生季节过载CSV不生成。
-年度完整轨迹存在储能即时动作与调压延时动作的共同采样／取消顺序缺口，继续拒绝；没有发布年度默认8760或全局季节储能映射。
-见[基础案例与年度停止证据](../../eig-rs/sparrowzz/dss/rssbundle/season_base_publication_evidence.md)。没有新增服务配置或部署验收声明。
-
-## 2026-12-10 Celso仍未发布
-
-上游保持214个发布案例；Celso模型的路径／调用方研究／PV诊断开关小修候选虽可执行，
-完整线路端口的近零PQ在固定门限下仍失败，原生自身端口残差也触及该量级。
-相关候选已撤回，没有新增求解器参数、活动DataPath支持、PV debugtrace准入或发布引擎要求。
-不要把诊断副本、节点电压通过或临时可运行bundle计为新增受支持案例；后续需数值稳定性／参考精度专项。
-见[停止证据](../../eig-rs/sparrowzz/dss/rssbundle/celso_recheck_evidence.md)。本轮无服务配置或部署变更。
-
-
-## 2026-12-11 214案例消费端验证
-
-当前214个bundle均经真实ProcessEngine投影验证，8类profile代表运行通过，实际snapshot与binary身份见[开发状态](development-status.md#2026-12-11-214案例消费端同步验收)。新增四例均复用 `dss_execution`／40表／`ds_execution_plan`，无需新增门面、schema字段或参数卡；生产案例数量仍由启动snapshot决定。
-匹配引擎已具备DOC动作／故障处理和基础季节设置所需能力；AOE策略包已同步为 `control_models`，当前binary的完整引擎门禁通过，见[修复记录](development-status.md#2026-12-11-aoe-control_models格式修复)。年度SeasonTarget、Celso和Transmission停止边界保持上文记录。
+- **DOC 1_1/1_2/2_1/2_2**：需包含 Relay DebugTrace、未采样 Snapshot 完整身份区域、故障工作点、原生 ExecutionProfile 几何默认、活动端子/开断计量区域/分闸重算/公开端口电压、故障母线大小写规范绑定及相间故障保护重算修复的匹配 binary。`zone_policy=native_snapshot` 仅允许单步、无计量采样的 Snapshot 及 Reset/只读 ZoneList，拒绝 Take/Save/自动采样和负荷调整；2_2 重算仅限被动矩阵 Event Snapshot、单个从0投入且无退出的永久同母线 LL 故障、本地全端子单次 DOC/确定时限过流保护（Current 还须无相/地曲线及非零瞬时定值），其余组合保留既有开断前工作点合同，不扩大 Fuse/Recloser、复杂控制、其他故障或外部策略。
+- **RunVplot / SeasonTarget**：RunVplot 只在隔离输入包补充同字节官方主文件别名，不表示引擎自动修复任意缺失入口；基础 SeasonTarget 需要含 SeasonRating/SeasonSignal 合法值校验、跨 Clear 保留和单步 Snapshot 范围检查的匹配 binary，仅允许无 StorageController/EnergyMeter 的单步 Snapshot（不生成原生季节过载 CSV）。年度跨控制器控制队列（储能即时动作、调压延时、重采样取消）未闭合，继续拒绝，不发布年度默认 8760/全局季节储能映射。
+- **Transmission / Celso / 剩余入口**：Transmission 缺无损 activeactor/ExecutionStudy 映射，首 Snapshot 原生 100 次迭代未收敛，不能忽略 Actor、截段或改变算法/容差；Celso 路径/BatchEdit 小修候选仍因线路端口近零 PQ 固定门限与原生残差失败，已撤回，不作为新增案例；60 项复扫中 linked 成功均无 Circuit bootstrap，Storage InvControl DRC/VoltWatt、VCCS/WindGen/DynamicEq、IEEE118/9500/NCIM 等仍因模型缺口或无收敛参考保持未支持。
+- **上游证据**：见 `../../eig-rs/sparrowzz/dss/rssbundle/` 下 [剩余60项扫描](../../eig-rs/sparrowzz/dss/rssbundle/remaining60_scan_20261210.md)、[SeasonTarget 基础与年度停止](../../eig-rs/sparrowzz/dss/rssbundle/season_base_publication_evidence.md)、[Celso 复核](../../eig-rs/sparrowzz/dss/rssbundle/celso_recheck_evidence.md)、[Transmission 复核](../../eig-rs/sparrowzz/dss/rssbundle/transmission_recheck_evidence.md) 及 DOC/RunVplot 发布证据。

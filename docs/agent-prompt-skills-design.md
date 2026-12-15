@@ -154,14 +154,14 @@ V4 动态目录基础已经实现：`functions.json=2`、`study_facades.json=2`�
 
 `StudyPlanningService::search/get` 与 `StudyConfigurationService` 直接查询当前 snapshot 的门面注册表。显式函数选择、配置创建/切换及旧 `plan` 中显式 Newton/辐射状偏好均保留原算法；只有旧 `auto` 可按拓扑推荐。
 候选较多时向用户展示目录中的 `differences`。通用 `ds_pf` / `ds_qsts` 可用 Normal/current_injection 检索；
-**产品能力以当前 snapshot 目录为准**。本轮机器目录与 fixture 已同步 `normal|current_injection|radial|newton`，
+**产品能力以当前 snapshot 目录为准**。当前机器目录与 fixture 已同步 `normal|current_injection|radial|newton`，
 服务端去除算法值首尾空白并忽略 ASCII 大小写，通用静态与 QSTS 入口省略时使用 Normal，绑定模板则先保留源值。
 完整参数更新可删除该字段，以 `userOverrides.algorithm=null` 冻结删除状态，静态 `ds_pf` 因此使用 Normal；
 保留模板值属于显式传参，清空不恢复模板值。DSS 执行入口的省略值另可继承 DSS settings。
 DSS execution/sequence 的 `para.solver` 已同步 `normal|radial|newton`，忽略 ASCII 大小写但不去除首尾空白，
 缺省保持省略；normal/radial 强制对应算法并拒绝冲突，旧 newton 是可配合 Normal 或 Newton 的兼容矩阵路由。
 无 solver 且显式 algorithm=radial 时走辐射状；其余按显式参数、DSS 源设置、Normal 默认值依次选择。
-通用 QSTS 已登记完整输入、结果和条件；本轮同步 Agent v5 技能与 manifest，明确通用 QSTS 的策略绑定、冻结、
+通用 QSTS 已登记完整输入、结果和条件；当前 Agent v5 技能与 manifest 同步其策略绑定、冻结、
 投影、轨迹与保护合同，固定 QSTS 的 algorithm 参数由 ignoredParameters 隐藏。新增函数不自动新增工具或授权。
 schema顶层defaults的有效值参加内部schema hash，并沿继承/side schema/门面身份传递；公共DTO仍不输出内部defaults字段。
 有序多阶段研究按实际stage实例化选择项并冻结私有Data selector，Agent只提交卡片中精确的阶段结果ID；
