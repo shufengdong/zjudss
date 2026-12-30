@@ -22,11 +22,8 @@ pub(crate) async fn run_command(
     retained_limit: usize,
     monitored_result_dir: Option<(&Path, OutputLimits)>,
 ) -> Result<ProcessOutcome, AdapterError> {
-    let directories = monitored_result_dir.map(|(path, limits)| MonitoredDirectory {
-        path,
-        limits,
-        report: false,
-    });
+    let directories =
+        monitored_result_dir.map(|(path, limits)| MonitoredDirectory::Results { path, limits });
     run_command_monitored(command, retained_limit, directories.as_slice()).await
 }
 
@@ -69,7 +66,7 @@ pub(crate) async fn run_command_monitored(
     let stderr_task = tokio::spawn(capture_stream(stderr, retained_limit));
     let cleanup_target = directories
         .iter()
-        .map(|directory| directory.path.to_path_buf())
+        .map(|directory| directory.path().to_path_buf())
         .collect();
     let mut guard = ProcessGroupGuard::new(pid, cleanup_target);
 

@@ -1,7 +1,7 @@
 //! `psa-helics-parquet-v1` 独立 adapter。
 //!
 //! 与 tensoreval 的 `SimEngine` 保持分离；tool/handler/application 不得直接
-//! 启动 `psa-helics-federate`。
+//! 启动 `tensoreval-helics`。
 
 mod contract;
 mod process;

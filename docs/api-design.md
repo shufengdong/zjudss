@@ -283,6 +283,8 @@ DSS execution/sequence 的 `para.solver` 接受 `normal|radial|newton`，忽略 
 Struct 差异按 JSON 数值语义比较，`50` 与 `50.0` 不产生虚假的用户覆盖。旧的 selector-only `struct_edit` 只有在来源资源仍
 存活、同 session/schema 且 lineage 合法时才折叠出候选集；否则仍作为真实候选参与消歧。
 
+当前 `execution_inputs.para.result_steps` 按目录生成普通 Struct 参数卡，接受 `final`（缺省）和 `all`，区分大小写。V14 暂态交接和动态岛结果使用当前独立 schemaRef，`gfm_owners` 只属于 V14 动态 `island_status`；前奏交接和普通执行结果仍使用其各自 schema。
+
 Data 输入的 mapping 只接受源列到目标列的受控映射。服务端按目标 schema 转换为 Snappy Parquet，经统一上传发布
 事务创建 `sourceKind=mapping` 的新普通资源，并冻结源资源 ID、目标 schema 和映射血缘；不会修改源资源。结果集合
 必须有序、唯一、属于门面且满足 fixed/minimum/conditional 约束。AOE `strategy` 输入不要求普通资源即可确认；绑定策略包后
@@ -520,6 +522,8 @@ Z5 新增受控多网络研究配置路由；所有请求按当前用户与会�
 | `PUT` | `/api/cosim-studies/{id}` | 整体更新配置；过期 revision 返回 409 `cosim_revision_stale` |
 | `DELETE` | `/api/cosim-studies/{id}?expectedRevision=` | 取消未确认配置 |
 | `POST` | `/api/cosim-studies/{id}/confirm` | 校验完整输入并冻结为 confirmed |
+
+模板来自实际启动加载的 `dss/helics/catalog.json` 应用案例；上游 `examples.json` 另登记原生运行变体及开发资源，其条目不自动增加模板 ID。
 
 配置包含 `engineKind=psa_helics`、模板/snapshot ID、每个网络的
 `federateId`/角色/model version、Data 资源绑定、`study.time`、PCC 连接和结果选择。

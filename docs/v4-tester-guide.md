@@ -465,8 +465,8 @@ ExpControl新增入口为 `Examples/ExpControl/Master.rssbundle`，原样五段D
 
 ## 案例与 AOE 资源验收说明
 
-当前验证基线（2026-12-11）为 214 个已发布 bundle 的 214/214 真实 ProcessEngine 投影及 8 类 profile 代表运行；新增 DOC 1_1/DOC 1_2/DOC 2_1/DOC 2_2、RunVplot 与基础 SeasonTarget 均复用本手册现有 `ds_execution_plan` 提示词，无新增门面/schema/参数卡。测试服务必须使用匹配 binary 重启并确认新 snapshot；本轮未执行四例逐一 Agent 旅程或真实 LLM 长测，详情见[当前验证基线](development-status.md#当前验证基线)。
+当前引擎投影数量及代表运行证据见 [开发状态](development-status.md#当前验证基线)。2026-12-11 新增 DOC 1_1/DOC 1_2/DOC 2_1/DOC 2_2、RunVplot 与基础 SeasonTarget 均复用本手册现有 `ds_execution_plan` 提示词，无新增门面/schema/参数卡。测试服务必须使用匹配 binary 重启并确认新 snapshot；本轮未执行四例逐一 Agent 旅程或真实 LLM 长测，详情见[当前验证基线](development-status.md#当前验证基线)。
 
 - **DOC 1_1/1_2/2_1/2_2**：使用匹配 binary 和新 snapshot 导入并按原始两阶段研究运行；保留原始保护器/计量器/故障，不删除设备、保护或补写源端子替代验收。1_1 保留 68 保护器、77 计量器与故障，最终 1170 节点；1_2 保留 S203 单相接地故障及 68/77 计数；2_1 保留缺省 `Open Line.10_sw`、68/77 与 9 个实际 DOC 开断目标/端子；2_2 保留 p105 相间故障、76 保护器/77 计量器、35 个实际开断及 0/0.1 秒执行时刻。未采样 Snapshot 没有自动能量样本，空能量/计量表不应当成失败；同轮内部动作先后与原生详细日志文本不作相同承诺。
 - **RunVplot / SeasonTarget**：RunVplot `EPRITestCircuits/ckt5/RunVplot_ckt5.rssbundle` 保留包内有明确来源的官方同字节 `Master.dss` 别名，不表示任意缺文件回退，需检查完整声明输入及最终电压；基础 SeasonTarget `Examples/StoCtrl_SeasonTarget/IEEE13NodecktMOD.rssbundle` 保留 SeasonRating/SeasonSignal 与 XYCurve，仅执行单步 Snapshot（无 StorageController/EnergyMeter，不要求季节过载 CSV 或计量积分），年度 `Run_example.dss` 未发布，不作为可用运行方式。
-- **AOE 包字段升级**：当前 `v5.2.1` 服务上传策略包时 manifest 模型声明必须为非空有序 `control_models`；只有旧 `models` 或新旧并存均应失败且不发布资源。Agent 创建策略包后下载 ZIP 核对 `control_models` 与 `aoes/*.csv`，再按声明路径读取；列表摘要和工具参数仍用 `models` 表示模型列表。旧已发布包可下载原文件，更新需创建新资源并重新绑定，不期待旧包被静默改写或自动恢复执行；真实 LLM 对话/人工页面验收未因此记为通过。
+- **AOE 包字段升级**：当前 `v5.2.2` 服务上传策略包时 manifest 模型声明必须为非空有序 `control_models`；只有旧 `models` 或新旧并存均应失败且不发布资源。Agent 创建策略包后下载 ZIP 核对 `control_models` 与 `aoes/*.csv`，再按声明路径读取；列表摘要和工具参数仍用 `models` 表示模型列表。旧已发布包可下载原文件，更新需创建新资源并重新绑定，不期待旧包被静默改写或自动恢复执行；真实 LLM 对话/人工页面验收未因此记为通过。

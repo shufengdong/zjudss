@@ -36,6 +36,16 @@
 配置卡选择“未指定”会从有效参数中删除字段并冻结删除覆盖，不会恢复模板值。静态通用入口省略后默认 Normal，
 DSS 执行入口还需结合上表解释源继承。详见 [HTTP/SSE 契约](api-design.md) 的研究配置合同。
 
+### 执行计划时步与 V14 暂态交接
+
+`execution_inputs.para.result_steps` 是区分大小写的枚举，缺省 `final` 交付末步，`all` 保留全部电气时步，流式与权威缓冲执行路径使用同一选择。服务端依据目录默认值和参数卡冻结实际选择；读取结果时应依据实际表的时间、epoch 和稳定键。
+
+V14 的五个交接输入来自同一次成功 Snapshot 前奏及最终检查点。修订 1 允许旧单 Storage 所有者，修订 2 支持多个 Storage，修订 3 增加 PVSystem 运行状态。动态 `gfm_state` 追加 `island`，动态 `island_status` 追加 `gfm_owners`，使用独立 `result_frames.network_dynamic_v14_island_status`；前奏及普通 execution/QSTS 的同名表仍按原十五列合同校验。构网模型 `psa_gfm_approx_v1` 的状态及终止原因按当前目录解释，数值资格以独立证据为准。
+
+`ds_study_sequence` 的阶段准入使用实际 `native_mode`。当前 `psa/src/dsa/parse/dss_import/sequence/import.rs` 的 `registered_transition` 允许 Daily→Harmonic/HarmonicT、HarmonicT→Snapshot/Daily；单次 Harmonic→Snapshot 仍返回 `PSA.DSS.STUDY_SEQUENCE.TRANSITION_UNSUPPORTED`。阶段准入后的活动端子、控制状态及实际检查点仍须通过引擎验证。真实拒绝回归使用独立的显式 Harmonic 研究，避开已登记的 HarmonicT 续接和无关的活动端子诊断。
+
+上游直接调用的 `aoe_workflow`、`ds_pf_batch`、`ds_aoe_snapshot` 和 TSA 入参没有登记在受管研究门面。HIL 的保护、远端控制器和实时循环使用独立 `tensoreval-hil`；HELICS 联合仿真使用 `tensoreval-helics` 的应用 QSTS 合同。当前项目通过目录和已注册工具发现实际可用能力。
+
 ### 二进制能力
 
 `algorithm`、DSS `solver` 与 Native MUMPS/MKL 稀疏后端分别控制算法、执行路由和编译能力。参数不能为缺少后端的
@@ -64,11 +74,11 @@ cargo build -p mems --release --no-default-features \
 算法字段额外按引擎规则去除首尾空白，不对 solver 应用同样处理。前端与 Agent 搜索、`prepare_study`
 均继续使用服务端 snapshot，不能绕过已加载的合同。
 
-机器目录上游审计为 33 个 DSA 函数、20 个门面、0 个完整性诊断，98 项 Python 测试通过；当前案例数量以启动 snapshot 动态发现（2026-12-11 验证基线为 214 个 bundle），不能据此宣称正在运行的服务已加载新目录或真实发布 lane 已通过。
+2026-12-11 历史机器目录审计为 33 个 DSA 函数、20 个门面、0 个完整性诊断，98 项 Python 测试通过。当前案例、门面和 profile 数量以启动 snapshot 动态发现，实际验收身份及报告见 [当前验证基线](development-status.md#当前验证基线)。
 
 ## 官方案例资源与导入边界
 
-Sparrowzz 资源树的官方案例包含 CIM IEEE13、北美低压网 Master/SecPar、单 PV Watt-Var、Civanlar 等入口（历史审计为 208 个已发布 bundle、64 个未支持独立入口、576 个模型片段；当前数量以启动 snapshot 动态发现为准）。CIM 与北美低压网三例沿用 `dss_execution` profile，无需新增研究门面；固定参数同时包含 `solver=newton`、`algorithm=newton`、`line_model=exact`，不能被通用入口的 Normal 缺省值覆盖。
+以下记录对应 2026-12-10 发布审计。Sparrowzz 资源树的官方案例包含 CIM IEEE13、北美低压网 Master/SecPar、单 PV Watt-Var、Civanlar 等入口（历史审计为 208 个已发布 bundle、64 个未支持独立入口、576 个模型片段；当前数量以启动 snapshot 动态发现为准）。CIM 与北美低压网三例沿用 `dss_execution` profile，无需新增研究门面；固定参数同时包含 `solver=newton`、`algorithm=newton`、`line_model=exact`，不能被通用入口的 Normal 缺省值覆盖。
 
 | 官方源入口 | 原生数值验证范围 | 默认相电压目标 |
 |---|---|---|
@@ -94,14 +104,13 @@ Civanlar原始声明模型在显式Snapshot请求下使用 `project_dss_snapshot
 非enabled后写仍返回 `PSA.DSS.EXECUTION.STATE_REPLAY_ORDER_UNREPRESENTABLE`。
 执行计划按源位置处理启停与后写enabled覆盖，单execution profile仍拒绝独立启停生命周期。
 LineCode快照保留仅覆盖无单位纯序分量且无复制／几何历史的组合；未支持引用不降级为默认值。
-IEEE9500及四个DOCTechNote入口仍未发布，不能因底层对象已有部分支持就推断完整入口可执行。
+该次审计时 IEEE9500 及四个 DOCTechNote 入口尚未发布；DOC 的后续接入见下文 12 月 11 日历史记录。完整入口支持以当前发布清单为准。
 
-上游证据位于所配置 `SPARROWZZ_DIR/dss/rssbundle` 下的 `README.md`、
-`cim_ieee13_publication_evidence.md`、`lv_north_american_publication_evidence.md`、`wattvar_singleton_publication_evidence.md`、`civanlar_snapshot_publication_evidence.md` 及对应JSON。
+上游证据已归档至 [馈线与微网](../../eig-rs/sparrowzz/dss/rssbundle/docs/evidence/feeders.md)、[PV 控制与限流](../../eig-rs/sparrowzz/dss/rssbundle/docs/evidence/pv-controls.md) 及 [机器证据索引](../../eig-rs/sparrowzz/dss/rssbundle/docs/evidence-files.md)。
 ExpControl完整原始五段已接入，使用 `dss_execution`／`ds_execution_plan`，无新增门面。
 单相动态仅单PV相对中性点、Daily／Static、固定续算步长；PreferQ、电流限幅、零Qmax及其他调度组合拒绝。
-原生对标覆盖432000时点V/I/PQ、25最终节点及五段源／损耗；详见 `expcontrol_publication_evidence.md`。
-引擎运行时投影审计（上游证据）为 208 启用、0 禁用；zjudss 消费端当前基线为 214/214 真实 ProcessEngine 投影与 8 类 profile 代表运行，实际身份与报告见[当前验证基线](development-status.md#当前验证基线)。自然语言完整旅程仍单独验收。
+原生对标覆盖432000时点V/I/PQ、25最终节点及五段源／损耗；详见上述 PV 控制主题记录中的 ExpControl 证据。
+该次引擎运行时投影审计为 208 启用、0 禁用；当前 zjudss 消费端验收见 [当前验证基线](development-status.md#当前验证基线)。自然语言完整旅程仍单独验收。
 人工长测自动套件已补齐统一执行计划、径向静态潮流和多阶段研究，保留历史入口提示词；真实LLM全量结果仍单独验收，提示词与执行方式见
 [测试手册](v4-tester-guide.md#321-可选的全部案例自然语言长测)。
 
@@ -128,11 +137,11 @@ ExpControl完整原始五段已接入，使用 `dss_execution`／`ds_execution_p
 
 目录验证结果见上文；消费端验证以当次实际报告为准，历史三值合同记录不再作为现行合同，部署与产品验收按当前四值合同执行。
 
-## 后续案例与停止边界
+## 2026-12-11 历史案例与停止边界
 
 2026-12-10/12-11 上游资源从 208 增至 214 个发布 bundle（数量随启动 snapshot 动态发现）：DOC 1_1、DOC 1_2、DOC 2_1、DOC 2_2、RunVplot 与基础 SeasonTarget 均复用 `dss_execution`／40 表／`ds_execution_plan` 与 Newton/exact，无新增研究门面、schema 字段或参数卡；消费端以 214/214 真实 ProcessEngine 投影与 8 类 profile 代表运行验收（见[当前验证基线](development-status.md#当前验证基线)）。
 
 - **DOC 1_1/1_2/2_1/2_2**：需包含 Relay DebugTrace、未采样 Snapshot 完整身份区域、故障工作点、原生 ExecutionProfile 几何默认、活动端子/开断计量区域/分闸重算/公开端口电压、故障母线大小写规范绑定及相间故障保护重算修复的匹配 binary。`zone_policy=native_snapshot` 仅允许单步、无计量采样的 Snapshot 及 Reset/只读 ZoneList，拒绝 Take/Save/自动采样和负荷调整；2_2 重算仅限被动矩阵 Event Snapshot、单个从0投入且无退出的永久同母线 LL 故障、本地全端子单次 DOC/确定时限过流保护（Current 还须无相/地曲线及非零瞬时定值），其余组合保留既有开断前工作点合同，不扩大 Fuse/Recloser、复杂控制、其他故障或外部策略。
 - **RunVplot / SeasonTarget**：RunVplot 只在隔离输入包补充同字节官方主文件别名，不表示引擎自动修复任意缺失入口；基础 SeasonTarget 需要含 SeasonRating/SeasonSignal 合法值校验、跨 Clear 保留和单步 Snapshot 范围检查的匹配 binary，仅允许无 StorageController/EnergyMeter 的单步 Snapshot（不生成原生季节过载 CSV）。年度跨控制器控制队列（储能即时动作、调压延时、重采样取消）未闭合，继续拒绝，不发布年度默认 8760/全局季节储能映射。
 - **Transmission / Celso / 剩余入口**：Transmission 缺无损 activeactor/ExecutionStudy 映射，首 Snapshot 原生 100 次迭代未收敛，不能忽略 Actor、截段或改变算法/容差；Celso 路径/BatchEdit 小修候选仍因线路端口近零 PQ 固定门限与原生残差失败，已撤回，不作为新增案例；60 项复扫中 linked 成功均无 Circuit bootstrap，Storage InvControl DRC/VoltWatt、VCCS/WindGen/DynamicEq、IEEE118/9500/NCIM 等仍因模型缺口或无收敛参考保持未支持。
-- **上游证据**：见 `../../eig-rs/sparrowzz/dss/rssbundle/` 下 [剩余60项扫描](../../eig-rs/sparrowzz/dss/rssbundle/remaining60_scan_20261210.md)、[SeasonTarget 基础与年度停止](../../eig-rs/sparrowzz/dss/rssbundle/season_base_publication_evidence.md)、[Celso 复核](../../eig-rs/sparrowzz/dss/rssbundle/celso_recheck_evidence.md)、[Transmission 复核](../../eig-rs/sparrowzz/dss/rssbundle/transmission_recheck_evidence.md) 及 DOC/RunVplot 发布证据。
+- **上游证据**：见 [当前发布清单](../../eig-rs/sparrowzz/dss/rssbundle/docs/README.md) 和 [12 月发布与复核记录](../../eig-rs/sparrowzz/dss/rssbundle/docs/history/publication-2026-12.md)，详细机器证据见 [索引](../../eig-rs/sparrowzz/dss/rssbundle/docs/evidence-files.md)。

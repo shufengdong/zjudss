@@ -2,7 +2,7 @@
 //! Z7：当前 sparrowzz 发布资源 + 真实发行二进制的全案例旅程。
 //!
 //! 发现全部已发布 QSTS 案例，逐例执行 project→命名输入 validate→run→
-//! 5 类 Parquet 结果→replay，并检查 monolithic comparison。
+//! 5 类 Parquet 结果、联邦接受时步与角色终态、模型/执行身份和 replay。
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -129,14 +129,45 @@ async fn published_cases_project_validate_run_and_replay() {
                 case.case_id
             );
         }
-        let comparison: serde_json::Value =
-            serde_json::from_slice(&fs::read(report_dir.join("comparison.json")).unwrap()).unwrap();
+        // Current production QSTS runs publish accepted-state evidence. The
+        // independent monolithic reference comparison is an upstream development test.
+        let read_report = |relative: &str| -> serde_json::Value {
+            serde_json::from_slice(&fs::read(report_dir.join(relative)).unwrap()).unwrap()
+        };
+        let tick_count = case
+            .tick_count
+            .expect("QSTS template must declare tick count");
+        let run_report = read_report("run-report.json");
+        assert_eq!(run_report["case_id"], case.case_id);
+        assert_eq!(run_report["last_accepted_tick"], tick_count - 1);
+        let roles = run_report["roles"].as_array().unwrap();
+        assert_eq!(roles.len(), case.networks.len() + 2);
+        for role in roles {
+            assert_eq!(role["success"], true, "{role}");
+            assert_eq!(role["exit_code"], 0, "{role}");
+            assert_eq!(role["last_accepted_tick"], tick_count - 1, "{role}");
+        }
+        let accepted = read_report("replay.json");
         assert_eq!(
-            comparison["passed"],
-            serde_json::json!(true),
-            "{}",
-            case.case_id
+            accepted["accepted_ticks"],
+            serde_json::json!((0..tick_count).collect::<Vec<_>>())
         );
+        let manifest = read_report("manifest.json");
+        let evidence = read_report("report/evidence.json");
+        assert_eq!(evidence["schema_version"], 2);
+        assert_eq!(manifest["tick_count"], tick_count);
+        for field in ["model_hash", "execution_hash"] {
+            let hash = evidence[field].as_str().expect("QSTS evidence identity");
+            assert!(hash.len() == 64 && hash.bytes().all(|byte| byte.is_ascii_hexdigit()));
+            assert_eq!(evidence[field], manifest[field]);
+        }
+        assert_eq!(evidence["source_lock"], manifest["source_lock"]);
+        let coupling = run
+            .datasets
+            .iter()
+            .find(|dataset| dataset.name == "coupling_status")
+            .unwrap();
+        assert_eq!(coupling.metadata.row_count, u64::from(tick_count));
         let replay = engine.replay(&report_dir).await.expect("replay");
         assert_eq!(
             replay["matched"],

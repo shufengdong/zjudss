@@ -2258,6 +2258,55 @@ async fn dss_execution_and_sequence_solver_cards_preserve_omission_and_reject_wh
             .clone();
         assert!(baseline.get("solver").is_none());
         baseline["line_model"] = json!("exact");
+        if function == "ds_execution_plan" {
+            assert_eq!(baseline["result_steps"], "final");
+            let mut values = baseline.clone();
+            values["result_steps"] = json!("all");
+            configuration = app
+                .state
+                .study_configuration_service
+                .update_struct(
+                    &user,
+                    configuration.id,
+                    "para",
+                    UpdateStudyStructRequest {
+                        expected_revision: configuration.revision,
+                        values: values.clone(),
+                    },
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                configuration
+                    .inputs
+                    .iter()
+                    .find(|input| input.input_id == "para")
+                    .unwrap()
+                    .struct_card
+                    .as_ref()
+                    .unwrap()
+                    .values["result_steps"],
+                "all"
+            );
+            for invalid in ["ALL", " all ", "invalid"] {
+                values["result_steps"] = json!(invalid);
+                let error = app
+                    .state
+                    .study_configuration_service
+                    .update_struct(
+                        &user,
+                        configuration.id,
+                        "para",
+                        UpdateStudyStructRequest {
+                            expected_revision: configuration.revision,
+                            values: values.clone(),
+                        },
+                    )
+                    .await
+                    .unwrap_err();
+                assert_eq!(error.code(), "struct_values_invalid");
+            }
+        }
         for solver in ["normal", "RADIAL", "newton"] {
             let mut values = baseline.clone();
             values["solver"] = json!(solver);

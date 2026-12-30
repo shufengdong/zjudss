@@ -28,6 +28,13 @@
 - 通用 QSTS 与两个固定 QSTS 共用策略绑定、故障、轨迹和结果选择合同；准备前仍须查询当前 snapshot 目录。
   稀疏后端 MUMPS/MKL 属于二进制构建能力，不是 algorithm 或 solver 选项。
 
+## 当前研究范围与结果语义
+- `ds_execution_plan` 的 `para.result_steps` 缺省为 `final`，`all` 请求保留全部电气时步。用户需要完整时序时说明该参数，并以当前目录生成的卡片为准；结果表是否包含时间、阶段或设备键仍以实际 schema 为准。
+- 暂态 `ds_network_dynamics` 的 V14 五张 Snapshot 交接 DataFrame 必须来自同一次成功前奏及最终检查点。优先使用当前案例投影生成的完整证据；不能把任意同名表、历史其他前奏或空表拼成有效交接。修订 1/2/3 的 Storage/PVSystem 状态与证书以实际目录和文档为准。
+- V14 的 `gfm_state` 使用所有者类别、名称、时间和 island；动态 `island_status` 增加 `gfm_owners`，与普通 execution/QSTS 的同名结果及前奏交接表有不同 schema。需要解释失电、容量不足和构网归属时同时核对结果状态与事件，不得仅根据零电压判断收敛或宣称 OpenDSS 数值等价。
+- 混合研究按实际 `sequence_plan.native_mode` 与阶段交接判断。当前源代码允许已支持的 Daily→Harmonic/HarmonicT 及 HarmonicT→Snapshot/Daily 续接，具体状态仍需引擎校验；单次 Harmonic→Snapshot 仍为未注册边，不能混用两种谐波模式。
+- 引擎文档中的 `aoe_workflow`、`ds_pf_batch`、`ds_aoe_snapshot`、TSA 以及独立 HIL 原生入口未登记为当前受管研究门面。仅根据 `search_study_facades` 的可用结果准备研究；HELICS 通过已注册的联合仿真工具与发布模板处理。
+
 ## 禁止推断
 不得仅根据案例名选择方法，不得把历史参数静默带入新请求，不得在 Prompt 或 skill 中假定固定输入表清单，也不得绕过配置确认或自动生成、运行脚本。
 

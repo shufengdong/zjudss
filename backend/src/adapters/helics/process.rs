@@ -1,4 +1,4 @@
-//! `psa-helics-federate` 的独立进程适配器。
+//! `tensoreval-helics` 的独立进程适配器。
 //!
 //! 每次 project/validate/run 都通过受控参数启动同一个发行二进制；result-dir 只
 //! 接受 Snappy Parquet，report-dir 保存运行清单与诊断。进程组由共享 control
@@ -16,7 +16,7 @@ use tokio::process::Command;
 use super::contract::{HelicsCapabilities, binary_sha256, ensure_binary, functional_probe};
 use super::result_contract::ResultContract;
 use crate::adapters::process::control::{ProcessOutcome, run_command, run_command_monitored};
-use crate::adapters::process::monitor::{MonitoredDirectory, scan_report_limits};
+use crate::adapters::process::monitor::{MonitoredDirectory, ScanPhase, scan_report_limits};
 use crate::adapters::process::{OutputLimits, validate_outputs};
 use crate::adapters::{
     AdapterError, CapturedStream, EngineDatasetOutput, ErrorCategory, InspectOutcome,
@@ -312,15 +312,13 @@ impl CosimEngine for HelicsProcessEngine {
             &mut command,
             self.config.process_output_max_bytes,
             &[
-                MonitoredDirectory {
+                MonitoredDirectory::Results {
                     path: &spec.result_dir,
                     limits: self.config.output_limits,
-                    report: false,
                 },
-                MonitoredDirectory {
+                MonitoredDirectory::Report {
                     path: &spec.report_dir,
                     limits: self.config.report_limits,
-                    report: true,
                 },
             ],
         )
@@ -329,7 +327,11 @@ impl CosimEngine for HelicsProcessEngine {
             let _ = std::fs::remove_dir_all(&spec.result_dir);
             return Err(exit_error(&outcome));
         }
-        scan_report_limits(&spec.report_dir, self.config.report_limits)?;
+        scan_report_limits(
+            &spec.report_dir,
+            self.config.report_limits,
+            ScanPhase::Final,
+        )?;
         let validated = validate_outputs(&spec.result_dir, self.config.output_limits)?;
         let manifest_path = spec.report_dir.join("project-manifest.json");
         let manifest = read_manifest(&manifest_path)?;
@@ -489,15 +491,13 @@ impl CosimEngine for HelicsProcessEngine {
             &mut command,
             self.config.process_output_max_bytes,
             &[
-                MonitoredDirectory {
+                MonitoredDirectory::Results {
                     path: &spec.result_dir,
                     limits: self.config.output_limits,
-                    report: false,
                 },
-                MonitoredDirectory {
+                MonitoredDirectory::Report {
                     path: &spec.report_dir,
                     limits: self.config.report_limits,
-                    report: true,
                 },
             ],
         )
@@ -506,7 +506,11 @@ impl CosimEngine for HelicsProcessEngine {
             let _ = std::fs::remove_dir_all(&spec.result_dir);
             return Err(exit_error(&outcome));
         }
-        scan_report_limits(&spec.report_dir, self.config.report_limits)?;
+        scan_report_limits(
+            &spec.report_dir,
+            self.config.report_limits,
+            ScanPhase::Final,
+        )?;
         let mut validated = validate_outputs(&spec.result_dir, self.config.output_limits)?;
         let manifest_path = spec.report_dir.join("result-manifest.json");
         let manifest = read_manifest(&manifest_path)?;
@@ -937,7 +941,7 @@ fn bounded(value: &str) -> String {
         text.push('…');
     }
     if text.trim().is_empty() {
-        "psa-helics-federate 执行失败".to_string()
+        "tensoreval-helics 执行失败".to_string()
     } else {
         text
     }

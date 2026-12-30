@@ -496,6 +496,52 @@ fn docs_is_not_a_case_and_new_case_is_discovered() {
 }
 
 #[test]
+fn native_example_inventory_does_not_publish_additional_templates() {
+    let fixture = Fixture::new("native-examples");
+    let original =
+        HelicsResourceSnapshot::load(&fixture.sparrowzz(), &fixture.capabilities).unwrap();
+    let root = fixture.helics();
+    fs::create_dir_all(root.join("ev_grid_control/managed")).unwrap();
+    fs::create_dir_all(root.join("tools")).unwrap();
+    fs::write(
+        root.join("ev_grid_control/managed/case.toml"),
+        "native example",
+    )
+    .unwrap();
+    fs::write(root.join("ev_grid_control/expected.json"), "{}").unwrap();
+    fs::write(
+        root.join("examples.json"),
+        serde_json::to_vec(&json!({
+            "schema_id":"psa-helics.examples", "schema_version":1,
+            "support_dirs":["tools"], "support_files":["ev_grid_control/expected.json"],
+            "examples":[{"id":"ev_managed", "case_dir":"ev_grid_control/managed"}]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let mut snapshot =
+        HelicsResourceSnapshot::load(&fixture.sparrowzz(), &fixture.capabilities).unwrap();
+    assert_eq!(snapshot.id, original.id);
+    assert_eq!(snapshot.cases, original.cases);
+    snapshot.publish(&fixture.root.join("data")).unwrap();
+    assert!(!snapshot.root.join("examples.json").exists());
+    assert!(!snapshot.root.join("ev_grid_control").exists());
+    assert!(!snapshot.root.join("tools").exists());
+    let mut loaded =
+        HelicsResourceSnapshot::load(&fixture.sparrowzz(), &fixture.capabilities).unwrap();
+    fs::write(root.join("case_a/undeclared.json"), "{}").unwrap();
+    assert!(loaded.publish(&fixture.root.join("data")).is_err());
+    fs::remove_file(root.join("case_a/undeclared.json")).unwrap();
+    fs::create_dir_all(root.join("unregistered")).unwrap();
+    assert_eq!(
+        HelicsResourceSnapshot::load(&fixture.sparrowzz(), &fixture.capabilities)
+            .unwrap_err()
+            .code(),
+        "helics_catalog_invalid"
+    );
+}
+
+#[test]
 fn catalog_and_directory_must_match_exactly() {
     let fixture = Fixture::new("catalog");
     fs::create_dir_all(fixture.helics().join("ghost")).unwrap();
@@ -551,8 +597,10 @@ fn real_published_resources_load_with_generated_docs() {
     let sparrowzz = std::env::var_os("SPARROWZZ_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| panic!("release_helics_missing:SPARROWZZ_DIR"));
-    let mut capabilities = capabilities();
-    capabilities.capabilities.push("rms".into());
+    let binary = std::env::var_os("PSA_HELICS_BIN")
+        .map(PathBuf::from)
+        .expect("release_helics_missing:PSA_HELICS_BIN");
+    let capabilities = HelicsCapabilities::probe(&binary).expect("real HELICS capabilities");
     let snapshot = HelicsResourceSnapshot::load(&sparrowzz, &capabilities).expect("real resources");
     assert!(snapshot.cases.len() >= 2);
     assert!(

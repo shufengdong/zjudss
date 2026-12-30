@@ -8,6 +8,9 @@ use std::path::{Component, Path};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
+/// 所有运行入口共用的默认 bundle 版本；加载时必须与内嵌 manifest 精确匹配。
+pub const DEFAULT_AGENT_BUNDLE_VERSION: &str = "v5.2.2";
+
 const MANIFEST: &str = include_str!("../../resources/agent/v5/manifest.json");
 const SKILL_INDEX: &str = include_str!("../../resources/agent/v5/skill-index.json");
 const SYSTEM: &str = include_str!("../../resources/agent/v5/system.md");

@@ -49,7 +49,7 @@ EXAMPLE-001 的资源行为回归覆盖投影合同不匹配、原生/受管结�
 
 `case_projection_compatibility.rs` 覆盖旧动态 30 输入/16 结果前缀、当前门面别名的五项尾部扩展、诊断输出后移、
 结果映射、输出身份与顺序、非法字段/扩展/base 的隔离、依赖顺序、循环、ID 冲突和冻结后移除来源的重载。
-目录 ID 只用于查找，允许连字符；函数与输出变量仍须为合法 RSS 符号。真实 `release_engine_cases` 对全部可导入
+目录 ID 只用于查找，允许连字符；函数与输出变量仍须为合法 RSS 符号。多阶段真实负例使用显式单次 Harmonic→Snapshot 的最小 DSS，避免最新引擎已注册的 HarmonicT→Snapshot 续接或活动端子上下文先行拒绝掩盖目标诊断。`engine_resources.rs` 使用更新后的目录夹具验证 execution `result_steps` 默认值与 V14 动态 `island_status.gfm_owners` 的独立 schema；研究配置服务行为测试验证 `final` 默认、`all` 可编辑及非规范值拒绝。真实 `release_engine_cases` 对全部可导入
 案例逐个检查 projector 输出数量/顺序/类型/单位，并运行每个被引用 profile 的代表案例；静态加载通过不能替代此门禁。
 
 SESSION/MESSAGE/SSE/HISTORY 的 V4 行为测试还覆盖：删除 preview 的完整影响统计、过期或变化 token、删除中写入阻断和最小
@@ -241,7 +241,7 @@ V5 审查修复的行为回归覆盖 AOE 策略首次执行与脚本再次运行
 
 当前发布前确定性门禁与历史快照隔离原则如下：
 
-- `scripts/test-release-engine` 使用当前 binary 与只读 `SPARROWZZ_DIR`，要求至少一个 rssbundle、全部可导入案例本次真实 projector 零失败，并对每个被引用 profile 选一个代表运行 `managed.rss`；`scripts/test-release-integration` 使用真实 LLM provider 完成配置/生成/执行/分析/比较/删除旅程；`./scripts/check-functional-coverage --require-release` 核对 release lane。当前验证基线为 214/214 ProcessEngine 投影、8 类 profile 代表运行与 `test-release-engine` 5 目标/43 项通过（含 AOE 七变体与 Agent bundle `v5.2.1`/`aoe-strategy@1.2.1`），实际身份见 [当前验证基线](development-status.md#当前验证基线)。
-- HELICS 发行使用独立 `PSA_HELICS_BIN` 与 `./scripts/test-helics-release`，覆盖适配器结果合同、one-MG 预检/重放、资源快照发布/篡改检测、配置/工作流真实 HTTP 旅程与外部 compose 大小写边界；真实 LLM 与 HELICS 外部阻塞分别验收，不能用本机确定性旅程替代。
-- AOE 合同同步与 V5 审查回归保持：统一策略包 schema/`control_models`、study_facades v2 严格校验、AOE 七变体、策略工具会话隔离与配置卡 revision、比较数据集的冻结复合主键/缺失单位恢复、真实 ProcessEngine 三相比较；旧报告、失败/未运行 lane 不代表当前通过。
+- `scripts/test-release-engine` 使用当前 binary 与只读 `SPARROWZZ_DIR`，要求至少一个 rssbundle、全部可导入案例本次真实 projector 零失败，并对每个被引用 profile 选一个代表运行 `managed.rss`；`scripts/test-release-integration` 使用真实 LLM provider 完成配置/生成/执行/分析/比较/删除旅程；`./scripts/check-functional-coverage --require-release` 核对 release lane。2026-12-30 当前验证基线为 261/261 ProcessEngine 投影、10 类 profile 代表运行与 `test-release-engine` 5 目标/43 项通过（含 AOE 七变体，Agent bundle `v5.2.2`/`study-planning@1.8.0`），实际身份见 [当前验证基线](development-status.md#当前验证基线)。
+- HELICS 发行使用独立 `PSA_HELICS_BIN` 与 `./scripts/test-helics-release`，覆盖适配器结果合同、one-MG 预检/重放、资源快照发布/篡改检测（含 `examples.json` 原生案例与已发布应用模板共存及文件闭包拒绝、运行中临时报告子项改名的竞态及最终扫描拒绝）、配置/工作流真实 HTTP 旅程、所有联邦角色与接受时步、`report/evidence.json` 模型/执行身份与重放，以及外部 compose 大小写边界；2026-12-30 最新源码构建的 HELICS 四目标/26 项通过。真实 LLM 与正式部署分别验收。
+- AOE 合同同步与 V5 审查回归保持：统一策略包 schema/`control_models`、study_facades v2 严格校验、AOE 七变体（基础脚本及模型从 `dss/basic` 读取）、策略工具会话隔离与配置卡 revision、比较数据集的冻结复合主键/缺失单位恢复、真实 ProcessEngine 三相比较；旧报告、失败/未运行 lane 不代表当前通过。
 - 不允许 `skip`、`ignore` 或 manual-only 填补覆盖；真实 LLM 全案例语义长测仅由 `./scripts/test-manual-case-journeys` 显式 opt-in，失败后由人审阅提示词，不自动改写。案例与测试细节见 [V4 部署与发布](v4-deployment.md)、[V4 测试人员须知](v4-tester-guide.md) 与 [引擎算法与产品配置对照](engine-solver-configuration.md)。

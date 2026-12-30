@@ -8,7 +8,7 @@ use diesel::RunQueryDsl;
 use rig::tool::{Tool, ToolContext};
 use tokio::sync::{Mutex, Semaphore};
 use zjudss::adapters::StubEngine;
-use zjudss::agent::knowledge::AgentKnowledge;
+use zjudss::agent::knowledge::{AgentKnowledge, DEFAULT_AGENT_BUNDLE_VERSION};
 use zjudss::application::{
     AnalysisInput, AnalysisInputSource, AnalysisRequest, ArtifactMetadata, CandidateDecision,
     CandidatePurpose, EventWriter, PublishDraftRequest, UploadFile, UploadSourceKind,
@@ -365,7 +365,7 @@ async fn data_resource_tools_list_read_rename_and_promote_owned_session_resource
 
 #[test]
 fn manifest_allowed_tools_equal_runtime_registry() {
-    let knowledge = AgentKnowledge::load_embedded("v5.2.1").unwrap();
+    let knowledge = AgentKnowledge::load_embedded(DEFAULT_AGENT_BUNDLE_VERSION).unwrap();
     let mut manifest = knowledge.manifest.allowed_tools.clone();
     let mut runtime = tools::tool_implementation_names()
         .iter()
@@ -397,7 +397,7 @@ fn manifest_allowed_tools_equal_runtime_registry() {
 
 #[test]
 fn tool_catalog_rejects_a_manifest_tool_without_an_implementation() {
-    let mut knowledge = AgentKnowledge::load_embedded("v5.2.1").unwrap();
+    let mut knowledge = AgentKnowledge::load_embedded(DEFAULT_AGENT_BUNDLE_VERSION).unwrap();
     knowledge
         .manifest
         .allowed_tools

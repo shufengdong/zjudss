@@ -1,8 +1,8 @@
 {
-  "agentBundleVersion": "v5.2.1",
+  "agentBundleVersion": "v5.2.2",
   "engineContractVersion": "tensoreval-parquet-v3",
   "systemSha256": "95e845346dd95e53107f31e4278ec523d8045150f9d90b7f132de06c0ad846ae",
-  "skillIndexSha256": "166342e426f7e92caa295d5be30aea204ccda1c0b5ada653d1fbfa2d8e0a2f83",
+  "skillIndexSha256": "35e4ff26a03f99ccd2a06357b7c433db7dc05e016c16f49355de2e23ffb9abed",
   "allowedTools": [
     "inspect_workspace",
     "read_model_dataframe",

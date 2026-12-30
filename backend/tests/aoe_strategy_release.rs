@@ -64,8 +64,8 @@ struct CaseSpec {
 const CASES: &[CaseSpec] = &[
     CaseSpec {
         id: "aoe_low_voltage_cap_qsts",
-        script: "aoe_low_voltage_cap_qsts.rss",
-        model_dir: "models/aoe_low_voltage_cap",
+        script: "basic/aoe_low_voltage_cap_qsts.rss",
+        model_dir: "basic/aoe_low_voltage_cap",
         strategy_dir: "strategies/low_voltage_cap",
         expected_final_qsts: (2, 9),
         expected_summary: (1, 4, 0),
@@ -76,8 +76,8 @@ const CASES: &[CaseSpec] = &[
     },
     CaseSpec {
         id: "aoe_switch_control_qsts",
-        script: "aoe_switch_control_qsts.rss",
-        model_dir: "models/aoe_switch_control",
+        script: "basic/aoe_switch_control_qsts.rss",
+        model_dir: "basic/aoe_switch_control",
         strategy_dir: "strategies/switch_control",
         expected_final_qsts: (3, 9),
         expected_summary: (1, 5, 0),

@@ -28,7 +28,7 @@ TypeScript、Vite 和 ECharts。仿真及派生分析结果统一保存为 Snapp
 
 引擎与机器目录提供 Normal、辐射状、Newton 三算法的通用 `ds_pf` / `ds_qsts` 入口，DSS 执行路由、固定门面 `ignoredParameters` 与消费端同步状态见 [引擎算法与产品配置对照](docs/engine-solver-configuration.md)。产品的研究发现与参数卡以启动时加载的 snapshot 为准，资源树更新后需用匹配 binary 重启生效。
 
-2026-12-11 验证基线为 214 个已发布 bundle 的 214/214 真实 `ProcessEngine` 投影与 8 类 profile 代表运行；DOC 1_1/1_2/2_1/2_2、RunVplot 与基础 SeasonTarget 均复用既有 `dss_execution`／40 表门面，AOE 策略包使用 `control_models`、Agent bundle 为 `v5.2.1`。实际案例数量由启动 snapshot 动态发现；真实 LLM 旅程、HELICS 与正式部署独立验收，详见 [当前验证基线](docs/development-status.md#当前验证基线)。
+2026-12-30 验收基线为 261/261 个案例的真实投影、10 类 profile 代表运行、43 项普通引擎发布门禁和 26 项 HELICS 发布门禁全部通过。Agent bundle 为 `v5.2.2`。实际案例数量由启动 snapshot 动态发现，验证身份及待验收项目参见 [当前验证基线](docs/development-status.md#当前验证基线)。
 
 ## 目录结构
 
@@ -80,7 +80,7 @@ cp .env.example .env
 # 必填：TENSOREVAL_BIN、SPARROWZZ_DIR，以及所选 provider 的 LLM 配置
 # DeepSeek：LLM_PROVIDER=deepseek、DEEPSEEK_API_KEY
 # 百炼：LLM_PROVIDER=bailian、LLM_MODEL、BAILIAN_API_KEY、BAILIAN_BASE_URL
-# 可选：AGENT_BUNDLE_VERSION（缺省 v5.2.1）、DATABASE_URL、DATA_DIR 等
+# 可选：AGENT_BUNDLE_VERSION（缺省 v5.2.2）、DATABASE_URL、DATA_DIR 等
 cargo run --release
 ```
 

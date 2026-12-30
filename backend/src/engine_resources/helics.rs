@@ -3,16 +3,17 @@
 //! 该快照与 tensoreval 的 `EngineResourceSnapshot` 完全独立：只在配置
 //! `PSA_HELICS_BIN` 时加载，校验 HELICS docs catalog、已发布案例和发行二进制能力，
 //! 并按本次实际读取字节发布不可变身份。文档不是案例；案例发现必须与 catalog
-//! 精确一致。
+//! 精确一致，另行登记的原生示例和开发资源不参与应用快照。
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
 use super::EngineResourceError;
+use super::helics_tree::{collect_relative, safe_join, validate_relative, verify_catalog_root};
 use crate::adapters::helics::HelicsCapabilities;
 
 const HELICS_ENGINE_KIND: &str = "psa_helics";
@@ -650,27 +651,7 @@ fn load_cases(
             root: case_root,
         });
     }
-    let mut discovered = BTreeSet::new();
-    for entry in fs::read_dir(root).map_err(EngineResourceError::io)? {
-        let entry = entry.map_err(EngineResourceError::io)?;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if name == "docs" || name == "catalog.json" || name == "README.md" {
-            continue;
-        }
-        if !entry.file_type().map_err(EngineResourceError::io)?.is_dir() {
-            return Err(EngineResourceError::new(
-                "helics_catalog_invalid",
-                format!("发布根出现未声明文件：{name}"),
-            ));
-        }
-        discovered.insert(name);
-    }
-    if discovered != declared.iter().map(|value| (*value).to_owned()).collect() {
-        return Err(EngineResourceError::new(
-            "helics_catalog_invalid",
-            format!("catalog 与实际案例目录不一致：catalog={declared:?} actual={discovered:?}"),
-        ));
-    }
+    verify_catalog_root(root, &declared)?;
     cases.sort_by(|left, right| left.case_id.cmp(&right.case_id));
     Ok(cases)
 }
@@ -856,75 +837,6 @@ fn verify_case_files(case_root: &Path, manifest: &CaseManifest) -> Result<(), En
                 declared.difference(&actual).collect::<Vec<_>>()
             ),
         ));
-    }
-    Ok(())
-}
-
-fn collect_relative(
-    root: &Path,
-    directory: &Path,
-    files: &mut BTreeSet<String>,
-) -> Result<(), EngineResourceError> {
-    for entry in fs::read_dir(directory).map_err(EngineResourceError::io)? {
-        let entry = entry.map_err(EngineResourceError::io)?;
-        let file_type = entry.file_type().map_err(EngineResourceError::io)?;
-        let path = entry.path();
-        if file_type.is_dir() {
-            collect_relative(root, &path, files)?;
-        } else if file_type.is_file() {
-            let relative = path
-                .strip_prefix(root)
-                .map_err(|error| {
-                    EngineResourceError::new("helics_path_invalid", error.to_string())
-                })?
-                .to_string_lossy()
-                .replace('\\', "/");
-            files.insert(relative);
-        } else {
-            return Err(EngineResourceError::new(
-                "helics_path_invalid",
-                format!("资源树只允许普通文件/目录：{}", path.display()),
-            ));
-        }
-    }
-    Ok(())
-}
-
-fn safe_join(root: &Path, relative: &str) -> Result<PathBuf, EngineResourceError> {
-    validate_relative(relative)?;
-    let path = root.join(relative);
-    let canonical = path.canonicalize().map_err(|error| {
-        EngineResourceError::new(
-            "helics_path_invalid",
-            format!("{} 不可用：{error}", path.display()),
-        )
-    })?;
-    let canonical_root = root
-        .canonicalize()
-        .map_err(|error| EngineResourceError::new("helics_path_invalid", error.to_string()))?;
-    if !canonical.starts_with(&canonical_root) {
-        return Err(EngineResourceError::new(
-            "helics_path_invalid",
-            format!("{relative} 逃逸资源根"),
-        ));
-    }
-    Ok(canonical)
-}
-
-fn validate_relative(path: &str) -> Result<(), EngineResourceError> {
-    if path.is_empty() || path.contains('\\') || Path::new(path).is_absolute() {
-        return Err(EngineResourceError::new(
-            "helics_path_invalid",
-            format!("非法相对路径：{path}"),
-        ));
-    }
-    for component in Path::new(path).components() {
-        if !matches!(component, Component::Normal(_)) {
-            return Err(EngineResourceError::new(
-                "helics_path_invalid",
-                format!("非法相对路径：{path}"),
-            ));
-        }
     }
     Ok(())
 }

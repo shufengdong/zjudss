@@ -2,7 +2,7 @@
 
 use serde::Serialize;
 
-use crate::agent::knowledge::{AgentKnowledge, KnowledgeError};
+use crate::agent::knowledge::{AgentKnowledge, DEFAULT_AGENT_BUNDLE_VERSION, KnowledgeError};
 use crate::api::{RouteContract, route_manifest};
 use crate::application::{MESSAGE_TYPES, charting::VISUALIZATION_KINDS};
 
@@ -252,7 +252,7 @@ pub struct ContractManifest {
 
 /// 从权威注册表构造合同 manifest，并验证嵌入式 Agent 工具清单。
 pub fn contract_manifest() -> Result<ContractManifest, KnowledgeError> {
-    let knowledge = AgentKnowledge::load_embedded("v5.2.1")?;
+    let knowledge = AgentKnowledge::load_embedded(DEFAULT_AGENT_BUNDLE_VERSION)?;
     let mut skill_ids = knowledge
         .skill_index()
         .map(|skill| skill.id.clone())

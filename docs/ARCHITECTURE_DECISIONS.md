@@ -27,7 +27,7 @@
 - **背景**：V3 中模型、脚本与运行共享旧生命周期，`para` 等参数表与模型表耦合，难以表达独立数据资源、运行冻结输入和血统；同时保留旧协议迁移会扩大双写、双读和兼容测试面。
 - **选择**：V4 是空库直接切换版本，不迁移也不兼容 V3 持久化数据；对象明确分为**可变草稿 → 不可变模型版本**、**独立 Data/Struct 数据资源**和**不可变脚本 → 运行/结果数据集/分析派生**。模型表进入草稿，显式发布后冻结版本并自动激活；负荷预测、频谱、计划、`para` 等作为独立数据资源按稳定 ID 管理；脚本创建不运行，运行冻结当时的模型版本、资源、engine contract、Agent bundle/skills 与输入快照。
 - **替代方案**：为 V3 持久化做迁移层/双读协议（否决：状态与血缘语义不同，兼容层会长期污染 V4 边界）；把 `para` 继续并入模型版本（否决：数据资源无法独立替换、分析、复用或提升）。
-- **理由/约束**：V4 初始迁移建立完整空库 schema，后续只叠加增量迁移；模型/资源/结果正文均为 Snappy Parquet artifact，数据库只保存元数据、hash、schema、状态和血缘；已发布对象不可变，更新通过新版本、新资源或显式 replacement 血缘表达；V4 运行合同与 Agent bundle 版本相互独立（例如 V4 合同配 `v5.2.1` bundle 是正常情况）。模型的规范表示是一组 `{tableName, Snappy Parquet artifact, schema, rowCount, contentHash}`，源文件只是导入介质（普通数据资源保留来源 artifact 以支持重放/替换/审计）；草稿采用 copy-on-reference，读取/写入/查询绑定 `(expectedDraftId, expectedRevision)`，冲突返回 `draft_revision_conflict`，发布在事务内计算按表名排序的规范 content hash、写 publish receipt、清 draft 并自动激活，内容重复复用既有版本，删除后同内容可获得新 ID。
+- **理由/约束**：V4 初始迁移建立完整空库 schema，后续只叠加增量迁移；模型/资源/结果正文均为 Snappy Parquet artifact，数据库只保存元数据、hash、schema、状态和血缘；已发布对象不可变，更新通过新版本、新资源或显式 replacement 血缘表达；V4 运行合同与 Agent bundle 版本相互独立（例如 V4 合同配 `v5.2.2` bundle 是正常情况）。模型的规范表示是一组 `{tableName, Snappy Parquet artifact, schema, rowCount, contentHash}`，源文件只是导入介质（普通数据资源保留来源 artifact 以支持重放/替换/审计）；草稿采用 copy-on-reference，读取/写入/查询绑定 `(expectedDraftId, expectedRevision)`，冲突返回 `draft_revision_conflict`，发布在事务内计算按表名排序的规范 content hash、写 publish receipt、清 draft 并自动激活，内容重复复用既有版本，删除后同内容可获得新 ID。
 - **来源**：`2026-10-26-independent-data-resources-design.md`、`2026-10-27-v4-independent-data-resources-managed-studies.md`、V2/V3 历史计划与规格（均已归档，原文可从 git 历史恢复）。
 
 ### ADR-02 资源身份与命名
@@ -97,7 +97,7 @@
 ### ADR-10 对话 Agent：工具权限、按需知识与当前结果直接 RSS 分析
 
 - **背景**：单靠 Prompt 约束权限会导致越权修改/发布/执行；常驻整套引擎文档会让上下文膨胀且过时；用户要求基于当前仿真结果做分析时，如果 Agent 只汇报 schema 或只读截断数据，会产生虚假分析或静默漏算。
-- **选择**：`backend/resources/agent/v5/manifest.json` 的 `allowedTools` 是工具暴露集合、顺序和权限的唯一权威；启动时校验 system/skill-index 文件 hash、skill `requiredTools`、工具名唯一，并将 manifest 与 Rust 私有静态构造器 catalog 双向核对，缺实现/额外实现/重复实现均阻止启动；`AgentKnowledge` 只加载 manifest 声明的工具并在运行时执行 skill gate 与请求授权门禁。生产 bundle `v5.2.1` 有 36 个工具、6 个按需 skill；对话 Agent 不能 `create_script`、确认导入/案例、激活历史版本、删除版本/结果、直接启动普通仿真或创建图表；`publish_model_version` 需当前 request message 开头明确肯定发布授权且本轮 `inspect_workspace` 的 draft ref 与 `expectedDraft` 完全一致。引擎知识仅启动时从 snapshot 建索引，Agent 先 `search_engine_docs` 再按 section ID 读取片段；结果分析 `read_result_dataset` 最多 100 行/32 列/64 KiB JSON，完整数据条件用 `assert_all`，List 列用严格非空/等长/锁步 `explode`；active 模型与 dataset 混用必须同精确版本，版本切换返回 `active_model_changed`。每轮注入服务端生成的 `currentResultContext`（当前用户/会话最近 20 条运行中最新成功且仍有存活 dataset 的运行，最多 64 KiB、每 dataset 32 列、文本 256 字符、显式裁剪标志，不读行、不暴露路径）；自然语言结果分析工具 `run_result_analysis` 的 `intent` 是独立的 1..=1000 Unicode 字符审计字符串，不参与脚本；每条用户消息最多 4 次分析调用（含预检失败），对话总轮次 12。
+- **选择**：`backend/resources/agent/v5/manifest.json` 的 `allowedTools` 是工具暴露集合、顺序和权限的唯一权威；启动时校验 system/skill-index 文件 hash、skill `requiredTools`、工具名唯一，并将 manifest 与 Rust 私有静态构造器 catalog 双向核对，缺实现/额外实现/重复实现均阻止启动；`AgentKnowledge` 只加载 manifest 声明的工具并在运行时执行 skill gate 与请求授权门禁。生产 bundle `v5.2.2` 有 36 个工具、6 个按需 skill；对话 Agent 不能 `create_script`、确认导入/案例、激活历史版本、删除版本/结果、直接启动普通仿真或创建图表；`publish_model_version` 需当前 request message 开头明确肯定发布授权且本轮 `inspect_workspace` 的 draft ref 与 `expectedDraft` 完全一致。引擎知识仅启动时从 snapshot 建索引，Agent 先 `search_engine_docs` 再按 section ID 读取片段；结果分析 `read_result_dataset` 最多 100 行/32 列/64 KiB JSON，完整数据条件用 `assert_all`，List 列用严格非空/等长/锁步 `explode`；active 模型与 dataset 混用必须同精确版本，版本切换返回 `active_model_changed`。每轮注入服务端生成的 `currentResultContext`（当前用户/会话最近 20 条运行中最新成功且仍有存活 dataset 的运行，最多 64 KiB、每 dataset 32 列、文本 256 字符、显式裁剪标志，不读行、不暴露路径）；自然语言结果分析工具 `run_result_analysis` 的 `intent` 是独立的 1..=1000 Unicode 字符审计字符串，不参与脚本；每条用户消息最多 4 次分析调用（含预检失败），对话总轮次 12。
 - **替代方案**：把工具权限只写在 system prompt（否决：不可强制、易漂移）；常驻引擎文档或把全量结果塞进上下文（否决：容量与安全）；从已有 schema 推断后不执行分析（否决：用户明确要求结果时不可用说明代替执行）；允许任意阈值线/点标记等不存在的图表能力（否决：虚假承诺）。
 - **理由/约束**：所有工具只接收稳定资源 ID、受控 spec、expected revision/patch 与文本，不接受路径/URL/SQL/命令/任意图表 option；跨会话资源统一 `not_found`；旧 `v4` bundle 保留历史但不作为当前生产默认；manifest/工具/skill 变更必须同步版本、hash 与测试，不能关闭 hash 校验。
 - **来源**：`2026-10-25-study-intent-planning-design.md`、`2026-11-02-managed-study-conversation-order-design.md`、`2026-11-03-managed-study-ai-explanation-design.md`、`2026-11-05-agent-tool-knowledge-maintainability-design.md`、`2026-11-13-current-result-natural-language-analysis-design.md`、`2026-11-13-result-analysis-intent-string-design.md`、`2026-11-14-conversation-agent-direct-rss-analysis-design.md`。
@@ -165,6 +165,13 @@
 - **替代方案**：在前端/Agent 硬编码函数名或字段规则（否决：目录与引擎升级会静默失效）；把未知 catalog 字段/版本降级兼容（否决：可能误解释条件或结果映射）；为通过门禁放宽资源 loader/断言（否决：掩盖真实外部兼容性问题）。
 - **理由/约束**：上游资源更新后必须用匹配 binary 重启发布新 snapshot，既有运行保留冻结身份；真实引擎/LLM/HELICS/部署分别验收，不因文档/静态校验通过而宣称运行证据；历史迭代中曾出现 AOE `models`/`control_models` 漂移、V13 原生结果前缀与受管结果映射不一致、HELICS compose 大写母线 ID 失败等，均通过真实 red-green 回归与 catalog 同步修复，后续变更须沿用相同契约测试。
 - **来源**：`2026-10-24-dynamic-eig-rs-resources-design.md`、`2026-11-06-dynamic-v13-projection-contract-design.md`、`2026-11-10-unbounded-engine-execution-design.md`、`2026-12-02-aoe-contract-sync.md`、`2026-12-02-projection-contract-compatibility.md`、`2026-12-02-v5-review-fixes.md`。
+
+**2026-12-30 引擎资源目录升级补充**
+
+- **选择**：继续消费现有 `tensoreval-parquet-v3` 和现有 catalog schema 版本。新增 Struct 字段、动态结果及案例 profile 由实际目录及 schema hash 描述。冻结旧资源身份保留，启动重载当前目录。
+- **选择**：HELICS 上游的 `examples.json` 登记原生研究入口与开发支持资源，`catalog.json` 登记可供本项目使用的应用案例。加载和发布共同核验共享根中的登记路径，逐个验证并冻结应用案例完整文件闭包；原生示例的变化不影响应用快照身份。新原生 CLI 名称为 `tensoreval-helics`，配置变量沿用 `PSA_HELICS_BIN`。
+- **监控约束**：新版 HELICS 原生运行会删除握手文件及原子改名报告暂存项，运行中报告扫描只容忍子项 `NotFound` 竞态。报告根及最终扫描仍严格验证，软链接、特殊文件、大小/数量超限继续拒绝。
+- **理由**：上游新增主配、分层、RMS 与 HIL 能力各有独立执行合同。由已验证的机器目录和已注册工具决定应用可执行范围，避免把原生案例入口或说明文档当作受管门面、资源 ID 或执行授权。
 
 ## 3. 踩坑与不变量
 

@@ -716,7 +716,8 @@
         "enabled": "bool",
         "open_dss_status": "str",
         "cvr_watts": "f64",
-        "cvr_vars": "f64"
+        "cvr_vars": "f64",
+        "dynamic_snapshot_operating_point": "str"
       },
       "defaults": {
         "model": "constant_power"
@@ -938,6 +939,14 @@
             "required": false,
             "nullable": true,
             "unit": "not_applicable"
+          },
+          {
+            "name": "dynamic_snapshot_operating_point",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "可选、可为null的严格JSON String，恰含有限逐分支p_nom、q_nom，两列表长度等于端口分支数，单位W/var。仅控制Snapshot初始负荷和首帧输出；表中p_nom/q_nom仍为动态运行点，第一拍切换；旧缺列保持原行为。不得以固定Daily倍率倒算。"
           }
         ],
         "stableKeys": [
@@ -1966,11 +1975,36 @@
       "optional": {
         "configuration": "str",
         "kva": "f64",
-        "spectrum": "str"
+        "spectrum": "str",
+        "enabled": "bool",
+        "pu_rs": "f64",
+        "pu_xs": "f64",
+        "pu_rr": "f64",
+        "pu_xr": "f64",
+        "pu_xm": "f64",
+        "slip": "f64",
+        "max_slip": "f64",
+        "h": "f64",
+        "d": "f64",
+        "slip_option": "str",
+        "daily": "str",
+        "yearly": "str",
+        "duty": "str"
       },
       "defaults": {
         "configuration": "DELTA",
-        "kva": "1.2 * abs(kw)"
+        "kva": "1.2 * abs(kw)",
+        "enabled": true,
+        "pu_rs": 0.0053,
+        "pu_xs": 0.106,
+        "pu_rr": 0.007,
+        "pu_xr": 0.12,
+        "pu_xm": 4.0,
+        "slip": 0.007,
+        "max_slip": 0.1,
+        "h": 1.0,
+        "d": 1.0,
+        "slip_option": "variableslip"
       },
       "contract": {
         "kind": "model",
@@ -2035,6 +2069,118 @@
             "required": false,
             "nullable": true,
             "unit": "not_applicable"
+          },
+          {
+            "name": "enabled",
+            "dtype": "bool",
+            "required": false,
+            "nullable": false,
+            "unit": "not_applicable",
+            "description": "省略时启用；显式false的行不构建设备。"
+          },
+          {
+            "name": "pu_rs",
+            "dtype": "f64",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "定子标幺电阻，有限非负。"
+          },
+          {
+            "name": "pu_xs",
+            "dtype": "f64",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "定子标幺电抗，有限非负。"
+          },
+          {
+            "name": "pu_rr",
+            "dtype": "f64",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "转子标幺电阻，有限正值。"
+          },
+          {
+            "name": "pu_xr",
+            "dtype": "f64",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "转子标幺电抗，有限非负。"
+          },
+          {
+            "name": "pu_xm",
+            "dtype": "f64",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "励磁标幺电抗，有限正值。"
+          },
+          {
+            "name": "slip",
+            "dtype": "f64",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "有符号滑差，绝对值不得超过max_slip。"
+          },
+          {
+            "name": "max_slip",
+            "dtype": "f64",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "有限正滑差上限。"
+          },
+          {
+            "name": "h",
+            "dtype": "f64",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "惯性常数，有限非负。"
+          },
+          {
+            "name": "d",
+            "dtype": "f64",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "阻尼系数，有限非负。"
+          },
+          {
+            "name": "slip_option",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "fixedslip/fixed或variableslip/variable，忽略ASCII大小写及首尾空白。"
+          },
+          {
+            "name": "daily",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "日曲线引用；空字符串或NONE表示未绑定。"
+          },
+          {
+            "name": "yearly",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "年曲线引用；空字符串或NONE表示未绑定。"
+          },
+          {
+            "name": "duty",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "短周期曲线引用；空字符串或NONE表示未绑定。"
           }
         ],
         "stableKeys": [
@@ -2055,7 +2201,12 @@
           "psa/src/dsa/parse/devices.rs"
         ],
         "shape": "uniform"
-      }
+      },
+      "constraints": [
+        "kv、kva有限且大于0；kw有限且非零。",
+        "必须恰有三个互异端子，仅支持WYE和DELTA。",
+        "机器参数依照psa/src/dsa/parse/motor.rs读取；显式无效数值不能用默认值替代。"
+      ]
     },
     "transformer_winding": {
       "note": "Use the exact schema emitted by import_dss; winding identity, connection, tap and ratings must match transformer and impedance rows.",
@@ -2359,6 +2510,9 @@
         "i_angle": "list<f64>"
       },
       "optional": {
+        "model": "str",
+        "rms_dynamics": "str",
+        "waveform_dynamics": "str",
         "frequency_hz": "f64",
         "scan_type": "str",
         "spectrum": "str",
@@ -2367,8 +2521,16 @@
         "terminal_map2": "list<str>"
       },
       "defaults": {
+        "model": "independent",
         "frequency_hz": "network base_frequency_hz"
       },
+      "enums": {
+        "model": [
+          "independent",
+          "voltage_controlled"
+        ]
+      },
+      "description": "model 缺列或为 null 时保持旧的 independent 独立相量源。voltage_controlled 表示稳态电压控制电流源，仅接纳一相或三相；i_magnitude 为已换算的每相安培值，i_angle 必须全为 0，bus2、terminal_map2 和 spectrum 必须为空。每个非零相电压 V 下的注入为 I=i_magnitude*V/|V|；零幅值在任意电压下均注入 0，非零幅值遇到零电压时拒绝。该模型不提供孤岛相角参考； rms_dynamics 为可省略、可为 null 的 String 列；非 null 值为 VoltageControlledRmsDynamics 的严格 JSON，不接纳未知字段，必须包含 rated_current_a、base_voltage_v、sample_frequency_hz、max_current_pu、voltage_tau_s、current_tau_s、denominator、numerator。额定电流、电压、采样频率和两个时间常数均须有限且严格为正；max_current_pu 有限且非负，其与额定电流的乘积须有限；系数均有限，数组非空且等长，denominator[0] 必须严格等于 1，不自动归一化。只允许 model=voltage_controlled 绑定；省略或 null 不改变旧独立源与稳态本构。 RMS 动态按本相或三相正序电压方向注入，波形动态输出原生六状态；动态模型的端口、保护和外部电源边界分别校验，均不开放失电、孤岛、独立电流源混用、短路或谐波。 waveform_dynamics 为可省略、可为 null 的 String 列；非 null 值为 VoltageControlledWaveformDynamics 的严格 JSON，不接纳未知字段，必须包含 base_voltage_v、sample_frequency_hz、input_x、input_y、output_x、output_y、denominator、numerator。电压基值和采样频率须有限且严格为正；两组 PWL 数组均非空、有限、等长且横坐标严格递增，output_y 须严格递增或递减，单点曲线保留常量语义，input_y 不要求单调；IIR 系数非空、有限、等长且 denominator[0] 严格等于 1。仅允许 model=voltage_controlled，且与 rms_dynamics 互斥；缺列或 null 不改变旧稳态/RMS 输入和序列化。动态执行暂限单个波形设备、单相真实端口和强外部电源，不接纳独立电流源混用、波形保护、失电和孤岛；频率、窗口与内部采样步数另由运行时校验。",
       "contract": {
         "kind": "model",
         "rowCount": "zero_or_more",
@@ -2410,7 +2572,30 @@
             "dtype": "list<f64>",
             "required": true,
             "nullable": false,
-            "unit": "deg"
+            "unit": "rad"
+          },
+          {
+            "name": "model",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable"
+          },
+          {
+            "name": "rms_dynamics",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "rms_dynamics 为可省略、可为 null 的 String 列；非 null 值为 VoltageControlledRmsDynamics 的严格 JSON，不接纳未知字段，必须包含 rated_current_a、base_voltage_v、sample_frequency_hz、max_current_pu、voltage_tau_s、current_tau_s、denominator、numerator。额定电流、电压、采样频率和两个时间常数均须有限且严格为正；max_current_pu 有限且非负，其与额定电流的乘积须有限；系数均有限，数组非空且等长，denominator[0] 必须严格等于 1，不自动归一化。只允许 model=voltage_controlled 绑定；省略或 null 不改变旧独立源与稳态本构。"
+          },
+          {
+            "name": "waveform_dynamics",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "waveform_dynamics 为可省略、可为 null 的 String 列；非 null 值为 VoltageControlledWaveformDynamics 的严格 JSON，不接纳未知字段，必须包含 base_voltage_v、sample_frequency_hz、input_x、input_y、output_x、output_y、denominator、numerator。电压基值和采样频率须有限且严格为正；两组 PWL 数组均非空、有限、等长且横坐标严格递增，output_y 须严格递增或递减，单点曲线保留常量语义，input_y 不要求单调；IIR 系数非空、有限、等长且 denominator[0] 严格等于 1。仅允许 model=voltage_controlled，且与 rms_dynamics 互斥；缺列或 null 不改变旧稳态/RMS 输入和序列化。动态执行暂限单个波形设备、单相真实端口和强外部电源，不接纳独立电流源混用、波形保护、失电和孤岛；频率、窗口与内部采样步数另由运行时校验。"
           },
           {
             "name": "frequency_hz",
@@ -2468,7 +2653,24 @@
           "flat_list_to_matrix",
           "scalar_to_string_list"
         ],
-        "rules": [],
+        "rules": [
+          {
+            "type": "enum",
+            "field": "model",
+            "values": [
+              "independent",
+              "voltage_controlled"
+            ],
+            "caseInsensitive": false
+          },
+          {
+            "type": "mutually_exclusive",
+            "fields": [
+              "rms_dynamics",
+              "waveform_dynamics"
+            ]
+          }
+        ],
         "source": [
           "psa/src/dsa/parse/devices.rs"
         ],
@@ -2526,12 +2728,18 @@
         "open_dss_v_max_pu": "f64",
         "open_dss_status_fixed": "bool",
         "open_dss_q_fixed": "bool",
-        "open_dss_balanced": "bool"
+        "open_dss_balanced": "bool",
+        "dynamic_model": "str",
+        "dynamic_expression": "str"
       },
       "enums": {
         "execution_mode": [
           "CONSTANT_PQ",
           "CONSTANT_PV"
+        ],
+        "dynamic_model": [
+          "OPEN_DSS_BUILTIN_SYNCHRONOUS",
+          "OPEN_DSS_EXPRESSION_SYNCHRONOUS"
         ]
       },
       "contract": {
@@ -2877,6 +3085,21 @@
             "required": false,
             "nullable": true,
             "unit": "not_applicable"
+          },
+          {
+            "name": "dynamic_model",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable"
+          },
+          {
+            "name": "dynamic_expression",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "可选、可为null的String；非null值是严格DynamicExpressionSpec JSON，顶层恰含domain、variables、equations、bindings、outputs，不接纳未知字段。domain仅time；variables为1至256个唯一标识符并决定槽位顺序，原变量及d前缀导数通道名也须唯一，首期拒绝x与dx等通道冲突声明；equations为1至256项{state,expression}，每个state已声明且仅有一个微分式；expression只接纳有限实数、已声明变量与+、-、*、/的标量RPN，每式最多4096词元、工作预算16384，保留原运算顺序。bindings为每个变量恰好一项{variable,source}；source严格为{kind:constant,value:有限f64}、{kind:initial,quantity:p0|q0|edp}或{kind:input,quantity:p|q|vmag|vang|imag|iang|s}。outputs恰含两个不同且有微分式的变量，依次映射速度偏差rad/s和转角rad；其他微分式仅保留导数，不自动积分。非null程序必须与dynamic_model=OPEN_DSS_EXPRESSION_SYNCHRONOUS成对存在；内置模型标签保持OPEN_DSS_BUILTIN_SYNCHRONOUS。DSS变量和绑定标签转小写，数值RPN使用赋值当时的Var环境；直接表入口变量名区分大小写。Initial量分别为初始化注入W、var、内部电势角rad；Input量使用阶段注入W、var、端口V/A/rad及视在功率VA，初始化为0并在首次积分阶段刷新。除零、非有限中间值、预算超限或非法JSON均返回错误；不加载user/shaft DLL。"
           }
         ],
         "stableKeys": [
@@ -2892,12 +3115,36 @@
           "flat_list_to_matrix",
           "scalar_to_string_list"
         ],
-        "rules": [],
+        "rules": [
+          {
+            "type": "enum",
+            "field": "dynamic_model",
+            "values": [
+              "OPEN_DSS_BUILTIN_SYNCHRONOUS",
+              "OPEN_DSS_EXPRESSION_SYNCHRONOUS"
+            ],
+            "caseInsensitive": true,
+            "whenPresent": true
+          },
+          {
+            "type": "conditional_required",
+            "fields": [
+              "dynamic_expression"
+            ],
+            "when": {
+              "field": "dynamic_model",
+              "equals": "OPEN_DSS_EXPRESSION_SYNCHRONOUS",
+              "caseInsensitive": true
+            }
+          }
+        ],
         "source": [
-          "psa/src/dsa/parse/devices.rs"
+          "psa/src/dsa/parse/devices.rs",
+          "psa/src/dsa/dynamics/expression.rs"
         ],
         "shape": "uniform"
-      }
+      },
+      "description": "动态表达式按独立设备保存绑定、变量和预测历史；普通内置动态模型及旧单次Snapshot惰性元数据导入不额外物化dynamic_expression。可选、可为null的String；非null值是严格DynamicExpressionSpec JSON，顶层恰含domain、variables、equations、bindings、outputs，不接纳未知字段。domain仅time；variables为1至256个唯一标识符并决定槽位顺序，原变量及d前缀导数通道名也须唯一，首期拒绝x与dx等通道冲突声明；equations为1至256项{state,expression}，每个state已声明且仅有一个微分式；expression只接纳有限实数、已声明变量与+、-、*、/的标量RPN，每式最多4096词元、工作预算16384，保留原运算顺序。bindings为每个变量恰好一项{variable,source}；source严格为{kind:constant,value:有限f64}、{kind:initial,quantity:p0|q0|edp}或{kind:input,quantity:p|q|vmag|vang|imag|iang|s}。outputs恰含两个不同且有微分式的变量，依次映射速度偏差rad/s和转角rad；其他微分式仅保留导数，不自动积分。非null程序必须与dynamic_model=OPEN_DSS_EXPRESSION_SYNCHRONOUS成对存在；内置模型标签保持OPEN_DSS_BUILTIN_SYNCHRONOUS。DSS变量和绑定标签转小写，数值RPN使用赋值当时的Var环境；直接表入口变量名区分大小写。Initial量分别为初始化注入W、var、内部电势角rad；Input量使用阶段注入W、var、端口V/A/rad及视在功率VA，初始化为0并在首次积分阶段刷新。除零、非有限中间值、预算超限或非法JSON均返回错误；不加载user/shaft DLL。"
     },
     "ibr": {
       "required": {
@@ -2943,6 +3190,8 @@
         "temperature_reference": "f64",
         "temperature_coefficient": "f64",
         "temperature_factor": "f64",
+        "pv_pt_curve": "str",
+        "pv_eff_curve": "str",
         "pv_pt_curve_x": "list<f64>",
         "pv_pt_curve_y": "list<f64>",
         "pv_eff_curve_x": "list<f64>",
@@ -2968,7 +3217,21 @@
         "gfm_locked_source_revision": "str",
         "gfm_retained_native_fields": "list<str>",
         "gfm_i_max": "list<f64>",
-        "gfm_amp_limit_gain": "f64"
+        "gfm_amp_limit_gain": "f64",
+        "dynamic_expression": "str",
+        "dynamic_panel_profile": "str",
+        "open_dss_pv_kva": "f64",
+        "open_dss_pv_pmpp_kw": "f64",
+        "open_dss_pv_q_setpoint_kvar": "f64",
+        "open_dss_pv_q_max_kvar": "f64",
+        "open_dss_pv_q_max_abs_kvar": "f64",
+        "open_dss_pv_p_min_no_vars_pct": "f64",
+        "open_dss_pv_p_min_kvar_max_pct": "f64",
+        "open_dss_pv_cut_in_pct": "f64",
+        "open_dss_pv_cut_out_pct": "f64",
+        "open_dss_pv_pf_nominal": "f64",
+        "open_dss_pv_nominal_state": "str",
+        "dynamic_snapshot_operating_point": "str"
       },
       "enums": {
         "topology": [
@@ -3273,6 +3536,22 @@
             "unit": "not_applicable"
           },
           {
+            "name": "pv_pt_curve",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "PVSystem 的 P-TCurve 原始命名对象身份；与 pv_pt_curve_x/y 一起保留，不能以相同数值数组推断共享关系。缺列或 null 沿用旧无状态插值。 同名对象按名称共享游标；候选采样与取消不提交动作历史，旧表缺列保持兼容。"
+          },
+          {
+            "name": "pv_eff_curve",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "PVSystem 的 EffCurve 原始命名对象身份；与 pv_eff_curve_x/y 一起保留，供同名消费者共享接受点曲线游标。缺列或 null 沿用旧无状态插值。 同名对象按名称共享游标；候选采样与取消不提交动作历史，旧表缺列保持兼容。"
+          },
+          {
             "name": "pv_pt_curve_x",
             "dtype": "list<f64>",
             "required": false,
@@ -3460,6 +3739,118 @@
             "required": false,
             "nullable": true,
             "unit": "not_applicable"
+          },
+          {
+            "name": "dynamic_expression",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "可选、可为null的严格DynamicExpressionSpec JSON String，顶层恰含domain、variables、equations、bindings、outputs；复用Generator的变量/受限标量RPN及资源上限，但逆变器仅Time域、规范三相GFL和一个有微分式的DynOut。bindings每变量恰一项，只接纳有限constant或input quantity=imag|kvdc|mod|vmag，不接纳initial；最多一个mod。每相求导前种入本相电流及旧导数，imag不覆盖该槽，mod按原属性顺序推进PI；不改写表达式系数或退回内置ODE。按设备类别和名称隔离，预测/校正及回滚保存共享变量与逐相积分历史。PV必须与OPEN_DSS_PV_GFL_EXPRESSION成对；Storage必须与OPEN_DSS_STORAGE_GFL_EXPRESSION成对，且以Discharging初始化，不支持Charging/初始Idling、效率曲线、单相、GFM、DLL。普通Snapshot不执行表达式。"
+          },
+          {
+            "name": "dynamic_panel_profile",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "可选、可为null的严格JSON String：base_panel_power_w、time_s、p_multiplier、period_s、interpolation、open_dss_fixed_interval、open_dss_solution_time；仅规范PV/GFL/PQ。固定间隔非UseActual的原生Daily STEP曲线，以绝对时钟的ties-even间隔编号采样后循环；Snapshot使用真实静态电流，预测/校正更新未按交流容量剪裁的Panel功率及限流。非固定曲线、温度时序、P-TCurve/效率曲线组合拒绝。"
+          },
+          {
+            "name": "open_dss_pv_kva",
+            "dtype": "f64",
+            "required": false,
+            "nullable": true,
+            "unit": "kVA",
+            "description": "PV 原始全机视在容量，换算为逐相 SI 量之前的声明；有限且严格为正，不能从 s_max 反推。"
+          },
+          {
+            "name": "open_dss_pv_pmpp_kw",
+            "dtype": "f64",
+            "required": false,
+            "nullable": true,
+            "unit": "kW",
+            "description": "PV 原始全机面板 Pmpp 声明；有限且严格为正，不能从逐相可用功率反推。"
+          },
+          {
+            "name": "open_dss_pv_q_setpoint_kvar",
+            "dtype": "f64",
+            "required": false,
+            "nullable": true,
+            "unit": "kvar",
+            "description": "PV 原始全机 kvar 请求，保留有限带符号值；最后由 pf 选择模式时可为空。"
+          },
+          {
+            "name": "open_dss_pv_q_max_kvar",
+            "dtype": "f64",
+            "required": false,
+            "nullable": true,
+            "unit": "kvar",
+            "description": "PV 原始全机正向无功限额幅值，有限且非负。"
+          },
+          {
+            "name": "open_dss_pv_q_max_abs_kvar",
+            "dtype": "f64",
+            "required": false,
+            "nullable": true,
+            "unit": "kvar",
+            "description": "PV 原始全机吸收无功限额幅值，有限且非负。"
+          },
+          {
+            "name": "open_dss_pv_p_min_no_vars_pct",
+            "dtype": "f64",
+            "required": false,
+            "nullable": true,
+            "unit": "%",
+            "description": "PV 原始无功关闭门槛百分比；允许 -1 哨兵或非负有限值。"
+          },
+          {
+            "name": "open_dss_pv_p_min_kvar_max_pct",
+            "dtype": "f64",
+            "required": false,
+            "nullable": true,
+            "unit": "%",
+            "description": "PV 原始无功爬升至最大限额的有功门槛百分比；允许 -1 哨兵或非负有限值。"
+          },
+          {
+            "name": "open_dss_pv_cut_in_pct",
+            "dtype": "f64",
+            "required": false,
+            "nullable": true,
+            "unit": "%",
+            "description": "PV 原始 CutIn 百分比；与派生 cut_in 比例分别保存，仅接受有限值。"
+          },
+          {
+            "name": "open_dss_pv_cut_out_pct",
+            "dtype": "f64",
+            "required": false,
+            "nullable": true,
+            "unit": "%",
+            "description": "PV 原始 CutOut 百分比；与派生 cut_out 比例分别保存，仅接受有限值。"
+          },
+          {
+            "name": "open_dss_pv_pf_nominal",
+            "dtype": "f64",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "PV 原始有限功率因数声明，保留原始浮点值；不能用当前 P/Q 比值替代。"
+          },
+          {
+            "name": "open_dss_pv_nominal_state",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "可选的版本化来源 New 名义状态 JSON String，保留浮点位串与来源状态；解析器校验其声明及名义 Q/On 的一致性，缺列或 null 不补造来源历史，不手工从求解结果重建。"
+          },
+          {
+            "name": "dynamic_snapshot_operating_point",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "内置规范三相GFL PV的实际前奏接受点JSON：版本1保存真实端口电流、可用P、已知On与完整端子映射。只与kind=pvsystem的匹配初始化封套一起消费，不冒充Storage能量或GFM身份；缺列/null保持旧输入语义，非String/坏JSON/部分端口或错网络拒绝。"
           }
         ],
         "stableKeys": [
@@ -3794,7 +4185,8 @@
         "monitored_terminal": "u32",
         "monitored_phase": "str",
         "monitored_phase_count": "u32",
-        "monitored_phase_to": "str"
+        "monitored_phase_to": "str",
+        "monitored_element": "str"
       },
       "contract": {
         "kind": "model",
@@ -4034,6 +4426,14 @@
             "required": false,
             "nullable": true,
             "unit": "not_applicable"
+          },
+          {
+            "name": "monitored_element",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "完整元件类及名称；CURRENT/KVAR/POWERFACTOR按此身份和端子量测，并联元件不按母线对混合。省略时仅接纳无歧义的旧母线对。"
           }
         ],
         "stableKeys": [
@@ -4247,6 +4647,22 @@
             "required": false,
             "nullable": true,
             "unit": "A"
+          },
+          {
+            "name": "open_from",
+            "dtype": "list<bool>",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "串联Reactor按实际首末端导体顺序保存的独立开合向量。缺列或null行保持旧enabled/open初态；有值必须维数匹配且无空子项，disabled不允许局部闭合。实际Snapshot前奏和动态接受交接读取真实触点，不能从整端聚合推导Mixed；固定48表保留原列存在性。"
+          },
+          {
+            "name": "open_to",
+            "dtype": "list<bool>",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "串联Reactor按实际首末端导体顺序保存的独立开合向量。缺列或null行保持旧enabled/open初态；有值必须维数匹配且无空子项，disabled不允许局部闭合。实际Snapshot前奏和动态接受交接读取真实触点，不能从整端聚合推导Mixed；固定48表保留原列存在性。"
           }
         ],
         "stableKeys": [
@@ -4474,12 +4890,18 @@
         "name": "str"
       },
       "optional": {
+        "storage_invcontrol_member": "str",
         "enabled": "bool",
         "mode": "str",
         "combi_mode": "str",
         "frequency_deviation_pu": "f64",
         "pf": "f64",
         "voltage_reference": "str",
+        "volt_var_curve": "str",
+        "volt_watt_curve": "str",
+        "volt_watt_charge_curve": "str",
+        "watt_pf_curve": "str",
+        "watt_var_curve": "str",
         "volt_var_breakpoints": "list<f64>",
         "volt_var_q_limits": "list<f64>",
         "volt_var_q_unit": "str",
@@ -4524,6 +4946,7 @@
         "exp_vreg": "f64",
         "exp_slope": "f64",
         "exp_vreg_tau": "f64",
+        "open_dss_expcontrol_static": "bool",
         "exp_q_bias": "f64",
         "exp_vreg_min": "f64",
         "exp_vreg_max": "f64",
@@ -4568,6 +4991,13 @@
             "unit": "not_applicable"
           },
           {
+            "name": "storage_invcontrol_member",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable"
+          },
+          {
             "name": "enabled",
             "dtype": "bool",
             "required": false,
@@ -4608,6 +5038,46 @@
             "required": false,
             "nullable": true,
             "unit": "V"
+          },
+          {
+            "name": "volt_var_curve",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "InvControl 的 VVC_Curve1 原始命名对象身份，与 Volt-Var 数组共同保留。 同名对象按名称共享游标；候选采样与取消不提交动作历史，旧表缺列保持兼容。"
+          },
+          {
+            "name": "volt_watt_curve",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "InvControl 的 VoltWatt_Curve 原始命名对象身份，与 Volt-Watt 数组共同保留。 同名对象按名称共享游标；候选采样与取消不提交动作历史，旧表缺列保持兼容。"
+          },
+          {
+            "name": "volt_watt_charge_curve",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "InvControl 的 VoltWattCH_Curve 原始命名对象身份，与充电侧 Volt-Watt 数组共同保留。 同名对象按名称共享游标；候选采样与取消不提交动作历史，旧表缺列保持兼容。"
+          },
+          {
+            "name": "watt_pf_curve",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "InvControl 的 WattPF_Curve 原始命名对象身份，与 Watt-PF 数组共同保留。 同名对象按名称共享游标；候选采样与取消不提交动作历史，旧表缺列保持兼容。"
+          },
+          {
+            "name": "watt_var_curve",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "InvControl 的 WattVar_Curve 原始命名对象身份，与 Watt-Var 数组共同保留。 同名对象按名称共享游标；候选采样与取消不提交动作历史，旧表缺列保持兼容。"
           },
           {
             "name": "volt_var_breakpoints",
@@ -4918,6 +5388,13 @@
             "unit": "not_applicable"
           },
           {
+            "name": "open_dss_expcontrol_static",
+            "dtype": "bool",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable"
+          },
+          {
             "name": "exp_q_bias",
             "dtype": "f64",
             "required": false,
@@ -5124,7 +5601,13 @@
         "gfm_locked_source_revision": "str",
         "gfm_retained_native_fields": "list<str>",
         "gfm_i_max": "list<f64>",
-        "gfm_amp_limit_gain": "f64"
+        "gfm_amp_limit_gain": "f64",
+        "dynamic_expression": "str",
+        "dynamic_snapshot_operating_point": "str",
+        "dynamic_native_charge_pct": "f64",
+        "dynamic_native_discharge_pct": "f64",
+        "inverter_on": "bool",
+        "native_request_semantics": "bool"
       },
       "note": "RSDss import_dss currently returns this frame empty",
       "contract": {
@@ -5406,14 +5889,16 @@
             "dtype": "f64",
             "required": false,
             "nullable": true,
-            "unit": "not_applicable"
+            "unit": "not_applicable",
+            "description": "充放电请求额定比例，缺省1；旧typed在[0,1]，native_request_semantics=true来源保留超过1的有限非负请求。物理端口限幅独立，不能据其反推请求。"
           },
           {
             "name": "discharge_rate",
             "dtype": "f64",
             "required": false,
             "nullable": true,
-            "unit": "not_applicable"
+            "unit": "not_applicable",
+            "description": "充放电请求额定比例，缺省1；旧typed在[0,1]，native_request_semantics=true来源保留超过1的有限非负请求。物理端口限幅独立，不能据其反推请求。"
           },
           {
             "name": "charge_trigger",
@@ -5519,6 +6004,54 @@
             "required": false,
             "nullable": true,
             "unit": "not_applicable"
+          },
+          {
+            "name": "dynamic_expression",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "可选、可为null的严格DynamicExpressionSpec JSON String，顶层恰含domain、variables、equations、bindings、outputs；复用Generator的变量/受限标量RPN及资源上限，但逆变器仅Time域、规范三相GFL和一个有微分式的DynOut。bindings每变量恰一项，只接纳有限constant或input quantity=imag|kvdc|mod|vmag，不接纳initial；最多一个mod。每相求导前种入本相电流及旧导数，imag不覆盖该槽，mod按原属性顺序推进PI；不改写表达式系数或退回内置ODE。按设备类别和名称隔离，预测/校正及回滚保存共享变量与逐相积分历史。PV必须与OPEN_DSS_PV_GFL_EXPRESSION成对；Storage必须与OPEN_DSS_STORAGE_GFL_EXPRESSION成对，且以Discharging初始化，不支持Charging/初始Idling、效率曲线、单相、GFM、DLL。普通Snapshot不执行表达式。"
+          },
+          {
+            "name": "dynamic_snapshot_operating_point",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "可选、可为null的严格JSON String。旧格式恰含dispatch_state=idling|charging|discharging和有限逐分支p_nom、q_nom，保持旧安全声明前缀合同。版本2恰含version=2、dispatch_state、p_nom、q_nom、current、soc、energy、inverter_on八字段，逐分支current为[re,im]，只由显式执行的Snapshot接受点产生；必须同时携带spec.storage_snapshot_initialization完整封套，绑定同一网络、电压、端流、能量和开始时钟。后置动态命令保留，不以声明功率重建实际接受电流；已支持的无曲线与Loadshape StorageController通过完整fleet封套交接实际控制记忆及逐成员身份；群控在预测/校正后真实采样，同拍代数重解且不重复积分。缺少Daily/Yearly/Duty真实形状采样历史时明确诊断，其它未取证组合保留明确边界。"
+          },
+          {
+            "name": "dynamic_native_charge_pct",
+            "dtype": "f64",
+            "required": false,
+            "nullable": true,
+            "unit": "%",
+            "description": "原生内置GFL的充电请求百分数缓存；按赋值当时的额定值保存，后写额定值不重算。允许大于100的有限非负值；缺列或null沿用旧合同，表达式和GFM不消费此字段。"
+          },
+          {
+            "name": "dynamic_native_discharge_pct",
+            "dtype": "f64",
+            "required": false,
+            "nullable": true,
+            "unit": "%",
+            "description": "原生内置GFL的放电请求百分数缓存；与Snapshot限幅后的接受功率分开保存，进入Dynamic时按额定值乘百分数再除100的原次序恢复请求。允许大于100的有限非负值；旧缺列或null兼容。"
+          },
+          {
+            "name": "inverter_on",
+            "dtype": "bool",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "显式接受的逆变器开关状态；缺列或null沿用既有切入门槛初始化，非null必须为Boolean。"
+          },
+          {
+            "name": "native_request_semantics",
+            "dtype": "bool",
+            "required": false,
+            "nullable": false,
+            "unit": "not_applicable",
+            "description": "显式来源请求合同：有序kW以赋值时额定值更新百分数；DEFAULT Snapshot保留已赋值/接受请求，百分数有限非负且可超过100%，物理限幅独立。缺列/false保持旧typed百分数[0,1]及Snapshot重建合同。显式null、非bool及缺少原生设备身份拒绝。"
           }
         ],
         "stableKeys": [
@@ -5635,7 +6168,8 @@
         "tol": "f64",
         "line_model": "str",
         "result": "str",
-        "algorithm": "str"
+        "algorithm": "str",
+        "max_network_iterations": "u32_semantics"
       },
       "constraints": [
         "zero rows selects analysis defaults unless an analysis requires one row",
@@ -5644,7 +6178,8 @@
         "max_iter and max_control_iter are positive integers when present",
         "tol is finite and positive when present",
         "result requires exactly one row and is a comma-separated list without empty, unknown or duplicate names",
-        "algorithm 接受 normal/current_injection/radial/newton，忽略首尾空白和 ASCII 大小写；固定 PF/QSTS 门面忽略该字段，通用 PF/QSTS 省略时默认 Normal。"
+        "algorithm 接受 normal/current_injection/radial/newton，忽略首尾空白和 ASCII 大小写；固定 PF/QSTS 门面忽略该字段，通用 PF/QSTS 省略时默认 Normal。",
+        "DSS动态spec构造专用的显式调用方预算，不是普通PF新增消费字段。仅dss_dynamic_execution_spec_with_params及调用它的DSS动态入口/公开投影器读取：非null max_network_iterations优先，缺列或null才回退max_iter；有效值为1至u32::MAX的有限整数，只提高默认40轮，源码MaxIterations可继续提高；未提供时不把PF默认max_iter=100隐式传入。非法非空值原样进入spec并由受检动态入口拒绝，不静默默认或回退别名。直接ds_network_dynamics依旧读取显式spec.max_network_iterations，para中同名字段或max_iter不直接替代spec。"
       ],
       "row_count": "0_or_1",
       "schema_source": "psa/src/dsa/parse/params.rs",
@@ -5719,7 +6254,40 @@
               "enabledWhen": {
                 "state": "always"
               }
-            }
+            },
+            "description": "普通PF迭代预算；在DSS动态spec构造时还可作为显式max_network_iterations的低优先级别名，其他动态表入口不自动转换。"
+          },
+          {
+            "name": "max_network_iterations",
+            "dtype": "u32_semantics",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "card": {
+              "default": {
+                "state": "omitted"
+              },
+              "unit": {
+                "state": "not_applicable"
+              },
+              "range": {
+                "state": "bounded",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "minimumInclusive": false,
+                "maximumInclusive": true
+              },
+              "enum": {
+                "state": "not_applicable"
+              },
+              "visibleWhen": {
+                "state": "always"
+              },
+              "enabledWhen": {
+                "state": "always"
+              }
+            },
+            "description": "DSS动态spec构造专用的显式调用方预算，不是普通PF新增消费字段。仅dss_dynamic_execution_spec_with_params及调用它的DSS动态入口/公开投影器读取：非null max_network_iterations优先，缺列或null才回退max_iter；有效值为1至u32::MAX的有限整数，只提高默认40轮，源码MaxIterations可继续提高；未提供时不把PF默认max_iter=100隐式传入。非法非空值原样进入spec并由受检动态入口拒绝，不静默默认或回退别名。直接ds_network_dynamics依旧读取显式spec.max_network_iterations，para中同名字段或max_iter不直接替代spec。"
           },
           {
             "name": "max_control_iter",
@@ -5896,7 +6464,8 @@
               "base_frequency_hz",
               "max_iter",
               "max_control_iter",
-              "tol"
+              "tol",
+              "max_network_iterations"
             ],
             "whenPresent": true
           },
@@ -5909,10 +6478,12 @@
         ],
         "source": [
           "psa/src/dsa/parse/params.rs",
-          "mems/src/ml/expr_df/frame_ops.rs"
+          "mems/src/ml/expr_df/frame_ops.rs",
+          "psa/src/dsa/parse/dss_import/execution/params.rs"
         ],
         "shape": "uniform"
-      }
+      },
+      "description": "DSS动态spec构造专用的显式调用方预算，不是普通PF新增消费字段。仅dss_dynamic_execution_spec_with_params及调用它的DSS动态入口/公开投影器读取：非null max_network_iterations优先，缺列或null才回退max_iter；有效值为1至u32::MAX的有限整数，只提高默认40轮，源码MaxIterations可继续提高；未提供时不把PF默认max_iter=100隐式传入。非法非空值原样进入spec并由受检动态入口拒绝，不静默默认或回退别名。直接ds_network_dynamics依旧读取显式spec.max_network_iterations，para中同名字段或max_iter不直接替代spec。"
     },
     "solution": {
       "required": {
@@ -7634,6 +8205,8 @@
         "td_ground_delayed",
         "normal",
         "state",
+        "preserve_pending_when_disabled",
+        "skip_automatic_reset_in_event",
         "enabled"
       ],
       "optional_columns": [
@@ -7836,6 +8409,22 @@
             "required": false,
             "nullable": true,
             "unit": "not_applicable"
+          },
+          {
+            "name": "preserve_pending_when_disabled",
+            "dtype": "bool",
+            "required": false,
+            "nullable": false,
+            "unit": "not_applicable",
+            "description": "缺列保持typed停用取消队列；DSS来源显式true，停用只停止新采样和活动行输出，已接受排队动作保留原到期时刻及真实端子身份。显式null或错误类型拒绝。"
+          },
+          {
+            "name": "skip_automatic_reset_in_event",
+            "dtype": "bool",
+            "required": false,
+            "nullable": false,
+            "unit": "not_applicable",
+            "description": "缺列保持typed Event自动Reset；DSS来源显式true，QSTS Event不消费自动Reset，空队列不能推定已复位操作次数，Time仍保留到期Reset。动态保护每拍采样不套用QSTS Event批次语义。显式null或错误类型拒绝。"
           },
           {
             "name": "enabled",
@@ -8645,6 +9234,7 @@
         "terminal": "u32",
         "enabled": "bool",
         "zone_elements": "list<str>",
+        "zone_policy": "str",
         "local_only": "bool",
         "customers": "f64",
         "voltage_level": "f64",
@@ -8712,6 +9302,13 @@
           {
             "name": "zone_elements",
             "dtype": "list<str>",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable"
+          },
+          {
+            "name": "zone_policy",
+            "dtype": "str",
             "required": false,
             "nullable": true,
             "unit": "not_applicable"
@@ -8887,7 +9484,9 @@
         "temporary": "bool",
         "min_amps": "f64",
         "minamps": "f64",
-        "enabled": "bool"
+        "enabled": "bool",
+        "status_follows_control_mode": "bool",
+        "native_initialization": "str"
       },
       "enums": {
         "kind": [
@@ -8990,6 +9589,22 @@
             "required": false,
             "nullable": true,
             "unit": "not_applicable"
+          },
+          {
+            "name": "status_follows_control_mode",
+            "dtype": "bool",
+            "required": false,
+            "nullable": false,
+            "unit": "not_applicable",
+            "description": "缺列沿用typed时间表；DSS来源显式true，由Time/Event真实控制观察提交投入或清除，Static/Off不消费。正OnTime必须严格越过，实际开合记忆独立于模式时钟。后置状态变化保留已接受V/I并标记下一Solve重建；显式null或非bool拒绝。"
+          },
+          {
+            "name": "native_initialization",
+            "dtype": "str",
+            "required": false,
+            "nullable": false,
+            "unit": "not_applicable",
+            "description": "原生故障版本1有序构造程序，明确包含version、on_time_writes、like。正OnTime写入置实际IsOn=false，零不恢复；Like保留复制瞬间供体赋值历史及是否需要实际接受状态。严格拒绝空单元、坏JSON、未知字段、负值、末值与on_time不一致及超预算历史。缺列保持旧合同，固定48表保留原列存在性；续算仅消费实际前驱之后的新增赋值，不复制物理电流缓存。"
           }
         ],
         "stableKeys": [],
@@ -9715,6 +10330,10 @@
         "i_re",
         "i_im",
         "tap",
+        "coil_v_re",
+        "coil_v_im",
+        "coil_i_re",
+        "coil_i_im",
         "time",
         "load_multiplier",
         "generation_multiplier"
@@ -13159,19 +13778,21 @@
       }
     },
     "dynamic_handoff_storage_state": {
-      "description": "最终成功 Snapshot 检查点的唯一 GFM Storage 状态。",
+      "description": "最终成功 Snapshot 检查点的逐物理 GFM 所有者状态。修订1／2的七列用于Storage；修订3追加available_p及inverter_on，PV的SOC、能量和调度态必须为空，Storage的后两列为空。按类别和名称匹配。",
       "contract": {
         "kind": "data",
-        "rowCount": "one",
+        "rowCount": "one_or_more",
         "columnPolicy": { "mode": "closed", "unknownColumns": "forbidden" },
         "columns": [
           { "name": "owner_class", "dtype": "str", "required": true, "nullable": false, "unit": "not_applicable" },
           { "name": "owner_name", "dtype": "str", "required": true, "nullable": false, "unit": "not_applicable" },
-          { "name": "soc", "dtype": "f64", "required": true, "nullable": false, "unit": "pu" },
-          { "name": "energy", "dtype": "f64", "required": true, "nullable": false, "unit": "kWh" },
-          { "name": "dispatch_state", "dtype": "str", "required": true, "nullable": false, "unit": "not_applicable" },
+          { "name": "soc", "dtype": "f64", "required": true, "nullable": true, "unit": "pu" },
+          { "name": "energy", "dtype": "f64", "required": true, "nullable": true, "unit": "J" },
+          { "name": "dispatch_state", "dtype": "str", "required": true, "nullable": true, "unit": "not_applicable" },
           { "name": "previous_p", "dtype": "f64", "required": true, "nullable": false, "unit": "W" },
-          { "name": "previous_q", "dtype": "f64", "required": true, "nullable": false, "unit": "var" }
+          { "name": "previous_q", "dtype": "f64", "required": true, "nullable": false, "unit": "var" },
+          { "name": "available_p", "dtype": "f64", "required": false, "nullable": true, "unit": "W", "description": "修订3必需列，PV实际可用有功，Storage为空。修订1／2无此列。" },
+          { "name": "inverter_on", "dtype": "bool", "required": false, "nullable": true, "unit": "not_applicable", "description": "修订3必需列，PV已知实际On，未知或Storage为空。修订1／2无此列。" }
         ],
         "stableKeys": ["owner_class", "owner_name"],
         "sortKeys": ["owner_class", "owner_name"],
@@ -13183,7 +13804,7 @@
       }
     },
     "dynamic_handoff_control_state": {
-      "description": "最终成功 Snapshot 检查点的开关、调压器和电容器状态。",
+      "description": "最终成功 Snapshot 检查点的线路端子、开关、调压器和电容器状态；revision 2／3 完整列出每条物理线路的两个端子。",
       "contract": {
         "kind": "data",
         "rowCount": "zero_or_more",
@@ -13205,7 +13826,7 @@
       }
     },
     "dynamic_prelude_island_status": {
-      "description": "Dynamic 前两个 Snapshot 屏障的权威逐孤岛状态。",
+      "description": "Dynamic 前真实Snapshot屏障的权威逐孤岛状态，连续身份与最终接受检查点匹配。",
       "contract": {
         "kind": "data",
         "rowCount": "one_or_more",
@@ -13237,10 +13858,10 @@
       }
     },
     "dynamic_handoff": {
-      "description": "Snapshot 到 Dynamic 的一行 V14 检查点和来源证书。",
+      "description": "Snapshot 到 Dynamic 的逐所有者 V14 检查点和来源证书；纯Storage新交接使用 revision=2，兼容已发布单所有者 revision=1，含PV的交接使用revision=3；revision 2／3 完整列出线路两端状态，共享检查点字段必须逐行相同。",
       "contract": {
         "kind": "data",
-        "rowCount": "one",
+        "rowCount": "one_or_more",
         "columnPolicy": { "mode": "closed", "unknownColumns": "forbidden" },
         "columns": [
           { "name": "revision", "dtype": "u32", "required": true, "nullable": false, "unit": "not_applicable" },
@@ -13255,14 +13876,14 @@
           { "name": "electrical_model", "dtype": "str", "required": true, "nullable": false, "unit": "not_applicable" },
           { "name": "source_model", "dtype": "str", "required": true, "nullable": false, "unit": "not_applicable" },
           { "name": "numerical_parity", "dtype": "bool", "required": true, "nullable": false, "unit": "not_applicable" },
-          { "name": "locked_source_revision", "dtype": "str", "required": true, "nullable": false, "unit": "not_applicable" },
+          { "name": "locked_source_revision", "dtype": "str", "required": true, "nullable": true, "unit": "not_applicable" },
           { "name": "bus_phase_rows", "dtype": "u64", "required": true, "nullable": false, "unit": "not_applicable" },
           { "name": "storage_state_rows", "dtype": "u64", "required": true, "nullable": false, "unit": "not_applicable" },
           { "name": "control_state_rows", "dtype": "u64", "required": true, "nullable": false, "unit": "not_applicable" },
           { "name": "island_status_rows", "dtype": "u64", "required": true, "nullable": false, "unit": "not_applicable" }
         ],
-        "stableKeys": ["revision"],
-        "sortKeys": ["revision"],
+        "stableKeys": ["owner_class", "owner_name"],
+        "sortKeys": ["owner_class", "owner_name"],
         "columnAliases": {},
         "allowedConversions": [],
         "rules": [],
@@ -13360,7 +13981,7 @@
         "device_class": "str",
         "enabled": "bool",
         "terminal": "u32",
-        "conductor": "u64",
+        "conductor": "u32_semantics",
         "action": "str"
       },
       "enums": {
@@ -13507,10 +14128,11 @@
           },
           {
             "name": "conductor",
-            "dtype": "u64",
+            "dtype": "u32_semantics",
             "required": false,
             "nullable": true,
-            "unit": "not_applicable"
+            "unit": "not_applicable",
+            "description": "零基导体索引；接受原生投影UInt32及旧UInt64的无损整数表示，实际导体范围由目标设备校验。"
           },
           {
             "name": "action",
@@ -13660,7 +14282,11 @@
         "voltage_tolerance": "f64",
         "relaxation": "f64",
         "max_same_time_action_rounds": "u64",
-        "initial_snapshot_solve": "bool"
+        "initial_snapshot_solve": "bool",
+        "execution_contract": "str",
+        "storage_snapshot_required": "bool",
+        "storage_snapshot_initialization": "str",
+        "pvsystem_snapshot_required": "bool"
       },
       "enums": {
         "mechanical_load": [
@@ -13669,6 +14295,10 @@
           "speed_dependent_torque",
           "torque",
           "power_law"
+        ],
+        "execution_contract": [
+          "exact_boundaries",
+          "opendss_sampled_predictor_corrector"
         ]
       },
       "contract": {
@@ -14073,7 +14703,8 @@
               "enabledWhen": {
                 "state": "always"
               }
-            }
+            },
+            "description": "直接动态表入口的显式网络耦合迭代预算，缺省40。DSS构造器的仅提高、字段优先级及源码raises规则在构造阶段处理；不是PF para自动生效。"
           },
           {
             "name": "voltage_tolerance",
@@ -14199,6 +14830,124 @@
                 "state": "always"
               }
             }
+          },
+          {
+            "name": "execution_contract",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "card": {
+              "default": {
+                "state": "value",
+                "value": "exact_boundaries"
+              },
+              "unit": {
+                "state": "not_applicable"
+              },
+              "range": {
+                "state": "not_applicable"
+              },
+              "enum": {
+                "state": "values",
+                "values": [
+                  "exact_boundaries",
+                  "opendss_sampled_predictor_corrector"
+                ],
+                "caseInsensitive": true
+              },
+              "visibleWhen": {
+                "state": "always"
+              },
+              "enabledWhen": {
+                "state": "always"
+              }
+            },
+            "description": "网络动态研究的事件与保护时钟合同。通用表入口缺省精确事件边界；DSS Dynamic来源显式下放原生采样预测/校正合同。选择不依赖VCCS数量，原生合同不接纳显式FaultOn/FaultOff。"
+          },
+          {
+            "name": "storage_snapshot_required",
+            "dtype": "bool",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "DSS来源仍有未执行储能Snapshot前奏时为true；动态运行器必须拒绝，不能用声明初值代替接受状态。显式准备API完成真实Snapshot后移除此标记。",
+            "card": {
+              "default": {
+                "state": "omitted"
+              },
+              "unit": {
+                "state": "not_applicable"
+              },
+              "range": {
+                "state": "not_applicable"
+              },
+              "enum": {
+                "state": "not_applicable"
+              },
+              "visibleWhen": {
+                "state": "always"
+              },
+              "enabledWhen": {
+                "state": "always"
+              }
+            }
+          },
+          {
+            "name": "storage_snapshot_initialization",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "严格实际前奏接受封套JSON。旧Storage版本1/2语义及字段不变；显式kind=pvsystem为独立PV版本1，保存真实算法、原始屏障、起始时钟、完整电压、逐PV接受点及匹配网络，初始source_scale必须1+j0。缺包、坏版本、重复/缺少所有者、部分电压或点/网络/时钟不匹配在求解前拒绝；无GFM身份。",
+            "card": {
+              "default": {
+                "state": "omitted"
+              },
+              "unit": {
+                "state": "not_applicable"
+              },
+              "range": {
+                "state": "not_applicable"
+              },
+              "enum": {
+                "state": "not_applicable"
+              },
+              "visibleWhen": {
+                "state": "always"
+              },
+              "enabledWhen": {
+                "state": "always"
+              }
+            }
+          },
+          {
+            "name": "pvsystem_snapshot_required",
+            "dtype": "bool",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "来源保留PV实际前奏而尚未执行时为true，运行器以PV专属诊断拒绝；显式准备成功后由匹配的独立PV接受包接替。",
+            "card": {
+              "default": {
+                "state": "omitted"
+              },
+              "unit": {
+                "state": "not_applicable"
+              },
+              "range": {
+                "state": "not_applicable"
+              },
+              "enum": {
+                "state": "not_applicable"
+              },
+              "visibleWhen": {
+                "state": "always"
+              },
+              "enabledWhen": {
+                "state": "always"
+              }
+            }
           }
         ],
         "stableKeys": [],
@@ -14259,10 +15008,12 @@
         ],
         "source": [
           "psa/src/dsa/dynamics/dataframe.rs",
-          "psa/src/dsa/dynamics/types.rs"
+          "psa/src/dsa/dynamics/types.rs",
+          "psa/src/dsa/parse/dss_import/execution/params.rs"
         ],
         "shape": "uniform"
-      }
+      },
+      "description": "普通储能接受交接使用V13及独立版本封套；活动群控复用真实Snapshot控制记忆与动态采样状态机，不使用声明值代替实际接受端口。"
     },
     "harmonic_para": {
       "context": [
@@ -15562,7 +16313,11 @@
         "v_im",
         "i_re",
         "i_im",
-        "tap"
+        "tap",
+        "coil_v_re",
+        "coil_v_im",
+        "coil_i_re",
+        "coil_i_im"
       ],
       "schema_source": "psa/src/dsa/output/power_flow.rs",
       "contract": {
@@ -15635,6 +16390,38 @@
             "required": true,
             "nullable": false,
             "unit": "not_applicable"
+          },
+          {
+            "name": "coil_v_re",
+            "dtype": "f64",
+            "required": true,
+            "nullable": true,
+            "unit": "V",
+            "description": "同一已接受点的物理线圈量，可空；AutoTrans区分Series/Common与High/Common外部端口，Delta保留真实内部环流及两端AF。原兼容v/i列不改，损耗按物理端口去重。原生最终点绝对1e-8A角度边界与同点矩阵资格分别保留。见psa/docs/AUTOTRANS_PHYSICAL_COILS.md。"
+          },
+          {
+            "name": "coil_v_im",
+            "dtype": "f64",
+            "required": true,
+            "nullable": true,
+            "unit": "V",
+            "description": "同一已接受点的物理线圈量，可空；AutoTrans区分Series/Common与High/Common外部端口，Delta保留真实内部环流及两端AF。原兼容v/i列不改，损耗按物理端口去重。原生最终点绝对1e-8A角度边界与同点矩阵资格分别保留。见psa/docs/AUTOTRANS_PHYSICAL_COILS.md。"
+          },
+          {
+            "name": "coil_i_re",
+            "dtype": "f64",
+            "required": true,
+            "nullable": true,
+            "unit": "A",
+            "description": "同一已接受点的物理线圈量，可空；AutoTrans区分Series/Common与High/Common外部端口，Delta保留真实内部环流及两端AF。原兼容v/i列不改，损耗按物理端口去重。原生最终点绝对1e-8A角度边界与同点矩阵资格分别保留。见psa/docs/AUTOTRANS_PHYSICAL_COILS.md。"
+          },
+          {
+            "name": "coil_i_im",
+            "dtype": "f64",
+            "required": true,
+            "nullable": true,
+            "unit": "A",
+            "description": "同一已接受点的物理线圈量，可空；AutoTrans区分Series/Common与High/Common外部端口，Delta保留真实内部环流及两端AF。原兼容v/i列不改，损耗按物理端口去重。原生最终点绝对1e-8A角度边界与同点矩阵资格分别保留。见psa/docs/AUTOTRANS_PHYSICAL_COILS.md。"
           }
         ],
         "stableKeys": [
@@ -15654,7 +16441,8 @@
           "psa/src/dsa/output/power_flow.rs"
         ],
         "shape": "uniform"
-      }
+      },
+      "description": "兼容保留各既有表示的 v_re/v_im/i_re/i_im 语义；coil_* 显式表示物理线圈电压和电流，尚未验证的模型（含 AutoTrans）返回 null。"
     },
     "conductor_flow": {
       "columns": [
@@ -18138,7 +18926,10 @@
         "q_from",
         "p_to",
         "q_to",
-        "i_fault_max"
+        "i_fault_max",
+        "element_type",
+        "terminal_from",
+        "terminal_to"
       ],
       "contract": {
         "kind": "result",
@@ -18150,7 +18941,7 @@
         "columns": [
           {
             "name": "fault_bus",
-            "dtype": "f64",
+            "dtype": "str",
             "required": true,
             "nullable": false,
             "unit": "not_applicable"
@@ -18301,6 +19092,27 @@
             "required": true,
             "nullable": false,
             "unit": "A"
+          },
+          {
+            "name": "element_type",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable"
+          },
+          {
+            "name": "terminal_from",
+            "dtype": "u32",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable"
+          },
+          {
+            "name": "terminal_to",
+            "dtype": "u32",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable"
           }
         ],
         "stableKeys": [
@@ -18322,7 +19134,8 @@
           "psa/src/dsa/sc/api.rs"
         ],
         "shape": "uniform"
-      }
+      },
+      "note": "fault_bus 为故障母线字符串。全导体结果按真实绑定追加可空元件类别和物理端子号；相域旧结果可省略这三列，内部铁芯端子不补造物理端号。"
     },
     "voltage_statistics": {
       "columns": [
@@ -19948,6 +20761,26 @@
         "shape": "uniform"
       }
     },
+    "network_dynamic_v14_island_status": {
+      "base_schema": "execution_outputs.island_status",
+      "description": "V14动态结果的逐岛状态与构网所有者集合，前奏保留原列和可空的动态归属。",
+      "contract": {
+        "kind": "result",
+        "rowCount": "zero_or_more",
+        "columnPolicy": { "mode": "closed", "unknownColumns": "forbidden" },
+        "columns": [
+          { "name": "gfm_owners", "dtype": "list<str>", "required": false, "nullable": true, "unit": "not_applicable", "description": "动态岛的实际期望构网所有者完整身份；前奏行为空，动态空列表表示无构网所有者。旧结果可缺列。" }
+        ],
+        "stableKeys": ["epoch", "step", "island"],
+        "sortKeys": ["epoch", "step", "island"],
+        "columnAliases": {},
+        "allowedConversions": [],
+        "rules": [],
+        "source": ["psa/src/dsa/dynamics/dataframe.rs::dynamic_v14_island_status"],
+        "baseMerge": { "order": "base_then_local", "override": "forbidden" },
+        "shape": "uniform"
+      }
+    },
     "network_dynamic_v14_gfm_state": {
       "description": "网络动态 V14 的 GFM 所有者、状态、限幅和来源证据。",
       "contract": {
@@ -19976,7 +20809,8 @@
           { "name": "electrical_model", "dtype": "str", "required": true, "nullable": false, "unit": "not_applicable" },
           { "name": "source_model", "dtype": "str", "required": true, "nullable": true, "unit": "not_applicable" },
           { "name": "numerical_parity", "dtype": "bool", "required": true, "nullable": true, "unit": "not_applicable" },
-          { "name": "locked_source_revision", "dtype": "str", "required": true, "nullable": true, "unit": "not_applicable" }
+          { "name": "locked_source_revision", "dtype": "str", "required": true, "nullable": true, "unit": "not_applicable" },
+          { "name": "island", "dtype": "u64", "required": false, "nullable": false, "unit": "not_applicable", "description": "新V14结果的实际岛归属，旧结果可缺列并走受限审计。" }
         ],
         "stableKeys": ["time_s", "owner_class", "owner_name"],
         "sortKeys": ["time_s", "owner_class", "owner_name"],
@@ -20212,10 +21046,12 @@
         "allowedConversions": [],
         "rules": [],
         "source": [
-          "psa/src/dsa/dynamics/study_output.rs"
+          "psa/src/dsa/dynamics/study_output.rs",
+          "psa/src/dsa/dynamics/terminal_regularization.rs"
         ],
         "shape": "uniform"
-      }
+      },
+      "description": "Exact模型下已物化且存在开导体的Line使用真实外部端电压；两端全部已表示导体节点各含一次原生EPSILON=1e-12实数接地导纳电流，包括全导体布局中的浮置中性导体。Ground端无未知节点、电压及该接地项电流贡献为0；物理中性回流不因此清零。矩阵盖章和端流投影一致，不增加结果字段，不豁免微小P/Q或放宽比较门槛。"
     },
     "network_dynamic_v12_source_flow": {
       "result_name": "source_flow",
@@ -20373,7 +21209,10 @@
         "q_var",
         "modulation",
         "control_error",
-        "safe_mode"
+        "safe_mode",
+        "dynamic_variable_names",
+        "dynamic_variable_values",
+        "native_mode3"
       ],
       "contract": {
         "kind": "result",
@@ -20480,6 +21319,30 @@
             "required": true,
             "nullable": false,
             "unit": "not_applicable"
+          },
+          {
+            "name": "dynamic_variable_names",
+            "dtype": "list<str>",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "仅自定义表达式输出时追加，与值列成对出现；按声明变量顺序交错为v1,dv1,v2,dv2等，导数名称为d加变量原名；纯内置模型保持旧列集。"
+          },
+          {
+            "name": "dynamic_variable_values",
+            "dtype": "list<f64>",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "已接受快照的原变量及导数，长度与名称列相同且所有值有限；每设备/时间/sequence的相行一致；PVSystem/Storage Monitor mode3只读该快照而不重新求值。"
+          },
+          {
+            "name": "native_mode3",
+            "dtype": "list<f64>",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "只在明确请求内置PV Mode3且采用原生采样预测/校正合同时追加。22元素顺序对应共享通道表；读同一设备的面板/控制接受缓存和内核九量，缺失量为NaN，不得包含Inf或内部null。无请求不改旧列集；自定义表达式沿独立变量列。"
           }
         ],
         "stableKeys": [
@@ -20496,12 +21359,36 @@
         ],
         "columnAliases": {},
         "allowedConversions": [],
-        "rules": [],
+        "rules": [
+          {
+            "type": "paired_presence",
+            "fields": [
+              "dynamic_variable_names",
+              "dynamic_variable_values"
+            ]
+          },
+          {
+            "type": "equal_length",
+            "fields": [
+              "dynamic_variable_names",
+              "dynamic_variable_values"
+            ],
+            "whenPresent": true
+          },
+          {
+            "type": "finite",
+            "fields": [
+              "dynamic_variable_values"
+            ],
+            "whenPresent": true
+          }
+        ],
         "source": [
           "psa/src/dsa/dynamics/study_output.rs"
         ],
         "shape": "uniform"
-      }
+      },
+      "description": "同一已接受点的PV电气与动态状态；表达式变量列表和内置Mode3列表按各自实际观察请求可选追加，未知内部量不补零。原生固定通道只用于原生采样阶段合同，每设备同一time/sequence相行的观察一致。"
     },
     "network_dynamic_v12_storage_state": {
       "result_name": "storage_state",
@@ -20526,7 +21413,9 @@
         "command_state",
         "safe_mode",
         "stored_kwh",
-        "soc_pu"
+        "soc_pu",
+        "dynamic_variable_names",
+        "dynamic_variable_values"
       ],
       "contract": {
         "kind": "result",
@@ -20654,6 +21543,22 @@
             "required": true,
             "nullable": false,
             "unit": "pu"
+          },
+          {
+            "name": "dynamic_variable_names",
+            "dtype": "list<str>",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "仅自定义表达式输出时追加，与值列成对出现；按声明变量顺序交错为v1,dv1,v2,dv2等，导数名称为d加变量原名；纯内置模型保持旧列集。"
+          },
+          {
+            "name": "dynamic_variable_values",
+            "dtype": "list<f64>",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "已接受快照的原变量及导数，长度与名称列相同且所有值有限；每设备/时间/sequence的相行一致；PVSystem/Storage Monitor mode3只读该快照而不重新求值。"
           }
         ],
         "stableKeys": [
@@ -20670,12 +21575,36 @@
         ],
         "columnAliases": {},
         "allowedConversions": [],
-        "rules": [],
+        "rules": [
+          {
+            "type": "paired_presence",
+            "fields": [
+              "dynamic_variable_names",
+              "dynamic_variable_values"
+            ]
+          },
+          {
+            "type": "equal_length",
+            "fields": [
+              "dynamic_variable_names",
+              "dynamic_variable_values"
+            ],
+            "whenPresent": true
+          },
+          {
+            "type": "finite",
+            "fields": [
+              "dynamic_variable_values"
+            ],
+            "whenPresent": true
+          }
+        ],
         "source": [
           "psa/src/dsa/dynamics/study_output.rs"
         ],
         "shape": "uniform"
-      }
+      },
+      "description": "仅含表达式设备时追加成对可选变量/导数列表；内置模型保持旧列集，混合设备的内置行可为null。每设备同一time/sequence的相行一致；mode3只读取接受快照。"
     },
     "network_dynamic_v12_motor_state": {
       "result_name": "motor_state",
@@ -21955,7 +22884,14 @@
         "disconnect_reason",
         "protection_owner_count",
         "protection_connected_phase_count",
-        "protection_required_phase_count"
+        "protection_required_phase_count",
+        "phase",
+        "vccs_states",
+        "vccs_model",
+        "v_re",
+        "v_im",
+        "i_re",
+        "i_im"
       ],
       "contract": {
         "kind": "result",
@@ -22076,6 +23012,56 @@
             "required": true,
             "nullable": false,
             "unit": "not_applicable"
+          },
+          {
+            "name": "phase",
+            "dtype": "list<str>",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable"
+          },
+          {
+            "name": "vccs_states",
+            "dtype": "list<f64>",
+            "required": false,
+            "nullable": true,
+            "unit": "pu"
+          },
+          {
+            "name": "vccs_model",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "仅结果中出现波形 VCCS 时增加该列；VCCS 行为 rms 或 waveform，其他设备行为 null。缺列保留旧 RMS 六状态含义和旧列集。"
+          },
+          {
+            "name": "v_re",
+            "dtype": "list<f64>",
+            "required": false,
+            "nullable": true,
+            "unit": "V"
+          },
+          {
+            "name": "v_im",
+            "dtype": "list<f64>",
+            "required": false,
+            "nullable": true,
+            "unit": "V"
+          },
+          {
+            "name": "i_re",
+            "dtype": "list<f64>",
+            "required": false,
+            "nullable": true,
+            "unit": "A"
+          },
+          {
+            "name": "i_im",
+            "dtype": "list<f64>",
+            "required": false,
+            "nullable": true,
+            "unit": "A"
           }
         ],
         "stableKeys": [
@@ -22092,12 +23078,23 @@
         ],
         "columnAliases": {},
         "allowedConversions": [],
-        "rules": [],
+        "rules": [
+          {
+            "type": "enum",
+            "field": "vccs_model",
+            "values": [
+              "rms",
+              "waveform"
+            ],
+            "caseInsensitive": false
+          }
+        ],
         "source": [
           "psa/src/dsa/dynamics/study_output.rs"
         ],
         "shape": "uniform"
-      }
+      },
+      "description": "固定基础列保留；仅采集到真实端口观测时追加 phase、vccs_states、v_re/v_im/i_re/i_im 可选 List 列，其他设备行可为 null。仅结果中出现波形 VCCS 时增加可选 String 列 vccs_model，VCCS 行显式标记 rms 或 waveform；只有 RMS 时保持旧列集，缺列沿用 RMS 含义。class=VCCS 时 phase 为一相或三相，波形动态仅接纳单相；vccs_states 为六个有限值，RMS 按公开号为 Vrms、Ipwr、Hout、Irms、NA、NA，waveform 为 Vwave、Iwave、Irms、Ipeak、BP1out、Hout；class=Fault 端口行不提供 VCCS 状态或模型身份。端口电流采用流入元件的被动符号。动态 Monitor VCCS mode 0/1/3 和 Fault terminal 1 mode 0 读取真实端口；VCCS mode 3 按模型身份解释六状态，RMS 第五、第六通道仍为 NA[5]、NA[6]。"
     },
     "network_dynamic_v12_generator_state": {
       "result_name": "generator_state",
@@ -22126,7 +23123,9 @@
         "relative_speed_rad_s",
         "speed_pu",
         "shaft_power_w",
-        "electrical_power_w"
+        "electrical_power_w",
+        "dynamic_variable_names",
+        "dynamic_variable_values"
       ],
       "contract": {
         "kind": "result",
@@ -22282,6 +23281,22 @@
             "required": true,
             "nullable": false,
             "unit": "W"
+          },
+          {
+            "name": "dynamic_variable_names",
+            "dtype": "list<str>",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "仅自定义表达式输出时追加，与值列成对出现；按声明变量顺序交错为v1,dv1,v2,dv2等，导数名称为d加变量原名；纯内置模型保持旧列集。"
+          },
+          {
+            "name": "dynamic_variable_values",
+            "dtype": "list<f64>",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "已接受快照的原变量及导数，长度与名称列相同且所有值有限；每设备/时间/sequence的相行一致；Generator Monitor mode3只读该快照而不重新求值。"
           }
         ],
         "stableKeys": [
@@ -22298,12 +23313,36 @@
         ],
         "columnAliases": {},
         "allowedConversions": [],
-        "rules": [],
+        "rules": [
+          {
+            "type": "paired_presence",
+            "fields": [
+              "dynamic_variable_names",
+              "dynamic_variable_values"
+            ]
+          },
+          {
+            "type": "equal_length",
+            "fields": [
+              "dynamic_variable_names",
+              "dynamic_variable_values"
+            ],
+            "whenPresent": true
+          },
+          {
+            "type": "finite",
+            "fields": [
+              "dynamic_variable_values"
+            ],
+            "whenPresent": true
+          }
+        ],
         "source": [
           "psa/src/dsa/dynamics/study_output.rs"
         ],
         "shape": "uniform"
-      }
+      },
+      "description": "原generator_state基础列与逐相行保持；仅有自定义表达式设备时追加可选ListString名称和ListFloat64值两列，其他设备行可为null；mode3按v,dv交错顺序发布原变量及导数，不增加发布案例或验收结论。"
     },
     "network_dynamic_v12_device_protection_connection": {
       "result_name": "device_protection_connection",
@@ -29354,7 +30393,8 @@
         "max_control_iter": "u32_semantics",
         "tol": "f64",
         "result": "str",
-        "algorithm": "str"
+        "algorithm": "str",
+        "result_steps": "str"
       },
       "constraints": [
         "exactly one row",
@@ -29363,7 +30403,8 @@
         "tol is finite and positive when present",
         "result is a comma-separated list without empty, unknown or duplicate names",
         "algorithm 接受 normal/current_injection/radial/newton，忽略首尾空白和 ASCII 大小写；固定 PF/QSTS 门面忽略该字段，通用 PF/QSTS 省略时默认 Normal。",
-        "solver 接受 normal/radial/newton，忽略 ASCII 大小写但不裁剪空白；normal/radial 固定算法并拒绝冲突，newton 保持兼容矩阵路由。省略 solver 且 algorithm=radial 时进入辐射状，其余按显式算法、DSS 源设置、Normal 默认值选择。"
+        "solver 接受 normal/radial/newton，忽略 ASCII 大小写但不裁剪空白；normal/radial 固定算法并拒绝冲突，newton 保持兼容矩阵路由。省略 solver 且 algorithm=radial 时进入辐射状，其余按显式算法、DSS 源设置、Normal 默认值选择。",
+        "result_steps 省略或为 final 时仅交付末步；all 交付全部电气时步，流式与权威缓存路径一致。"
       ],
       "row_count": 1,
       "schema_source": "psa/src/dsa/parse/params.rs",
@@ -29597,6 +30638,39 @@
                 "state": "always"
               }
             }
+          },
+          {
+            "name": "result_steps",
+            "dtype": "str",
+            "required": false,
+            "nullable": false,
+            "unit": "not_applicable",
+            "card": {
+              "default": {
+                "state": "value",
+                "value": "final"
+              },
+              "unit": {
+                "state": "not_applicable"
+              },
+              "range": {
+                "state": "not_applicable"
+              },
+              "enum": {
+                "state": "values",
+                "values": [
+                  "final",
+                  "all"
+                ],
+                "caseInsensitive": false
+              },
+              "visibleWhen": {
+                "state": "always"
+              },
+              "enabledWhen": {
+                "state": "always"
+              }
+            }
           }
         ],
         "stableKeys": [],
@@ -29630,6 +30704,15 @@
             "field": "result",
             "delimiter": ",",
             "allowEmpty": false
+          },
+          {
+            "type": "enum",
+            "field": "result_steps",
+            "values": [
+              "final",
+              "all"
+            ],
+            "caseInsensitive": false
           }
         ],
         "source": [
@@ -33724,6 +34807,7 @@
         "configuration",
         "p_nom",
         "q_nom",
+        "dynamic_snapshot_operating_point",
         "model",
         "v_nom",
         "alpha_z",
@@ -33800,6 +34884,14 @@
             "required": true,
             "nullable": true,
             "unit": "var"
+          },
+          {
+            "name": "dynamic_snapshot_operating_point",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "可选、可为null的严格JSON String，恰含有限逐分支p_nom、q_nom，两列表长度等于端口分支数，单位W/var。仅控制Snapshot初始负荷和首帧输出；表中p_nom/q_nom仍为动态运行点，第一拍切换；旧缺列保持原行为。不得以固定Daily倍率倒算。"
           },
           {
             "name": "model",
@@ -33993,7 +35085,8 @@
           "psa/src/dsa/parse/dss_sequence_schema.rs"
         ],
         "shape": "uniform"
-      }
+      },
+      "description": "固定序列v1保留该表位置；新增动态元数据均为可选String，旧缺列可读，非null字段不得在投影中丢失。"
     },
     "transformer": {
       "columns": [
@@ -35309,6 +36402,9 @@
         "terminal_map",
         "i_magnitude",
         "i_angle",
+        "model",
+        "rms_dynamics",
+        "waveform_dynamics",
         "frequency_hz",
         "scan_type",
         "spectrum",
@@ -35318,6 +36414,16 @@
         "epoch_index",
         "study_index"
       ],
+      "defaults": {
+        "model": "independent"
+      },
+      "enums": {
+        "model": [
+          "independent",
+          "voltage_controlled"
+        ]
+      },
+      "description": "model 为可选 String 列，缺列或为 null 时使用 independent；其稳态 voltage_controlled 相端口约束与 frames.current_source 一致。有序研究保留显式模型选择，不得删除该列后将受控源当成独立相量源。 rms_dynamics 为可省略、可为 null 的 String 列；非 null 值为 VoltageControlledRmsDynamics 的严格 JSON，不接纳未知字段，必须包含 rated_current_a、base_voltage_v、sample_frequency_hz、max_current_pu、voltage_tau_s、current_tau_s、denominator、numerator。额定电流、电压、采样频率和两个时间常数均须有限且严格为正；max_current_pu 有限且非负，其与额定电流的乘积须有限；系数均有限，数组非空且等长，denominator[0] 必须严格等于 1，不自动归一化。只允许 model=voltage_controlled 绑定；省略或 null 不改变旧独立源与稳态本构。 RMS 动态按本相或三相正序电压方向注入，波形动态输出原生六状态；动态模型的端口、保护和外部电源边界分别校验，均不开放失电、孤岛、独立电流源混用、短路或谐波。 waveform_dynamics 为可省略、可为 null 的 String 列；非 null 值为 VoltageControlledWaveformDynamics 的严格 JSON，不接纳未知字段，必须包含 base_voltage_v、sample_frequency_hz、input_x、input_y、output_x、output_y、denominator、numerator。电压基值和采样频率须有限且严格为正；两组 PWL 数组均非空、有限、等长且横坐标严格递增，output_y 须严格递增或递减，单点曲线保留常量语义，input_y 不要求单调；IIR 系数非空、有限、等长且 denominator[0] 严格等于 1。仅允许 model=voltage_controlled，且与 rms_dynamics 互斥；缺列或 null 不改变旧稳态/RMS 输入和序列化。动态执行暂限单个波形设备、单相真实端口和强外部电源，不接纳独立电流源混用、波形保护、失电和孤岛；频率、窗口与内部采样步数另由运行时校验。",
       "contract": {
         "kind": "model",
         "rowCount": "zero_or_more",
@@ -35359,7 +36465,30 @@
             "dtype": "list<f64>",
             "required": true,
             "nullable": true,
-            "unit": "deg"
+            "unit": "rad"
+          },
+          {
+            "name": "model",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable"
+          },
+          {
+            "name": "rms_dynamics",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "rms_dynamics 为可省略、可为 null 的 String 列；非 null 值为 VoltageControlledRmsDynamics 的严格 JSON，不接纳未知字段，必须包含 rated_current_a、base_voltage_v、sample_frequency_hz、max_current_pu、voltage_tau_s、current_tau_s、denominator、numerator。额定电流、电压、采样频率和两个时间常数均须有限且严格为正；max_current_pu 有限且非负，其与额定电流的乘积须有限；系数均有限，数组非空且等长，denominator[0] 必须严格等于 1，不自动归一化。只允许 model=voltage_controlled 绑定；省略或 null 不改变旧独立源与稳态本构。"
+          },
+          {
+            "name": "waveform_dynamics",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "waveform_dynamics 为可省略、可为 null 的 String 列；非 null 值为 VoltageControlledWaveformDynamics 的严格 JSON，不接纳未知字段，必须包含 base_voltage_v、sample_frequency_hz、input_x、input_y、output_x、output_y、denominator、numerator。电压基值和采样频率须有限且严格为正；两组 PWL 数组均非空、有限、等长且横坐标严格递增，output_y 须严格递增或递减，单点曲线保留常量语义，input_y 不要求单调；IIR 系数非空、有限、等长且 denominator[0] 严格等于 1。仅允许 model=voltage_controlled，且与 rms_dynamics 互斥；缺列或 null 不改变旧稳态/RMS 输入和序列化。动态执行暂限单个波形设备、单相真实端口和强外部电源，不接纳独立电流源混用、波形保护、失电和孤岛；频率、窗口与内部采样步数另由运行时校验。"
           },
           {
             "name": "frequency_hz",
@@ -35422,7 +36551,24 @@
         "sortKeys": [],
         "columnAliases": {},
         "allowedConversions": [],
-        "rules": [],
+        "rules": [
+          {
+            "type": "enum",
+            "field": "model",
+            "values": [
+              "independent",
+              "voltage_controlled"
+            ],
+            "caseInsensitive": false
+          },
+          {
+            "type": "mutually_exclusive",
+            "fields": [
+              "rms_dynamics",
+              "waveform_dynamics"
+            ]
+          }
+        ],
         "source": [
           "psa/src/dsa/parse/dss_sequence_schema.rs"
         ],
@@ -35482,6 +36628,7 @@
         "dispatch_order",
         "open_dss_pv_factor",
         "dynamic_model",
+        "dynamic_expression",
         "dynamic_s_rating_va",
         "dynamic_xdp_pu",
         "dynamic_xdpp_pu",
@@ -35858,6 +37005,14 @@
             "unit": "not_applicable"
           },
           {
+            "name": "dynamic_expression",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "可选、可为null的String；非null值是严格DynamicExpressionSpec JSON，顶层恰含domain、variables、equations、bindings、outputs，不接纳未知字段。domain仅time；variables为1至256个唯一标识符并决定槽位顺序，原变量及d前缀导数通道名也须唯一，首期拒绝x与dx等通道冲突声明；equations为1至256项{state,expression}，每个state已声明且仅有一个微分式；expression只接纳有限实数、已声明变量与+、-、*、/的标量RPN，每式最多4096词元、工作预算16384，保留原运算顺序。bindings为每个变量恰好一项{variable,source}；source严格为{kind:constant,value:有限f64}、{kind:initial,quantity:p0|q0|edp}或{kind:input,quantity:p|q|vmag|vang|imag|iang|s}。outputs恰含两个不同且有微分式的变量，依次映射速度偏差rad/s和转角rad；其他微分式仅保留导数，不自动积分。非null程序必须与dynamic_model=OPEN_DSS_EXPRESSION_SYNCHRONOUS成对存在；内置模型标签保持OPEN_DSS_BUILTIN_SYNCHRONOUS。DSS变量和绑定标签转小写，数值RPN使用赋值当时的Var环境；直接表入口变量名区分大小写。Initial量分别为初始化注入W、var、内部电势角rad；Input量使用阶段注入W、var、端口V/A/rad及视在功率VA，初始化为0并在首次积分阶段刷新。除零、非有限中间值、预算超限或非法JSON均返回错误；不加载user/shaft DLL。"
+          },
+          {
             "name": "dynamic_s_rating_va",
             "dtype": "f64",
             "required": true,
@@ -35925,12 +37080,24 @@
         "sortKeys": [],
         "columnAliases": {},
         "allowedConversions": [],
-        "rules": [],
+        "rules": [
+          {
+            "type": "enum",
+            "field": "dynamic_model",
+            "values": [
+              "OPEN_DSS_BUILTIN_SYNCHRONOUS",
+              "OPEN_DSS_EXPRESSION_SYNCHRONOUS"
+            ],
+            "caseInsensitive": true,
+            "whenPresent": true
+          }
+        ],
         "source": [
           "psa/src/dsa/parse/dss_sequence_schema.rs"
         ],
         "shape": "uniform"
-      }
+      },
+      "description": "固定序列v1在原generator表位置保留可选dynamic_expression String，接纳旧缺列；列存在性元数据不得丢弃非null程序；不增加表或改变表位置。"
     },
     "ibr": {
       "columns": [
@@ -35984,6 +37151,8 @@
         "temperature_reference",
         "temperature_coefficient",
         "temperature_factor",
+        "pv_pt_curve",
+        "pv_eff_curve",
         "pv_pt_curve_x",
         "pv_pt_curve_y",
         "pv_eff_curve_x",
@@ -36002,7 +37171,10 @@
         "open_dss_balanced",
         "open_dss_single_phase_delta",
         "dynamic_model",
+        "dynamic_expression",
         "dynamic_control_mode",
+        "dynamic_panel_profile",
+        "dynamic_snapshot_operating_point",
         "kvdc_kv",
         "kp",
         "pi_tol_pct",
@@ -36010,7 +37182,18 @@
         "pct_r",
         "pct_x",
         "epoch_index",
-        "study_index"
+        "study_index",
+        "open_dss_pv_kva",
+        "open_dss_pv_pmpp_kw",
+        "open_dss_pv_q_setpoint_kvar",
+        "open_dss_pv_q_max_kvar",
+        "open_dss_pv_q_max_abs_kvar",
+        "open_dss_pv_p_min_no_vars_pct",
+        "open_dss_pv_p_min_kvar_max_pct",
+        "open_dss_pv_cut_in_pct",
+        "open_dss_pv_cut_out_pct",
+        "open_dss_pv_pf_nominal",
+        "open_dss_pv_nominal_state"
       ],
       "contract": {
         "kind": "model",
@@ -36371,6 +37554,22 @@
             "unit": "not_applicable"
           },
           {
+            "name": "pv_pt_curve",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "PVSystem 的 P-TCurve 原始命名对象身份；与 pv_pt_curve_x/y 一起保留，不能以相同数值数组推断共享关系。缺列或 null 沿用旧无状态插值。 同名对象按名称共享游标；候选采样与取消不提交动作历史，旧表缺列保持兼容。"
+          },
+          {
+            "name": "pv_eff_curve",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "PVSystem 的 EffCurve 原始命名对象身份；与 pv_eff_curve_x/y 一起保留，供同名消费者共享接受点曲线游标。缺列或 null 沿用旧无状态插值。 同名对象按名称共享游标；候选采样与取消不提交动作历史，旧表缺列保持兼容。"
+          },
+          {
             "name": "pv_pt_curve_x",
             "dtype": "list<f64>",
             "required": true,
@@ -36497,11 +37696,35 @@
             "unit": "not_applicable"
           },
           {
+            "name": "dynamic_expression",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "可选、可为null的严格DynamicExpressionSpec JSON String，顶层恰含domain、variables、equations、bindings、outputs；复用Generator的变量/受限标量RPN及资源上限，但逆变器仅Time域、规范三相GFL和一个有微分式的DynOut。bindings每变量恰一项，只接纳有限constant或input quantity=imag|kvdc|mod|vmag，不接纳initial；最多一个mod。每相求导前种入本相电流及旧导数，imag不覆盖该槽，mod按原属性顺序推进PI；不改写表达式系数或退回内置ODE。按设备类别和名称隔离，预测/校正及回滚保存共享变量与逐相积分历史。PV必须与OPEN_DSS_PV_GFL_EXPRESSION成对；Storage必须与OPEN_DSS_STORAGE_GFL_EXPRESSION成对，且以Discharging初始化，不支持Charging/初始Idling、效率曲线、单相、GFM、DLL。普通Snapshot不执行表达式。"
+          },
+          {
             "name": "dynamic_control_mode",
             "dtype": "str",
             "required": true,
             "nullable": true,
             "unit": "not_applicable"
+          },
+          {
+            "name": "dynamic_panel_profile",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "可选、可为null的严格JSON String：base_panel_power_w、time_s、p_multiplier、period_s、interpolation、open_dss_fixed_interval、open_dss_solution_time；仅规范PV/GFL/PQ。固定间隔非UseActual的原生Daily STEP曲线，以绝对时钟的ties-even间隔编号采样后循环；Snapshot使用真实静态电流，预测/校正更新未按交流容量剪裁的Panel功率及限流。非固定曲线、温度时序、P-TCurve/效率曲线组合拒绝。"
+          },
+          {
+            "name": "dynamic_snapshot_operating_point",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "内置规范三相GFL PV的实际前奏接受点JSON：版本1保存真实端口电流、可用P、已知On与完整端子映射。只与kind=pvsystem的匹配初始化封套一起消费，不冒充Storage能量或GFM身份；缺列/null保持旧输入语义，非String/坏JSON/部分端口或错网络拒绝。 固定表仍为48组，旧序列包允许省略本可选列。"
           },
           {
             "name": "kvdc_kv",
@@ -36558,6 +37781,94 @@
             "required": true,
             "nullable": false,
             "unit": "not_applicable"
+          },
+          {
+            "name": "open_dss_pv_kva",
+            "dtype": "f64",
+            "required": true,
+            "nullable": true,
+            "unit": "kVA",
+            "description": "PV 原始全机视在容量，换算为逐相 SI 量之前的声明；有限且严格为正，不能从 s_max 反推。"
+          },
+          {
+            "name": "open_dss_pv_pmpp_kw",
+            "dtype": "f64",
+            "required": true,
+            "nullable": true,
+            "unit": "kW",
+            "description": "PV 原始全机面板 Pmpp 声明；有限且严格为正，不能从逐相可用功率反推。"
+          },
+          {
+            "name": "open_dss_pv_q_setpoint_kvar",
+            "dtype": "f64",
+            "required": true,
+            "nullable": true,
+            "unit": "kvar",
+            "description": "PV 原始全机 kvar 请求，保留有限带符号值；最后由 pf 选择模式时可为空。"
+          },
+          {
+            "name": "open_dss_pv_q_max_kvar",
+            "dtype": "f64",
+            "required": true,
+            "nullable": true,
+            "unit": "kvar",
+            "description": "PV 原始全机正向无功限额幅值，有限且非负。"
+          },
+          {
+            "name": "open_dss_pv_q_max_abs_kvar",
+            "dtype": "f64",
+            "required": true,
+            "nullable": true,
+            "unit": "kvar",
+            "description": "PV 原始全机吸收无功限额幅值，有限且非负。"
+          },
+          {
+            "name": "open_dss_pv_p_min_no_vars_pct",
+            "dtype": "f64",
+            "required": true,
+            "nullable": true,
+            "unit": "%",
+            "description": "PV 原始无功关闭门槛百分比；允许 -1 哨兵或非负有限值。"
+          },
+          {
+            "name": "open_dss_pv_p_min_kvar_max_pct",
+            "dtype": "f64",
+            "required": true,
+            "nullable": true,
+            "unit": "%",
+            "description": "PV 原始无功爬升至最大限额的有功门槛百分比；允许 -1 哨兵或非负有限值。"
+          },
+          {
+            "name": "open_dss_pv_cut_in_pct",
+            "dtype": "f64",
+            "required": true,
+            "nullable": true,
+            "unit": "%",
+            "description": "PV 原始 CutIn 百分比；与派生 cut_in 比例分别保存，仅接受有限值。"
+          },
+          {
+            "name": "open_dss_pv_cut_out_pct",
+            "dtype": "f64",
+            "required": true,
+            "nullable": true,
+            "unit": "%",
+            "description": "PV 原始 CutOut 百分比；与派生 cut_out 比例分别保存，仅接受有限值。"
+          },
+          {
+            "name": "open_dss_pv_pf_nominal",
+            "dtype": "f64",
+            "required": true,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "PV 原始有限功率因数声明，保留原始浮点值；不能用当前 P/Q 比值替代。"
+          },
+          {
+            "name": "open_dss_pv_nominal_state",
+            "dtype": "str",
+            "required": true,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "可选的版本化来源 New 名义状态 JSON String，保留浮点位串与来源状态；解析器校验其声明及名义 Q/On 的一致性，缺列或 null 不补造来源历史，不手工从求解结果重建。"
           }
         ],
         "stableKeys": [],
@@ -36569,7 +37880,8 @@
           "psa/src/dsa/parse/dss_sequence_schema.rs"
         ],
         "shape": "uniform"
-      }
+      },
+      "description": "固定序列v1保留该表位置；新增动态元数据均为可选String，旧缺列可读，非null字段不得在投影中丢失。"
     },
     "switch": {
       "columns": [
@@ -36886,6 +38198,7 @@
         "v_max",
         "v_bus",
         "monitored_bus",
+        "monitored_element",
         "monitored_bus_from",
         "monitored_bus_to",
         "monitored_terminal",
@@ -37093,6 +38406,13 @@
             "unit": "not_applicable"
           },
           {
+            "name": "monitored_element",
+            "dtype": "str",
+            "required": true,
+            "nullable": true,
+            "unit": "not_applicable"
+          },
+          {
             "name": "monitored_bus_from",
             "dtype": "str",
             "required": true,
@@ -37188,6 +38508,8 @@
         "parallel",
         "i_normal",
         "i_emergency",
+        "open_from",
+        "open_to",
         "epoch_index",
         "study_index"
       ],
@@ -37382,6 +38704,22 @@
             "unit": "A"
           },
           {
+            "name": "open_from",
+            "dtype": "list<bool>",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "串联Reactor按实际首末端导体顺序保存的独立开合向量。缺列或null行保持旧enabled/open初态；有值必须维数匹配且无空子项，disabled不允许局部闭合。实际Snapshot前奏和动态接受交接读取真实触点，不能从整端聚合推导Mixed；固定48表保留原列存在性。"
+          },
+          {
+            "name": "open_to",
+            "dtype": "list<bool>",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "串联Reactor按实际首末端导体顺序保存的独立开合向量。缺列或null行保持旧enabled/open初态；有值必须维数匹配且无空子项，disabled不允许局部闭合。实际Snapshot前奏和动态接受交接读取真实触点，不能从整端聚合推导Mixed；固定48表保留原列存在性。"
+          },
+          {
             "name": "epoch_index",
             "dtype": "u64",
             "required": true,
@@ -37487,6 +38825,11 @@
         "frequency_deviation_pu",
         "pf",
         "voltage_reference",
+        "volt_var_curve",
+        "volt_watt_curve",
+        "volt_watt_charge_curve",
+        "watt_pf_curve",
+        "watt_var_curve",
         "volt_var_breakpoints",
         "volt_var_q_limits",
         "volt_var_q_unit",
@@ -37531,6 +38874,7 @@
         "exp_vreg",
         "exp_slope",
         "exp_vreg_tau",
+        "open_dss_expcontrol_static",
         "exp_q_bias",
         "exp_vreg_min",
         "exp_vreg_max",
@@ -37539,6 +38883,7 @@
         "exp_t_response",
         "prefer_q",
         "drc_average_method",
+        "storage_invcontrol_member",
         "monitored_nodes",
         "monitored_v_bases",
         "invcontrol_overlap_member",
@@ -37603,6 +38948,46 @@
             "required": true,
             "nullable": true,
             "unit": "V"
+          },
+          {
+            "name": "volt_var_curve",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "InvControl 的 VVC_Curve1 原始命名对象身份，与 Volt-Var 数组共同保留。 同名对象按名称共享游标；候选采样与取消不提交动作历史，旧表缺列保持兼容。"
+          },
+          {
+            "name": "volt_watt_curve",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "InvControl 的 VoltWatt_Curve 原始命名对象身份，与 Volt-Watt 数组共同保留。 同名对象按名称共享游标；候选采样与取消不提交动作历史，旧表缺列保持兼容。"
+          },
+          {
+            "name": "volt_watt_charge_curve",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "InvControl 的 VoltWattCH_Curve 原始命名对象身份，与充电侧 Volt-Watt 数组共同保留。 同名对象按名称共享游标；候选采样与取消不提交动作历史，旧表缺列保持兼容。"
+          },
+          {
+            "name": "watt_pf_curve",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "InvControl 的 WattPF_Curve 原始命名对象身份，与 Watt-PF 数组共同保留。 同名对象按名称共享游标；候选采样与取消不提交动作历史，旧表缺列保持兼容。"
+          },
+          {
+            "name": "watt_var_curve",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "InvControl 的 WattVar_Curve 原始命名对象身份，与 Watt-Var 数组共同保留。 同名对象按名称共享游标；候选采样与取消不提交动作历史，旧表缺列保持兼容。"
           },
           {
             "name": "volt_var_breakpoints",
@@ -37913,6 +39298,13 @@
             "unit": "not_applicable"
           },
           {
+            "name": "open_dss_expcontrol_static",
+            "dtype": "bool",
+            "required": true,
+            "nullable": true,
+            "unit": "not_applicable"
+          },
+          {
             "name": "exp_q_bias",
             "dtype": "f64",
             "required": true,
@@ -37963,6 +39355,13 @@
           },
           {
             "name": "drc_average_method",
+            "dtype": "str",
+            "required": true,
+            "nullable": true,
+            "unit": "not_applicable"
+          },
+          {
+            "name": "storage_invcontrol_member",
             "dtype": "str",
             "required": true,
             "nullable": true,
@@ -38140,6 +39539,7 @@
         "enabled",
         "dss_initial_state",
         "dss_initial_p_w",
+        "native_request_semantics",
         "power_factor",
         "port_model",
         "gfm_approximation",
@@ -38151,13 +39551,17 @@
         "gfm_i_max",
         "gfm_amp_limit_gain",
         "dynamic_model",
+        "dynamic_expression",
+        "dynamic_snapshot_operating_point",
         "dynamic_control_mode",
         "kvdc_kv",
         "kp",
         "pi_tol_pct",
         "safe_voltage_pu",
         "epoch_index",
-        "study_index"
+        "study_index",
+        "dynamic_native_charge_pct",
+        "dynamic_native_discharge_pct"
       ],
       "contract": {
         "kind": "model",
@@ -38438,14 +39842,16 @@
             "dtype": "f64",
             "required": true,
             "nullable": true,
-            "unit": "not_applicable"
+            "unit": "not_applicable",
+            "description": "充放电请求额定比例，缺省1；旧typed在[0,1]，native_request_semantics=true来源保留超过1的有限非负请求。物理端口限幅独立，不能据其反推请求。"
           },
           {
             "name": "discharge_rate",
             "dtype": "f64",
             "required": true,
             "nullable": true,
-            "unit": "not_applicable"
+            "unit": "not_applicable",
+            "description": "充放电请求额定比例，缺省1；旧typed在[0,1]，native_request_semantics=true来源保留超过1的有限非负请求。物理端口限幅独立，不能据其反推请求。"
           },
           {
             "name": "charge_trigger",
@@ -38488,6 +39894,14 @@
             "required": true,
             "nullable": true,
             "unit": "W"
+          },
+          {
+            "name": "native_request_semantics",
+            "dtype": "bool",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "显式来源请求合同：有序kW以赋值时额定值更新百分数；DEFAULT Snapshot保留已赋值/接受请求，百分数有限非负且可超过100%，物理限幅独立。缺列/false保持旧typed百分数[0,1]及Snapshot重建合同。显式null、非bool及缺少原生设备身份拒绝。 保留原列存在性，固定48表数量不变。"
           },
           {
             "name": "power_factor",
@@ -38567,6 +39981,22 @@
             "unit": "not_applicable"
           },
           {
+            "name": "dynamic_expression",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "可选、可为null的严格DynamicExpressionSpec JSON String，顶层恰含domain、variables、equations、bindings、outputs；复用Generator的变量/受限标量RPN及资源上限，但逆变器仅Time域、规范三相GFL和一个有微分式的DynOut。bindings每变量恰一项，只接纳有限constant或input quantity=imag|kvdc|mod|vmag，不接纳initial；最多一个mod。每相求导前种入本相电流及旧导数，imag不覆盖该槽，mod按原属性顺序推进PI；不改写表达式系数或退回内置ODE。按设备类别和名称隔离，预测/校正及回滚保存共享变量与逐相积分历史。PV必须与OPEN_DSS_PV_GFL_EXPRESSION成对；Storage必须与OPEN_DSS_STORAGE_GFL_EXPRESSION成对，且以Discharging初始化，不支持Charging/初始Idling、效率曲线、单相、GFM、DLL。普通Snapshot不执行表达式。"
+          },
+          {
+            "name": "dynamic_snapshot_operating_point",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "可选、可为null的严格JSON String。旧格式恰含dispatch_state=idling|charging|discharging和有限逐分支p_nom、q_nom，保持旧安全声明前缀合同。版本2恰含version=2、dispatch_state、p_nom、q_nom、current、soc、energy、inverter_on八字段，逐分支current为[re,im]，只由显式执行的Snapshot接受点产生；必须同时携带spec.storage_snapshot_initialization完整封套，绑定同一网络、电压、端流、能量和开始时钟。后置动态命令保留，不以声明功率重建实际接受电流；已支持的无曲线与Loadshape StorageController使用版本2完整群控封套，保留实际成员与记忆；未表示组合继续明确诊断。"
+          },
+          {
             "name": "dynamic_control_mode",
             "dtype": "str",
             "required": true,
@@ -38614,6 +40044,22 @@
             "required": true,
             "nullable": false,
             "unit": "not_applicable"
+          },
+          {
+            "name": "dynamic_native_charge_pct",
+            "dtype": "f64",
+            "required": false,
+            "nullable": true,
+            "unit": "%",
+            "description": "原生内置GFL的充电请求百分数缓存；按赋值当时的额定值保存，后写额定值不重算。允许大于100的有限非负值；缺列或null沿用旧合同，表达式和GFM不消费此字段。"
+          },
+          {
+            "name": "dynamic_native_discharge_pct",
+            "dtype": "f64",
+            "required": false,
+            "nullable": true,
+            "unit": "%",
+            "description": "原生内置GFL的放电请求百分数缓存；与Snapshot限幅后的接受功率分开保存，进入Dynamic时按额定值乘百分数再除100的原次序恢复请求。允许大于100的有限非负值；旧缺列或null兼容。"
           }
         ],
         "stableKeys": [],
@@ -38625,7 +40071,8 @@
           "psa/src/dsa/parse/dss_sequence_schema.rs"
         ],
         "shape": "uniform"
-      }
+      },
+      "description": "固定序列v1保持48组及旧列顺序。尾部新增两个可空原生请求百分数列，旧缺列可读；非null字段不得在投影中丢失。"
     },
     "solution": {
       "columns": [
@@ -39818,6 +41265,8 @@
         "normal",
         "state",
         "enabled",
+        "preserve_pending_when_disabled",
+        "skip_automatic_reset_in_event",
         "epoch_index",
         "study_index"
       ],
@@ -40024,6 +41473,22 @@
             "required": true,
             "nullable": true,
             "unit": "not_applicable"
+          },
+          {
+            "name": "preserve_pending_when_disabled",
+            "dtype": "bool",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "缺列保持typed停用取消队列；DSS来源显式true，停用只停止新采样和活动行输出，已接受排队动作保留原到期时刻及真实端子身份。显式null或错误类型拒绝。 保留原列存在性，真实旧包可缺列，48表数量不变。"
+          },
+          {
+            "name": "skip_automatic_reset_in_event",
+            "dtype": "bool",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "缺列保持typed Event自动Reset；DSS来源显式true，QSTS Event不消费自动Reset，空队列不能推定已复位操作次数，Time仍保留到期Reset。动态保护每拍采样不套用QSTS Event批次语义。显式null或错误类型拒绝。 保留原列存在性，真实旧包可缺列，48表数量不变。"
           },
           {
             "name": "epoch_index",
@@ -40649,6 +42114,7 @@
         "terminal",
         "enabled",
         "zone_elements",
+        "zone_policy",
         "local_only",
         "customers",
         "voltage_level",
@@ -40717,6 +42183,13 @@
           {
             "name": "zone_elements",
             "dtype": "list<str>",
+            "required": true,
+            "nullable": true,
+            "unit": "not_applicable"
+          },
+          {
+            "name": "zone_policy",
+            "dtype": "str",
             "required": true,
             "nullable": true,
             "unit": "not_applicable"
@@ -40897,6 +42370,8 @@
         "source_order",
         "name",
         "g_matrix",
+        "status_follows_control_mode",
+        "native_initialization",
         "epoch_index",
         "study_index"
       ],
@@ -41012,6 +42487,22 @@
             "required": true,
             "nullable": true,
             "unit": "not_applicable"
+          },
+          {
+            "name": "status_follows_control_mode",
+            "dtype": "bool",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "缺列沿用typed时间表；DSS来源显式true，由Time/Event真实控制观察提交投入或清除，Static/Off不消费。正OnTime必须严格越过，实际开合记忆独立于模式时钟。后置状态变化保留已接受V/I并标记下一Solve重建；显式null或非bool拒绝。"
+          },
+          {
+            "name": "native_initialization",
+            "dtype": "str",
+            "required": false,
+            "nullable": true,
+            "unit": "not_applicable",
+            "description": "原生故障版本1有序构造程序，明确包含version、on_time_writes、like。正OnTime写入置实际IsOn=false，零不恢复；Like保留复制瞬间供体赋值历史及是否需要实际接受状态。严格拒绝空单元、坏JSON、未知字段、负值、末值与on_time不一致及超预算历史。缺列保持旧合同，固定48表保留原列存在性；续算仅消费实际前驱之后的新增赋值，不复制物理电流缓存。"
           },
           {
             "name": "epoch_index",

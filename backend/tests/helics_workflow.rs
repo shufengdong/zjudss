@@ -61,7 +61,9 @@ impl CosimEngine for CapturingEngine {
     }
 
     async fn run(&self, spec: CosimRunSpec) -> Result<CosimRunOutput, AdapterError> {
-        self.inner.run(spec).await
+        self.inner.run(spec).await.inspect_err(|error| {
+            eprintln!("HELICS_RUN_ERROR: {error}");
+        })
     }
 
     async fn replay(&self, report_dir: &Path) -> Result<serde_json::Value, AdapterError> {

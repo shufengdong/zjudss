@@ -3,11 +3,9 @@
 > 当前实现：负荷预测等辅助 DataFrame 使用独立数据资源库，不进入模型版本；V4 基线从空数据库建立，
 > 不迁移或兼容 V3 持久化数据。已确认需求、架构决策与踩坑见
 > [`ARCHITECTURE_DECISIONS.md`](ARCHITECTURE_DECISIONS.md)（原设计规格与详细实施计划已归档，可从 git 历史恢复）。
-> 当前 eig-rs 已提供全部门面的完整传递输入、Struct 参数卡和结果 schema，外部机器合同门禁已经满足。V4 Task 1
-> 的空库持久化合同、Task 2 的动态研究门面目录、Task 3 的有界进程执行边界、Task 4 的可恢复统一上传批次和
-> Task 5 的独立数据资源发布/管理、Task 6 的目录驱动研究配置、Task 7 的 durable 工作流消息、历史锚定与会话删除合同、Task 8 的 V4 对话 Agent bundle、Task 9 的受管工作流持久状态机、Task 10 的生成/执行/自动修正、Task 11 的脚本重跑、失败重试和运行删除、Task 12 的统一上传与数据文件工作台、Task 13 的研究确认与受管执行前端、Task 14 的确定性全链路验收，以及 Task 15 的真实依赖发布门禁已经实现。
-> 当前运行合同为V4，Agent bundle为V5 `v5.2.1`，两者版本含义不同。下方带日期记录保留当时的验收口径；
-> 当前能力以源码、manifest和当前设计文档为准，历史计划/规格已归档到 `docs/ARCHITECTURE_DECISIONS.md`。
+> V4 的空库合同、模型与数据资源、目录驱动研究、受管工作流、历史恢复和前端工作台已落地。
+> 当前运行合同为V4，Agent bundle为V5 `v5.2.2`，两者版本含义不同。下方带日期记录保留当时的验收口径；
+> 当前能力以源码、manifest 和当前设计文档为准。
 
 ## V4 implementation progress
 
@@ -19,17 +17,17 @@
 | Task 4：统一上传、解析设置与用途确认 | complete | upload batch API、24h 可配置 TTL、并发 reservation、CSV/Excel/Parquet/DSS/案例候选、20+para 拆分、动态 catalog 表头推断 |
 | Task 5：独立数据资源发布与管理 | complete | model/resource 双子事务、普通 Data/Struct 资源、替换/删除/提升、资源分析、4 个 Agent 工具 |
 | Task 6：目录驱动研究配置 | complete | revision 状态机、动态 model/Data/Struct/结果卡、唯一资源自动绑定与真实多资源消歧、server-owned 结果 selector、受控列映射、待确认结果可继续编辑、最终确认准备合同、3 个 Agent 工具 |
+| Task 7：durable 消息、历史锚定与会话删除 | complete | 3 种 revisioned 操作卡、`messageId:revision` SSE、连续 around window、影响 token 删除与统一取消 |
+| Task 8：V4 Agent bundle 与受控工具 | complete | `v5.2.2`、6 个按需 skills（含 `study-planning@1.8.0`、`aoe-strategy@1.2.1`）、36 个对话工具；对话 Agent 可按需读取 active 模型、当前结果和本地 DataFrame 后直接生成受控 RSS，最多四次分析调用、12 轮对话；无聊天普通脚本创建、图表创建、自动确认或旧规划权限 |
 | Task 9：受管工作流状态机 | complete | 原子确认、用户参数与结果 selector 私有 overlay、可空 source/effective 冻结输入且不发布 Struct 资源、provisional run、专用 ScriptAuthor、candidate/父 attempt、查询/取消 API、启动恢复 |
 | Task 10：脚本生成、执行与自动修正 | complete | RSS 必需语法章节优先注入 generation/repair、结构合同强制多结果方括号解构、冻结输入树、共享调度与会话取消、tensoreval 立即执行、3 次修正/4 次执行上限、原样修复只审计不重跑、64 KiB 脱敏 stdout/stderr、带日志引用的结构化失败分析、精确结果合同、独占原子结果发布与崩溃孤儿回收 |
 | Task 11：脚本重跑、失败重试与运行删除 | complete | 最新所需输入冻结、用户/selector overlay 按显式 replacement 血缘跨 retry/rerun 重建、source-less 与旧 snapshot 兼容、开放/精确结果合同、派生 retry workflow、输入差异确认、普通 run 持久失败日志/智能分析、run/result 原子 tombstone、artifact 引用释放 |
-| Task 7：durable 消息、历史锚定与会话删除 | complete | 3 种 revisioned 操作卡、`messageId:revision` SSE、连续 around window、影响 token 删除与统一取消 |
-| Task 8：V4 Agent bundle 与受控工具 | complete | `v5.2.1`、6 个按需 skills（含 `study-planning@1.7.0`、`aoe-strategy@1.2.1`）、36 个对话工具；对话 Agent 可按需读取 active 模型、当前结果和本地 DataFrame 后直接生成受控 RSS，最多四次分析调用、12 轮对话；无聊天普通脚本创建、图表创建、自动确认或旧规划权限 |
 | Task 12：统一上传与数据文件工作台 | complete | 旧模型导入前端已移除、durable batch 摘要恢复、用途/隐藏 sheet/双子事务确认；案例完整卡归入模型工作区，普通上传完整卡归入数据文件页；资源分页预览/下载/删除/replacement、模型版本描述 |
 | Task 13：研究确认与受管执行前端 | complete | 对话内上传摘要与可按配置记忆收起状态的研究配置卡、只呈现待处理输入、参数模板只读与运行覆盖提示、server-owned selector 隐藏、错误自动展开、目录类型参数、revision stale 刷新、attempt/取消/失败重试、精确脚本定位、run 删除影响确认 |
 | Task 14：确定性全链路测试与功能追溯 | complete | 34 条 Playwright 旅程；当前门禁数量以 `check-functional-coverage` 本次输出为准 |
-| Task 15：文档、真实依赖门禁与发布切换 | implemented / gate blocked | 214案例真实投影与8类profile运行通过；AOE格式修复后完整真实引擎43项通过；12月3日HELICS大小写compose失败尚未关闭；真实LLM、正式包及部署独立验收 |
+| Task 15：文档、真实依赖门禁与发布切换 | implemented / release pending | 261案例真实投影、10类profile运行及完整真实引擎43项通过；HELICS 26项真实门禁（含大小写模型）通过；真实LLM、正式包及部署独立验收 |
 | 用户配置图表工作台 | complete | 六类受控配置、capability/预览/保存/会话发现/删除七条 API、不可变 Snappy Parquet Plot Data、来源删除后恢复、390px 与跨用户浏览器旅程；不授予 LLM 图表权限 |
-| HELICS 联合仿真 | implemented / compose identity blocked | `PSA_HELICS_BIN` 可选；独立 `CosimEngine` 完成 project/validate/compose/run、Parquet 清单/哈希与进程组取消；多网络配置、运行/结果 API、前端工作台与 8 个 Agent 工具已接入。V5 起成功结果同时发布为普通 `result_datasets`（带 `datasetId` 与 `result_dataset_sources`），可进入统一结果工作台；比较支持运行对与显式 dataset-pair（含 cosim 同名结果）。真实 one-MG 配置→组合→运行→结果回归通过；Agent 可发现最新研究与运行；终态运行删除支持影响预览、token 校验、artifact/工作目录清理和会话删除统计 |
+| HELICS 联合仿真 | complete / verified | `PSA_HELICS_BIN` 可选；独立 `CosimEngine` 完成 project/validate/compose/run、Parquet 清单/哈希与进程组取消；多网络配置、运行/结果 API、前端工作台与 8 个 Agent 工具已接入。V5 起成功结果同时发布为普通 `result_datasets`（带 `datasetId` 与 `result_dataset_sources`），可进入统一结果工作台；比较支持运行对与显式 dataset-pair（含 cosim 同名结果）。真实 one-MG 配置→组合→运行→结果回归（含大写母线 ID）通过；Agent 可发现最新研究与运行；终态运行删除支持影响预览、token 校验、artifact/工作目录清理和会话删除统计 |
 
 旧模型导入前端协议和旧确认界面已经移除，不提供兼容层。Playwright 已统一使用 V4 upload batch、
 数据资源和受管研究全链路旅程。
@@ -45,32 +43,55 @@ V4 已直接替换未上线的旧版本。当前产品合同是模型版本、�
 | 统一上传 | complete | DSS/ZIP/CSV/Excel/Parquet/案例的可恢复候选、解析设置/用途确认、model/resource 双发布、部分成功重试与确认幂等 |
 | 独立数据资源 | complete | 会话唯一 alias、原文件/规范 Parquet、Struct 覆盖预览、重新上传替换、删除影响、结果提升和分析输入 |
 | 草稿与版本 | complete | expected revision、整表覆盖、显式发布/激活、影响预览删除 |
-| 案例库 | complete | 当前snapshot的214案例资源合同及真实ProcessEngine投影通过，8种profile代表运行通过；有序阶段结果选择已修复，真实LLM长测独立验收 |
+| 案例库 | complete | 当前snapshot的261案例资源合同及真实ProcessEngine投影通过，10种profile代表运行通过；有序阶段结果选择已修复，真实LLM长测独立验收 |
 | 脚本与运行 | complete | 受管 Agent 脚本已实现候选持久化、直接执行、自动修正和冻结结果合同；所有生产 tensoreval 调用默认运行到完成，普通运行与工作流可由用户取消并终止进程组；两者共用脱敏日志/失败分析器，失败进度卡可恢复展示诊断；成功脚本单次运行读取最新所需输入，失败脚本可比较输入后派生“重新尝试”，手写/上传脚本开放结果合同且不修正；终态 run 支持影响预览和原子删除 |
 | 结果与派生 | complete | 单结果删除、active 模型/结果/本地数据混合分析、完整 RSS 与冻结输入详情、用户配置图表、比较和 tombstone 血缘；跨 active 版本结果失败关闭，图表冻结来源快照与自己的 Plot Data |
 | 前端 | complete | 三列/窄屏、模型详细说明先于研究配置卡、配置卡按浏览器会话记忆收起状态且错误自动展开、Struct 参数显示只读模板身份与本次运行覆盖、运行摘要与失败原因/耗时/全结果选择、排队/运行中取消入口及中性“已取消”终态、普通运行与研究工作流共用失败诊断面板、成功研究的脚本/运行结果成果归组与脚本锚定、pending-only 轮询、结果数据表、用户配置图表工作台、active/draft/历史模型表只读工作台、登录用户菜单 |
-| Agent bundle | complete | V5 `v5.2.1`、6 个按需 skill（含 `study-planning@1.7.0`、`aoe-strategy@1.2.1`）、36 个受控工具；DeepSeek/百炼 provider；结果分析可读取有界实际数据并直接生成 RSS，普通仿真脚本仍由隔离 ScriptAuthor/固定入口管理；发布、研究结果修改与最终确认权限保持原边界 |
-| 发布门禁 | not fully verified | 12月11日214案例投影、8类profile和完整真实引擎43项通过，AOE格式差异已关闭；HELICS、真实LLM、正式包和部署独立验收 |
+| Agent bundle | complete | V5 `v5.2.2`、6 个按需 skill（含 `study-planning@1.8.0`、`aoe-strategy@1.2.1`）、36 个受控工具；DeepSeek/百炼 provider；结果分析可读取有界实际数据并直接生成 RSS，普通仿真脚本仍由隔离 ScriptAuthor/固定入口管理；发布、研究结果修改与最终确认权限保持原边界 |
+| 发布门禁 | not fully verified | 普通引擎 43 项及 HELICS 26 项已通过；真实 LLM、正式包和部署待验收 |
 
 ## 当前验证基线
 
-当前产品能力、硬边界与运行合同见下文和长期设计文档；按日期的中间验收记录已归档到 git 历史与 `ARCHITECTURE_DECISIONS.md`。
+2026-12-30 上游同步验收使用 eig-rs `37e9a7292` 和 SparrowZz `8574c5f`。同日维护整理后重新执行普通引擎、HELICS 和后端验证，前端验证沿用上游同步验收结果。产品能力以运行时实际 snapshot 为准，历史验收记录保留在 git 历史及 [架构决策](ARCHITECTURE_DECISIONS.md)。
 
-- **引擎与目录合同**：Normal/辐射状/Newton 三算法通用 `ds_pf`/`ds_qsts`、DSS `solver` 三值、门面 `ignoredParameters` 与固定门面规则已同步（详见 [引擎算法与产品配置对照](engine-solver-configuration.md)）；实际能力以启动发布的 engine snapshot 为准。
-- **案例与原生迁移基线（2026-12-11）**：214 个已发布 bundle 通过 214/214 真实 `ProcessEngine` 投影与 8 类 profile 代表运行；DOC 1_1/1_2/2_1/2_2、RunVplot 与基础 SeasonTarget 均复用既有 `dss_execution`／40 表／`ds_execution_plan`，无新增门面、schema 字段或参数卡；AOE 策略包已统一为 `control_models`，当前真实发布门禁 `scripts/test-release-engine` 5 目标/43 项通过（含 AOE 七变体、Agent bundle `v5.2.1`、AOE skill `1.2.1`，工具集合 36）。案例数量与 snapshot 随资源树动态发现，运行服务必须用匹配 binary 重启并发布新 snapshot；已发布配置/运行保留冻结身份。
-- **HELICS/外部边界**：`PSA_HELICS_BIN` 可选预检、资源冻结、compose/run/replay 与真实发行脚本独立验收；既有外部大小写 compose 阻塞、真实 LLM 长测与正式部署分别记账，不以投影或文档同步代替。
-- **停止边界**：Transmission/A-Diakoptics 缺无损研究映射且原生未收敛；Celso 近零线路端口 PQ 在固定门限与原生残差下停止；SeasonTarget 年度跨控制器控制队列顺序未闭合；其余未支持入口见 [引擎配置对照](engine-solver-configuration.md) 与 `ARCHITECTURE_DECISIONS.md`。诊断副本/上游证据不得改写为已发布案例或真实 LLM 旅程通过。
-- **上游证据索引**：`../../eig-rs/sparrowzz/dss/rssbundle/` 下的 [DOC 1_1 证据](../../eig-rs/sparrowzz/dss/rssbundle/doc_1_1_publication_evidence.md)、[DOC 1_2 证据](../../eig-rs/sparrowzz/dss/rssbundle/doc_1_2_publication_evidence.md)、[DOC 2_1 证据](../../eig-rs/sparrowzz/dss/rssbundle/doc_2_1_publication_evidence.md)、[DOC 2_2 证据](../../eig-rs/sparrowzz/dss/rssbundle/doc_2_2_publication_evidence.md)、[RunVplot 证据](../../eig-rs/sparrowzz/dss/rssbundle/runvplot_ckt5_publication_evidence.md)、[SeasonTarget 证据](../../eig-rs/sparrowzz/dss/rssbundle/season_base_publication_evidence.md)、[Celso 复核](../../eig-rs/sparrowzz/dss/rssbundle/celso_recheck_evidence.md)、[Transmission 复核](../../eig-rs/sparrowzz/dss/rssbundle/transmission_recheck_evidence.md)、[剩余60项扫描](../../eig-rs/sparrowzz/dss/rssbundle/remaining60_scan_20261210.md)。
+| 验证项 | 本次结果 |
+|---|---|
+| `scripts/test-release-engine` | 5 个目标、43 项通过。261/261 案例真实投影成功（不可导入 0），10 类 profile 代表运行成功，20/20 门面启用，11 个启用投影 profile，AOE 7 个变体通过 |
+| `scripts/test-helics-release` | 4 个目标、26 项通过。两个应用案例完成 project/validate/run/replay；普通及大写母线模型完成确认、组合、运行和结果发布 |
+| 后端 `cargo test --features e2e-test` | 整理后全量 726 项通过（含 196 项单元测试）；2 项真实序列测试在默认回归中标记忽略，已由普通引擎发布门禁执行并通过 |
+| 前端 `npm test -- --run` / `npm run build` | 367 项通过，生产构建成功 |
+| `npm run test:e2e` | 34 条 Playwright 旅程通过 |
+| `cargo fmt` / `cargo clippy --all-targets --all-features -- -D warnings` | 通过 |
+| `scripts/check-functional-coverage --require-pr` | 436/436，100% |
+| 真实 LLM、正式包与部署 | 待独立验收 |
+
+用于真实引擎验收的身份如下。
+
+- `tensoreval` SHA-256 `af4642d2f0945efe66d4fc90bcfb88456d6ff96d9f8b1e501f445373b4b92d3c`，资源 snapshot `ers_2c5a3aa34115f434430a339a5539d705`。
+- `tensoreval-helics` SHA-256 `a39955f362bf82761f3bd25db32cb69723651f93b37ec775f25b7755675ee159`。
+
+2026-12-11 曾验证 214/214 案例及 8 类 profile 代表运行。DOC 1_1/1_2/2_1/2_2、RunVplot 与基础 SeasonTarget 复用 `dss_execution`／40 表／`ds_execution_plan`，AOE 策略包迁移至 `control_models`。当前算法、输入及结果合同见 [引擎算法与产品配置对照](engine-solver-configuration.md)。
+
+当前支持范围和停止条件以资源树的 [发布清单](../../eig-rs/sparrowzz/dss/rssbundle/docs/README.md) 为准，WindGen 与 NCIM 暂缓。Transmission、Celso、SeasonTarget 年度研究以及 DOC、RunVplot 等历史证据见 [12 月发布与复核记录](../../eig-rs/sparrowzz/dss/rssbundle/docs/history/publication-2026-12.md) 与 [机器证据索引](../../eig-rs/sparrowzz/dss/rssbundle/docs/evidence-files.md)。诊断副本不登记为已发布案例。
+
+## 2026-12-30 上游合同同步
+
+本次同步的机器目录版本为 DataFrame schema v4、functions v2、study facade v2（20 个门面）和 case projection v2。实际门面、schema、案例和投影 profile 继续由启动加载动态确定。
+
+- 执行计划参数使用目录新增的 `result_steps`（`final` / `all`）；V14 暂态动态岛结果单独使用 `result_frames.network_dynamic_v14_island_status`，含 `gfm_owners`，而前奏及普通执行的岛表仍保留原合同。交接证据必须来自同一次 Snapshot，按源修订验证。多阶段最新源码已经注册 HarmonicT→Snapshot/Daily 续接，真实负例改为独立单次 Harmonic→Snapshot，继续验证原稳定拒绝诊断。Agent `v5.2.2` / `study-planning@1.8.0` 已同步这些语义。详细字段与原生能力边界见 [引擎配置对照](engine-solver-configuration.md)。
+- 基础 RSS 与 DSS 资源移动到 `dss/basic`；AOE 发布和真实 LLM 夹具生成使用新路径。原生 TSA/AOE 工作流与 HIL 工具的直接能力由各工具文档声明，受管门面仍以机器目录为准。
+- HELICS 可执行文件现为 `tensoreval-helics`。`dss/helics/catalog.json` 继续定义应用发布模板；另行登记在 `examples.json` 的原生示例和开发附件不参与模板快照，源目录其他未登记项仍被拒绝，已发布案例内部严格验证文件闭包。生产 QSTS 运行报告使用 `run-report.json`、`report/evidence.json` 和重放接受时步，单体潮流对照由上游开发测试独立维护。
+- 维护整理将 HELICS 根目录及路径校验集中于 `helics_tree`，加载器与发布器共用目录合同；进程监控使用 `MonitoredDirectory` 和 `ScanPhase` 显式表达目录类型与运行阶段；Agent bundle 默认版本集中声明，并由测试校验与 manifest 一致。多阶段研究的正向投影与运行测试、单次 Harmonic 续接拒绝测试各自独立，覆盖相应引擎合同。模块职责见 [系统架构](architecture.md#backend-code-organization)。
 
 ## Runtime contracts
 
 - 后端 Cargo package 与 library crate 均为 `zjudss`；`backend/` 只是仓库目录名，Rust 调用点使用
   `zjudss::`。
-- Agent bundle：`v5.2.1`，目录 `backend/resources/agent/v5`；研究规划 skill 为 `study-planning@1.7.0`，结果分析 skill 为 `result-analysis@1.3.0`，比较 skill 为 `comparison@1.2.0`，AOE 策略 skill 为 `aoe-strategy@1.2.1`。
+- Agent bundle：`v5.2.2`，目录 `backend/resources/agent/v5`；研究规划 skill 为 `study-planning@1.8.0`，结果分析 skill 为 `result-analysis@1.3.0`，比较 skill 为 `comparison@1.2.0`，AOE 策略 skill 为 `aoe-strategy@1.2.1`。
 - LLM provider：缺省为 DeepSeek；也可通过 `LLM_PROVIDER=bailian`、显式模型、同地域 API Key 和 OpenAI-compatible endpoint 使用百炼。两者共用同一 Agent、工具和 ScriptAuthor 合同。
 - HELICS engine contract：`psa-helics-parquet-v1`。配置 `PSA_HELICS_BIN` 时启动预检
   `capabilities --json` 与 `cosim contract --json`，对已发布 QSTS 案例执行 project + 全部命名 Parquet validate + 实际 run，再加载
-  `SPARROWZZ_DIR/dss/docs` 的 HELICS 文档/catalog 与 `SPARROWZZ_DIR/dss/helics` 案例并发布独立不可变快照；未配置时 HELICS 不可用，
+  `SPARROWZZ_DIR/dss/docs` 的 HELICS 文档/catalog 与 `SPARROWZZ_DIR/dss/helics/catalog.json` 所声明的应用案例并发布独立不可变快照；未配置时 HELICS 不可用，
   tensoreval 不受影响。配置路由/前端可冻结和恢复配置；运行、普通结果数据集发布和 Agent 工具已接入。
   HELICS 快照完整复制并 rebase 到 `DATA_DIR/helics-resources/<id>/source/dss/{helics,docs}`，文档只冻结 manifest 声明的文件。
 - Engine contract：`tensoreval-parquet-v3`；每次启动从当前 `SPARROWZZ_DIR` 动态发现并验证
@@ -143,7 +164,7 @@ token 删除整个会话。删除确认后先隐藏会话并取消其 Agent/engi
 无需重启，下一次调用直接使用路径上的当前普通文件，只有文件不存在或不再是普通文件时才拒绝。资源扫描限制为 512 篇
 Markdown、单篇 4 MiB、文档合计 64 MiB、2,048 个案例、每案例 10,000 文件/2 GiB、依赖深度 64；变更资源树
 后也必须重启。案例只发现 `SPARROWZZ_DIR/dss/rssbundle` 下直接含 manifest 的 `.rssbundle` 目录；运行时允许没有案例。
-manifest 只有逐字段匹配启用的 snapshot projection profile 才可导入。候选发布门禁要求不可导入案例为零，并对当前全部 bundle 逐一真实运行 projector、对每个被引用 profile 至少运行一个代表；当前验证基线为 214/214 投影成功与 8 类 profile 代表运行，历史失败报告不得替代本次新 snapshot 的证据。
+manifest 只有逐字段匹配启用的 snapshot projection profile 才可导入。候选发布门禁要求不可导入案例为零，并对当前全部 bundle 逐一真实运行 projector、对每个被引用 profile 至少运行一个代表；当前验证基线为 261/261 投影成功与 10 类 profile 代表运行，历史失败报告不得替代本次新 snapshot 的证据。
 
 ## Reset and operation
 

@@ -589,11 +589,8 @@ async fn sequence_retry_and_rerun_reapply_selection_to_lineage_successor() {
     sequence_retry_and_rerun_case(true).await;
 }
 
-async fn real_sequence_selector_case(repeated_harmonics: bool) {
-    use zjudss::adapters::{
-        CaseProjectionSpec, EngineConfig, NamedInput, ProcessEngine, ProjectionOutputSpec, RunMode,
-        RunSpec, SimEngine,
-    };
+async fn real_sequence_selector_case() {
+    use zjudss::adapters::{EngineConfig, NamedInput, ProcessEngine, RunMode, RunSpec, SimEngine};
     use zjudss::db::repositories::OverlayArtifactSource;
     let app = TestApp::spawn().await;
     let (user, session_id) = session(&app, "real-sequence-selector").await;
@@ -604,61 +601,26 @@ async fn real_sequence_selector_case(repeated_harmonics: bool) {
         std::env::var_os("SPARROWZZ_DIR")
             .expect("set SPARROWZZ_DIR to the read-only engine resource root"),
     );
+    let temp = tempfile::tempdir().unwrap();
+    let source_tree = temp.path().join("source");
     let bundle = engine_root.join("dss/rssbundle/Examples/HarmonicsTMode/IEEE_519.rssbundle");
     let manifest: serde_json::Value =
         serde_json::from_slice(&std::fs::read(bundle.join("manifest.json")).unwrap()).unwrap();
-    let temp = tempfile::tempdir().unwrap();
-    let source_tree = temp.path().join("source");
     for file in manifest["files"].as_array().unwrap() {
         let path = file["path"].as_str().unwrap();
         let target = source_tree.join(path);
         std::fs::create_dir_all(target.parent().unwrap()).unwrap();
         std::fs::copy(bundle.join(path), target).unwrap();
     }
-    if repeated_harmonics {
-        let entry = source_tree.join(manifest["source"]["entry"].as_str().unwrap());
-        let mut source = std::fs::read_to_string(&entry).unwrap();
-        source.push_str("\nSet mode=Snapshot\nSolve\nSet mode=Harmonic\nSolve\n");
-        std::fs::write(entry, source).unwrap();
-    }
-    let catalog: serde_json::Value = serde_json::from_slice(
-        &std::fs::read(engine_root.join("dss/docs/catalog/case_projections.json")).unwrap(),
-    )
-    .unwrap();
-    let profile = catalog["profiles"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|profile| profile["id"] == "dss_study_sequence_v1")
-        .unwrap();
     let projected = engine
-        .project_case(CaseProjectionSpec {
-            input_tree: source_tree,
-            source_entry: manifest["source"]["entry"].as_str().unwrap().into(),
-            projector: profile["projector"].as_str().unwrap().into(),
-            outputs: profile["projectorOutputs"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|output| ProjectionOutputSpec {
-                    alias: output["alias"].as_str().unwrap().into(),
-                    diagnostic: output["disposition"] == "diagnostic",
-                })
-                .collect(),
-            result_dir: temp.path().join("projected"),
-        })
-        .await;
-    if repeated_harmonics {
-        let error = projected.unwrap_err();
-        assert!(
-            error
-                .message
-                .contains("PSA.DSS.STUDY_SEQUENCE.TRANSITION_UNSUPPORTED")
-        );
-        assert!(!temp.path().join("results").exists());
-        return;
-    }
-    let projected = projected.unwrap();
+        .project_case(sequence_projection_spec(
+            &engine_root,
+            source_tree,
+            manifest["source"]["entry"].as_str().unwrap().into(),
+            temp.path().join("projected"),
+        ))
+        .await
+        .unwrap();
     let plan = projected
         .dataframes
         .iter()
@@ -899,7 +861,7 @@ async fn empty_sequence_request_selects_one_catalog_default_per_result_bearing_s
     ignore = "requires TENSOREVAL_BIN and SPARROWZZ_DIR"
 )]
 async fn real_sequence_selector_artifacts_match_process_engine_outputs() {
-    real_sequence_selector_case(false).await;
+    real_sequence_selector_case().await;
 }
 
 #[tokio::test]
@@ -908,7 +870,79 @@ async fn real_sequence_selector_artifacts_match_process_engine_outputs() {
     ignore = "requires TENSOREVAL_BIN and SPARROWZZ_DIR"
 )]
 async fn real_sequence_rejects_unregistered_harmonic_to_snapshot_transition() {
-    real_sequence_selector_case(true).await;
+    use zjudss::adapters::{EngineConfig, ProcessEngine, SimEngine};
+    let engine = ProcessEngine::new(
+        EngineConfig::probe(std::env::var_os("TENSOREVAL_BIN").unwrap().into()).unwrap(),
+    );
+    let engine_root = std::path::PathBuf::from(
+        std::env::var_os("SPARROWZZ_DIR")
+            .expect("set SPARROWZZ_DIR to the read-only engine resource root"),
+    );
+    let temp = tempfile::tempdir().unwrap();
+    let source_tree = temp.path().join("source");
+    std::fs::create_dir_all(&source_tree).unwrap();
+    // HarmonicT 已登记到 Snapshot 的续接；单次 Harmonic 保持未注册。
+    // 使用独立最小模型，避免活动端子等其他合同先行拒绝而掩盖目标诊断。
+    let source_entry = std::path::PathBuf::from("transition.dss");
+    std::fs::write(source_tree.join(&source_entry), concat!(
+        "New Circuit.transition basekv=12.47 phases=3 bus1=sourcebus\n",
+        "New Line.l bus1=sourcebus bus2=loadbus phases=3 length=1 r1=0.1 x1=0.2 r0=0.3 x0=0.4\n",
+        "New Load.ld bus1=loadbus phases=3 kv=12.47 kw=10 pf=0.95\n",
+        "Solve\nSet mode=Harmonic\nSolve\nSolve mode=Snapshot\n",
+    )).unwrap();
+    let result_dir = temp.path().join("projected");
+    let error = engine
+        .project_case(sequence_projection_spec(
+            &engine_root,
+            source_tree,
+            source_entry,
+            result_dir.clone(),
+        ))
+        .await
+        .unwrap_err();
+    assert!(
+        error
+            .message
+            .contains("PSA.DSS.STUDY_SEQUENCE.TRANSITION_UNSUPPORTED"),
+        "unexpected projection rejection: {}",
+        error.message
+    );
+    assert!(!result_dir.exists(), "失败投影不能留下结果目录");
+}
+
+/// 真实发布用例共用当前目录的投影输出合同，保留实际源模型各自的入口。
+fn sequence_projection_spec(
+    engine_root: &std::path::Path,
+    input_tree: std::path::PathBuf,
+    source_entry: std::path::PathBuf,
+    result_dir: std::path::PathBuf,
+) -> zjudss::adapters::CaseProjectionSpec {
+    use zjudss::adapters::{CaseProjectionSpec, ProjectionOutputSpec};
+    let catalog: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(engine_root.join("dss/docs/catalog/case_projections.json")).unwrap(),
+    )
+    .unwrap();
+    let profile = catalog["profiles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|profile| profile["id"] == "dss_study_sequence_v1")
+        .unwrap();
+    CaseProjectionSpec {
+        input_tree,
+        source_entry,
+        projector: profile["projector"].as_str().unwrap().into(),
+        outputs: profile["projectorOutputs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|output| ProjectionOutputSpec {
+                alias: output["alias"].as_str().unwrap().into(),
+                diagnostic: output["disposition"] == "diagnostic",
+            })
+            .collect(),
+        result_dir,
+    }
 }
 
 fn sequence_plan_csv(rows: usize, stage_id_bytes: usize, ignored_text_bytes: usize) -> String {

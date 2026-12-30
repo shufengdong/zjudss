@@ -7,6 +7,8 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use crate::agent::knowledge::DEFAULT_AGENT_BUNDLE_VERSION;
+
 const MIB: u64 = 1024 * 1024;
 
 #[derive(Debug, Clone)]
@@ -204,7 +206,9 @@ impl RuntimeConfig {
             )?,
             script_repair_max_attempts: positive_usize(&values, "SCRIPT_REPAIR_MAX_ATTEMPTS", 3)?,
             agent_model_retry_max: positive_usize(&values, "AGENT_MODEL_RETRY_MAX", 2)?,
-            agent_bundle_version: get("AGENT_BUNDLE_VERSION").unwrap_or("v5.2.1").to_string(),
+            agent_bundle_version: get("AGENT_BUNDLE_VERSION")
+                .unwrap_or(DEFAULT_AGENT_BUNDLE_VERSION)
+                .to_string(),
         })
     }
 }

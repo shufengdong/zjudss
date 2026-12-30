@@ -6,6 +6,7 @@ mod examples;
 mod facades;
 pub mod helics;
 mod helics_publisher;
+mod helics_tree;
 mod knowledge;
 mod loader;
 mod projections;

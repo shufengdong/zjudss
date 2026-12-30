@@ -215,10 +215,18 @@ fn verify_source(
         let (root, path) = source_location(snapshot, relative)?;
         verify_file(root, path, fingerprint)?;
     }
-    // 案例根保持精确闭包；共享 docs 根还包含 AOE 等其它文档，只校验已声明的 HELICS 文件。
-    let mut actual = BTreeSet::new();
-    collect_files(&snapshot.root, &snapshot.root, &mut actual)?;
-    actual.remove("README.md");
+    // 与加载使用相同的发布目录边界。原生示例和开发附件不进入快照，
+    // 每个应用案例内部仍必须保持精确的文件闭包。
+    let declared = snapshot
+        .cases
+        .iter()
+        .map(|case| case.case_id.as_str())
+        .collect();
+    super::helics_tree::verify_catalog_root(&snapshot.root, &declared)?;
+    let mut actual = BTreeSet::from(["catalog.json".to_owned()]);
+    for case in &snapshot.cases {
+        collect_files(&snapshot.root, &case.root, &mut actual)?;
+    }
     let expected: BTreeSet<String> = inventory
         .keys()
         .filter_map(|relative| relative.strip_prefix("dss/helics/"))

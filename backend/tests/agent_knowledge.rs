@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use zjudss::agent::knowledge::AgentKnowledge;
+use zjudss::agent::knowledge::{AgentKnowledge, DEFAULT_AGENT_BUNDLE_VERSION};
 use zjudss::agent::prompt::PromptAssembler;
 
 fn hash(value: &str) -> String {
@@ -36,8 +36,12 @@ fn skill(id: &str, path: &str, tool: &str, content: &str) -> Value {
 
 #[test]
 fn embedded_bundle_is_hash_verified_and_contains_only_compact_policy() {
-    let knowledge = AgentKnowledge::load_embedded("v5.2.1").expect("embedded knowledge");
-    assert_eq!(knowledge.manifest.agent_bundle_version, "v5.2.1");
+    let knowledge =
+        AgentKnowledge::load_embedded(DEFAULT_AGENT_BUNDLE_VERSION).expect("embedded knowledge");
+    assert_eq!(
+        knowledge.manifest.agent_bundle_version,
+        DEFAULT_AGENT_BUNDLE_VERSION
+    );
     assert_eq!(
         knowledge.manifest.engine_contract_version,
         "tensoreval-parquet-v3"
@@ -71,7 +75,7 @@ fn embedded_bundle_is_hash_verified_and_contains_only_compact_policy() {
             .any(|tool| tool == "create_strategy_bundle")
     );
     let study_skill = knowledge.skill("study-planning").unwrap();
-    assert_eq!(study_skill.metadata.version, "1.7.0");
+    assert_eq!(study_skill.metadata.version, "1.8.0");
     assert!(
         study_skill
             .metadata
@@ -87,6 +91,9 @@ fn embedded_bundle_is_hash_verified_and_contains_only_compact_policy() {
     assert!(study_planning.contains("newton 保留兼容矩阵路由"));
     assert!(study_planning.contains("只有用户原文包含目录中的完整函数标识"));
     assert!(study_planning.contains("算法名称（如 Newton/牛顿法）"));
+    assert!(study_planning.contains("para.result_steps"));
+    assert!(study_planning.contains("gfm_owners"));
+    assert!(study_planning.contains("同一次成功前奏及最终检查点"));
     let result_skill = knowledge.skill("result-analysis").unwrap();
     assert_eq!(result_skill.metadata.version, "1.3.0");
     assert_eq!(

@@ -17,7 +17,7 @@ V4 不提供V3或不兼容开发schema的迁移兼容层。从这类数据库切
 
 ## Required configuration
 
-当前 Agent bundle 为 `v5.2.1`（`aoe-strategy@1.2.1`）；显式设置 `AGENT_BUNDLE_VERSION` 时须匹配。
+当前 Agent bundle 为 `v5.2.2`（`aoe-strategy@1.2.1`）；显式设置 `AGENT_BUNDLE_VERSION` 时须匹配。
 AOE 文档/catalog 或包合同更新后必须重启以发布新的不可变 engine snapshot。旧 `.v1`/`.v2` 策略包需按
 统一 `psa.aoe.strategy.bundle`、`schema_version=1` 重新发布新资源，不能原地改包或复用旧 hash。
 应用仍不接受远程策略 URL/服务器根；不得因为引擎存在可选 remote feature 就扩大当前产品权限。
@@ -47,25 +47,32 @@ HELICS 预检先读取 `capabilities --json` 和 `cosim contract --json`，再�
 已有运行保留冻结身份。文档中的“至少选择一类结果”不放宽当前二进制的四类必需结果约束：
 `bus_voltage`、`pcc_exchange`、`coupling_status`、`summary` 必须选择，`event` 可取消。
 
+当前 eig-rs 的 HELICS 发行命令（在 eig-rs 根目录执行，选择 MUMPS 后端，`HELICS_ROOT` 指向 HELICS 3.7.1 的实际安装位置）：
+
+```bash
+HELICS_ROOT=/absolute/path/to/helics-3.7.1 cargo build --release --locked \
+  -p psa-helics --features mumps --bin tensoreval-helics
+```
+
 拥有当前源码的 HELICS release 二进制后，执行真实发行旅程：
 
 ```bash
-PSA_HELICS_BIN=/path/to/psa-helics-federate SPARROWZZ_DIR=/path/to/sparrowzz \
+PSA_HELICS_BIN=/path/to/tensoreval-helics SPARROWZZ_DIR=/path/to/sparrowzz \
   ./scripts/test-helics-release
 ```
 
 该脚本依次运行 HELICS 进程边界、文档/资源快照、应用确认/组合/运行/结果发布和已发布案例
-project/validate/run/replay；`--pcc-bindings` 是隐藏内部参数，二进制必须与当前 zjudss adapter 匹配。
+project/validate/run/replay，校验全部接受时步、所有联邦角色成功终态及 `report/evidence.json` 模型/执行身份与运行清单一致；独立 monolithic 参照由 eig-rs 开发验收维护。`--pcc-bindings` 是隐藏内部参数，二进制必须与当前 zjudss adapter 匹配。
 
-`PSA_HELICS_BIN` 指向解压包的 `bin/psa-helics-federate`，保留其相邻 `lib/` 运行库，不能使用普通
+`PSA_HELICS_BIN` 指向解压包的 `bin/tensoreval-helics`，保留其相邻 `lib/` 运行库，不能使用普通
 `tensoreval` 代替。最新引擎的 named model input 已支持母线 ID 大小写等价，但应用使用的 `cosim compose` 路径在历史真实回归中暴露了大小写身份物化缺口。发行旅程包含大写模型母线 ID 的确认/组合/运行回归；
-此项失败时不能用普通工作流或启动探测通过宣称该兼容性已交付。实际诊断见开发状态当日记录。
+2026-12-30 以最新源码构建的 `tensoreval-helics` 已通过上述完整 26 项发行门禁，包括大写母线组合和运行；实际二进制身份见 [当前验证基线](development-status.md#当前验证基线)。
 
 HELICS 报告目录独立限制为 10,000 条目、单文件 2 GiB、合计 8 GiB，机器清单另限 1 MiB；
-运行中与退出后拒绝软链接和特殊文件。进程父任务结束时先终止遗留进程组，再等待日志管道关闭。
+运行中与退出后拒绝软链接和特殊文件。上游握手文件删除或暂存报告原子改名导致运行中一个已枚举子项消失，跳过该子项并继续后续扫描；报告根丢失及退出后的扫描仍失败关闭。进程父任务结束时先终止遗留进程组，再等待日志管道关闭。
 资源复制并原子发布到 `DATA_DIR/helics-resources/<snapshotId>/`：`manifest.json` 为身份，
-`source/dss/helics` 是案例完整只读副本，`source/dss/docs` 只冻结 `helics-manifest.json` 声明的 HELICS
-文档与 catalog 文件；后续读取全部指向该副本。复用必须核对文件集合、大小与哈希；来源树删除或变化不影响已发布副本。
+`source/dss/helics` 是 `catalog.json` 声明的应用案例完整只读副本，`source/dss/docs` 只冻结 `helics-manifest.json` 声明的 HELICS
+文档与 catalog 文件；后续读取全部指向该副本。`examples.json` 的原生运行案例、支持文件和开发资源只用于解释共享资源根布局，不纳入应用快照。源目录未登记项及发布案例内部未声明文件仍拒绝。复用必须核对文件集合、大小与哈希；来源树删除或变化不影响已发布副本。
 `dss/docs/catalog/helics-engine.json` 的 capabilities/output_formats 是文档声明的子集，发行二进制仍必须通过
 `capabilities --json` 的 qsts/native_helics/parquet 与角色预检；案例 catalog 的 required capabilities
 还须全部存在于该二进制，否则启动失败关闭，不使用测试合成文档替代。
@@ -78,7 +85,7 @@ HELICS 报告目录独立限制为 10,000 条目、单文件 2 GiB、合计 8 Gi
 | `DATABASE_URL` | `sqlite://backend.db` |
 | `DATA_DIR` | `data` |
 | `LLM_PROVIDER` / `LLM_MODEL` | `deepseek` / `deepseek-v4-pro` |
-| `AGENT_BUNDLE_VERSION` | `v5.2.1` |
+| `AGENT_BUNDLE_VERSION` | `v5.2.2` |
 | `SESSION_TTL_DAYS` / `SESSION_COOKIE_SECURE` | `30` / `false` |
 | `AGENT_MAX_CONCURRENT_RUNS` / `AGENT_MAX_USER_RUNS` / `AGENT_QUEUE_CAPACITY` | `8` / `2` / `32` |
 | `AGENT_MODEL_RETRY_MAX` | `2` |
@@ -197,7 +204,7 @@ git diff --check
 
 ## Published case facade coverage
 
-案例资源以 `dss/docs/catalog/case_projections.json` schema v2、rssbundle manifest schema v2 单研究/schema v3 有序多阶段为唯一合同，不保留 schema v1 兼容。profile、manifest 与引用数量由本次资源 snapshot 动态发现；正式接收不固定 profile/案例数量，但要求目录计数自洽、所有 manifest 引用启用 profile 且本次真实 projector 零失败。当前基线（2026-12-11）为 214 个 bundle、214/214 ProcessEngine 投影与 8 类 profile 代表运行；实际数量随 snapshot 变化，不写死为门槛。
+案例资源以 `dss/docs/catalog/case_projections.json` schema v2、rssbundle manifest schema v2 单研究/schema v3 有序多阶段为唯一合同，不保留 schema v1 兼容。profile、manifest 与引用数量由本次资源 snapshot 动态发现；正式接收不固定 profile/案例数量，但要求目录计数自洽、所有 manifest 引用启用 profile 且本次真实 projector 零失败。本次基线（2026-12-30）为 261 个 bundle、261/261 ProcessEngine 投影与 10 类 profile 代表运行；实际数量随 snapshot 变化，不写死为门槛。
 
 manifest 的 `study.results` 是原生结果全集，`projection.results` 是受管门面实际选择的有序子集：每个 source 按原生顺序出现并精确匹配 profile 的 `bundleResultMap`、target 与 `result_<source>` binding，未知/重复/重排/错误映射失败关闭；Dynamic V13 GFL 案例以 16 个原生结果/15 个受管结果通过。schema v3 `study_sequence` 发布零基连续 stages、阶段状态与 compatibility aggregates；projection source 可引用 `stageIndex.result`、`study_status` 或兼容 aggregate，binding 保留稳定别名；Data 型 `sequence_request` 由 projector 生成，门面 `ordered_stage_selection` 仍执行最少结果数量/阶段字段约束。
 
@@ -287,5 +294,5 @@ CSV/stub。运行中断会在重启后收敛失败；已发布模型、脚本、
 2026-12-10/12-11 上游案例增至 214 个发布 bundle（数量随启动 snapshot 动态发现）：DOC 1_1、DOC 1_2、DOC 2_1、DOC 2_2、RunVplot 与基础 SeasonTarget 均复用 `dss_execution`／40 表／`ds_execution_plan` 与 Newton/exact，无新增环境变量、数据库迁移、清库或新门面/schema/参数卡要求；需使用包含对应修复的匹配 binary 重启并发布新 snapshot，既有配置和结果保留冻结身份。消费端已完成 214/214 真实 ProcessEngine 投影及 8 类 profile 代表运行，见[当前验证基线](development-status.md#当前验证基线)。
 
 - 新案例仍需按实际资源树与 binary 重新执行 `projectedExamples`/`projectionFailures`/`caseProjections` 门禁；上游发布证据不代替消费端验收，真实 LLM 长测、HELICS 发行与正式部署独立验收。
-- AOE 策略包统一使用 `psa.aoe.strategy.bundle`、`schema_version=1` 与有序 `control_models`；旧 `models` 字段及混用拒绝，旧包应重新发布新资源，历史 artifact/hash 和旧格式下载保持原字节，不会自动迁移执行。Agent bundle 当前默认 `v5.2.1`（`aoe-strategy@1.2.1`）；若显式配置 `AGENT_BUNDLE_VERSION=v5.2.0` 等旧值，部署前需改为匹配值，否则启动失败关闭。上传 manifest 变化无需数据库迁移或清库；Agent 生成包的模型目录为 `aoes/`，工具参数与资源摘要的 `models` 仍表示模型列表。
+- AOE 策略包统一使用 `psa.aoe.strategy.bundle`、`schema_version=1` 与有序 `control_models`；旧 `models` 字段及混用拒绝，旧包应重新发布新资源，历史 artifact/hash 和旧格式下载保持原字节，不会自动迁移执行。Agent bundle 当前默认 `v5.2.2`（`aoe-strategy@1.2.1`）；若显式配置 `AGENT_BUNDLE_VERSION=v5.2.0` 等旧值，部署前需改为匹配值，否则启动失败关闭。上传 manifest 变化无需数据库迁移或清库；Agent 生成包的模型目录为 `aoes/`，工具参数与资源摘要的 `models` 仍表示模型列表。
 - 上游案例/停止边界（Transmission、Celso、SeasonTarget 年度等）见 [引擎算法与产品配置对照](engine-solver-configuration.md) 与 `ARCHITECTURE_DECISIONS.md`。

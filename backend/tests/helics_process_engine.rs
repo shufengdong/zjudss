@@ -1,5 +1,5 @@
 #![cfg(feature = "release-test")]
-//! Z3：真实 `psa-helics-federate` 发行二进制的适配器回归。
+//! Z3：真实 `tensoreval-helics` 发行二进制的适配器回归。
 //!
 //! 需要 `PSA_HELICS_BIN` 与 `SPARROWZZ_DIR`；覆盖功能性 probe、project、
 //! named-Parquet validate 和一次真实 one-MG 联合仿真。

@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::adapters::SimEngine;
-use crate::agent::knowledge::AgentKnowledge;
+use crate::agent::knowledge::{AgentKnowledge, DEFAULT_AGENT_BUNDLE_VERSION};
 use crate::agent::{AgentFactory, FailureAnalyzer, ScriptAuthor};
 use crate::application::{
     AppState, AppStateDependencies, AppStateOptions, RunScheduler, StorageLimits,
@@ -59,7 +59,8 @@ pub fn build_e2e_app(
 ) -> AppState {
     let (engine_snapshot, _) = prepare_engine_fixture(&data_dir, options.catalog_mode);
     let agent_knowledge = Arc::new(
-        AgentKnowledge::load_embedded("v5.2.1").expect("load embedded agent knowledge for E2E"),
+        AgentKnowledge::load_embedded(DEFAULT_AGENT_BUNDLE_VERSION)
+            .expect("load embedded agent knowledge for E2E"),
     );
     crate::tools::validate_tool_catalog(&agent_knowledge.manifest)
         .expect("validate embedded agent tool catalog for E2E");

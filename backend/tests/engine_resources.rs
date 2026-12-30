@@ -470,6 +470,55 @@ fn publishes_every_valid_dataframe_facade() {
 }
 
 #[test]
+fn exposes_current_execution_step_selector_and_distinct_dynamic_island_schema() {
+    let snapshot = fixture().load();
+    let execution = snapshot.facades.get_enabled("execution_plan").unwrap();
+    let para = execution
+        .inputs
+        .iter()
+        .find(|input| input.id == "para")
+        .unwrap();
+    let schema = snapshot.schemas.resolve(&para.schema_ref).unwrap();
+    let result_steps = schema
+        .fields
+        .iter()
+        .find(|field| field.name == "result_steps")
+        .unwrap();
+    assert_eq!(
+        result_steps.card.as_ref().unwrap().default.value,
+        Some(json!("final"))
+    );
+    let dynamic = snapshot.facades.get_enabled("network_dynamics").unwrap();
+    let island = dynamic
+        .results
+        .iter()
+        .find(|result| result.name == "island_status")
+        .unwrap();
+    assert_eq!(
+        island.schema_ref,
+        "result_frames.network_dynamic_v14_island_status"
+    );
+    assert!(
+        snapshot
+            .schemas
+            .resolve(&island.schema_ref)
+            .unwrap()
+            .fields
+            .iter()
+            .any(|field| field.name == "gfm_owners")
+    );
+    assert!(
+        !snapshot
+            .schemas
+            .resolve("execution_outputs.island_status")
+            .unwrap()
+            .fields
+            .iter()
+            .any(|field| field.name == "gfm_owners")
+    );
+}
+
+#[test]
 fn missing_study_facades_publishes_one_global_diagnostic() {
     let fixture = fixture();
     std::fs::remove_file(fixture.dss().join("docs/catalog/study_facades.json")).unwrap();

@@ -1,5 +1,5 @@
 {
-  "bundleVersion": "v5.2.1",
+  "bundleVersion": "v5.2.2",
   "skills": [
     {
       "id": "model-intake",
@@ -26,7 +26,7 @@
     },
     {
       "id": "study-planning",
-      "version": "1.7.0",
+      "version": "1.8.0",
       "description": "结合 active 模型规划潮流、QSTS、短路、谐波与暂态研究",
       "triggers": [
         "simulate",
@@ -52,10 +52,12 @@
       "engineContractVersion": "tensoreval-parquet-v3",
       "sources": [
         "docs/agent_quickstart.md",
-        "docs/dsa_function_reference.md"
+        "docs/dsa_function_reference.md",
+        "docs/dataframe_schema_reference.md",
+        "docs/native_workflow_reference.md"
       ],
       "path": "skills/study-planning.md",
-      "sha256": "f6e612d8ac17d3484272bea73721048ccd33d57dfc194392d221b48a574ff450"
+      "sha256": "d05484cf6064dd72c6ef197886f68b6b1fff4e631f7696a4ee9304f05ff7f7bd"
     },
     {
       "id": "aoe-strategy",
